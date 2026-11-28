@@ -1,10 +1,39 @@
 import { Command } from 'commander';
 
+export interface OptionInfo {
+  flags: string;
+  description: string;
+  defaultValue?: unknown;
+  long?: string;
+  short?: string;
+  /** Whether the option takes a value: never (a switch), always, or optionally. */
+  takesValue: 'none' | 'required' | 'optional';
+  /** The value's placeholder, e.g. "file" for `--source <file>`. */
+  valueName?: string;
+  /** Must be given (Commander's requiredOption), unless it has a default. */
+  required: boolean;
+  /** Takes several values (`<tags...>`). */
+  variadic: boolean;
+  /** A `--no-…` switch that turns something off. */
+  negates: boolean;
+  choices?: string[];
+}
+
+export interface ArgumentInfo {
+  name: string;
+  description: string;
+  required: boolean;
+  variadic: boolean;
+  choices?: string[];
+}
+
 export interface CommandInfo {
   fullPath: string;
   description: string;
+  /** As usage shows them: <required>, [optional], name... for several. */
   arguments: string[];
-  options: Array<{ flags: string; description: string; defaultValue?: string }>;
+  argumentDetails: ArgumentInfo[];
+  options: OptionInfo[];
   examples?: string;
 }
 
@@ -56,18 +85,34 @@ export function collectCommands(cmd: Command, parentPath: string = ''): CommandI
   for (const subcmd of subcommands) {
     const fullPath = parentPath ? `${parentPath} ${subcmd.name()}` : subcmd.name();
 
-    const args = help.visibleArguments(subcmd).map((arg) => {
+    const visibleArgs = help.visibleArguments(subcmd);
+    const args = visibleArgs.map((arg) => {
       const argName = arg.variadic ? `${arg.name()}...` : arg.name();
       return arg.required ? `<${argName}>` : `[${argName}]`;
     });
+    const argumentDetails = visibleArgs.map((arg): ArgumentInfo => ({
+      name: arg.name(),
+      description: arg.description ?? '',
+      required: arg.required,
+      variadic: arg.variadic,
+      ...(arg.argChoices ? { choices: [...arg.argChoices] } : {}),
+    }));
 
     const options = help
       .visibleOptions(subcmd)
       .filter((opt) => !opt.long?.includes('help'))
-      .map((opt) => ({
+      .map((opt): OptionInfo => ({
         flags: opt.flags,
         description: opt.description,
         defaultValue: opt.defaultValue,
+        ...(opt.long ? { long: opt.long } : {}),
+        ...(opt.short ? { short: opt.short } : {}),
+        takesValue: opt.required ? 'required' : opt.optional ? 'optional' : 'none',
+        ...(opt.required || opt.optional ? { valueName: /[<[]([^>\]]+?)(?:\.\.\.)?[>\]]/.exec(opt.flags)?.[1] } : {}),
+        required: opt.mandatory,
+        variadic: opt.variadic,
+        negates: opt.negate,
+        ...(opt.argChoices ? { choices: [...opt.argChoices] } : {}),
       }));
 
     const description = subcmd.description() || '';
@@ -78,6 +123,7 @@ export function collectCommands(cmd: Command, parentPath: string = ''): CommandI
         fullPath,
         description,
         arguments: args,
+        argumentDetails,
         options,
         examples: getExamples(subcmd),
       });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { addExamples } from '../../src/utils/command-tree';
 import { generateSkill } from '../../src/commands/skill';
 
@@ -22,6 +22,22 @@ function buildFixtureProgram(): Command {
 }
 
 describe('generateSkill', () => {
+  it('marks required options and lists allowed values, so a model does not leave them out', () => {
+    const program = new Command('agentio');
+    program
+      .command('picsi')
+      .command('swap')
+      .description('Swap a face')
+      .requiredOption('-o, --output <file>', 'Save to this new file')
+      .option('--at <x,y>', 'Position', '50,50')
+      .addOption(new Option('--mode <m>', 'Mode').choices(['fast', 'best']))
+      .action(() => {});
+    const out = generateSkill(program, 'picsi');
+    expect(out).toContain('- `-o, --output <file>`: Save to this new file (required)\n');
+    expect(out).toContain('- `--at <x,y>`: Position (default: 50,50)\n');
+    expect(out).toContain('- `--mode <m>`: Mode (one of: fast, best)\n');
+  });
+
   it('emits frontmatter with the service name and description', () => {
     const out = generateSkill(buildFixtureProgram(), 'gmail');
     expect(out).toMatch(/^---\nname: agentio-gmail\ndescription: .+\n---\n/);

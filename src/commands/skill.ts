@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { collectCommands, type CommandInfo } from '../utils/command-tree';
 import { CliError, handleError } from '../utils/errors';
+import { optionNotes } from './docs';
 import { findServicePlugin } from '../plugins/registry';
 
 const SERVICE_DESCRIPTIONS: Record<string, string> = {
@@ -10,11 +11,12 @@ const SERVICE_DESCRIPTIONS: Record<string, string> = {
   key: 'Use to manage the API keys that let remote agents read credentials from this vault hub - create, list, update, rotate, revoke.',
 };
 
-function formatOption(opt: { flags: string; description: string; defaultValue?: unknown }): string {
+function formatOption(opt: CommandInfo['options'][number]): string {
   let line = `- \`${opt.flags}\``;
   if (opt.description) {
     line += `: ${opt.description}`;
   }
+  line += optionNotes(opt);
   const fallback = Array.isArray(opt.defaultValue) ? opt.defaultValue.join(', ') : opt.defaultValue;
   if (fallback !== undefined && fallback !== '') {
     line += ` (default: ${fallback})`;

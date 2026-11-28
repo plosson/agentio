@@ -9,11 +9,20 @@ function shownDefault(opt: DocsOption): boolean {
   return opt.defaultValue !== undefined && opt.defaultValue !== '';
 }
 
+/** What a reader must know beyond the description: that it is required, and the values it accepts. */
+export function optionNotes(opt: Pick<DocsOption, 'required' | 'choices'>): string {
+  let notes = '';
+  if (opt.required) notes += ' (required)';
+  if (opt.choices) notes += ` (one of: ${opt.choices.join(', ')})`;
+  return notes;
+}
+
 function formatOption(opt: DocsOption): string {
   let line = opt.flags;
   if (opt.description) {
     line += `: ${opt.description}`;
   }
+  line += optionNotes(opt);
   if (shownDefault(opt)) {
     line += ` (default: ${opt.defaultValue})`;
   }
@@ -80,10 +89,25 @@ function jsonDocs(version: string | undefined, commands: CommandInfo[]): string 
         command: cmd.fullPath,
         description: cmd.description,
         arguments: cmd.arguments,
+        // Only what is true is written, to keep the reference short.
+        argumentDetails: cmd.argumentDetails.map((arg) => ({
+          name: arg.name,
+          description: arg.description,
+          required: arg.required,
+          ...(arg.variadic ? { variadic: true } : {}),
+          ...(arg.choices ? { choices: arg.choices } : {}),
+        })),
         options: cmd.options.map((opt) => ({
           flags: opt.flags,
           description: opt.description,
           ...(shownDefault(opt) ? { defaultValue: `${opt.defaultValue}` } : {}),
+          ...(opt.long ? { long: opt.long } : {}),
+          ...(opt.short ? { short: opt.short } : {}),
+          ...(opt.takesValue !== 'none' ? { takesValue: opt.takesValue, valueName: opt.valueName } : {}),
+          ...(opt.required ? { required: true } : {}),
+          ...(opt.variadic ? { variadic: true } : {}),
+          ...(opt.negates ? { negates: true } : {}),
+          ...(opt.choices ? { choices: opt.choices } : {}),
         })),
       })),
     },

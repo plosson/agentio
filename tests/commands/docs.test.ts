@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { Command } from 'commander';
+import { Argument, Command, Option } from 'commander';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -18,6 +18,18 @@ function fixture(): Command {
     .option('--empty <x>', 'Empty default', '')
     .option('--flag', 'A switch', false);
   svc.command('list').description('List all');
+  svc
+    .command('swap')
+    .description('Every kind of parameter')
+    .addArgument(new Argument('<mode>', 'How').choices(['fast', 'slow']))
+    .argument('[extra...]', 'More inputs')
+    .requiredOption('-o, --output <file>', 'Where to save')
+    .option('--source <file>', 'Input file')
+    .addOption(new Option('--size <size>', 'Size').choices(['s', 'm', 'l']).default('m'))
+    .option('--title [text]', 'Optional value')
+    .option('--tag <tags...>', 'Several values')
+    .option('--no-dax', 'Turn off Dax')
+    .addOption(new Option('--level <n>', 'Required with a default').makeOptionMandatory().default('3'));
   program.command('status').description('Show status').option('--json', 'JSON');
   program.command('docs', { hidden: true }).description('Docs');
   return program;
@@ -40,6 +52,16 @@ describe('docs', () => {
         '',
         '## agentio svc list',
         'List all',
+        '',
+        '## agentio svc swap <mode> [extra...]',
+        'Every kind of parameter',
+        '-o, --output <file>: Where to save (required)',
+        '--source <file>: Input file',
+        '--size <size>: Size (one of: s, m, l) (default: m)',
+        '--title [text]: Optional value',
+        '--tag <tags...>: Several values',
+        '--no-dax: Turn off Dax',
+        '--level <n>: Required with a default (required) (default: 3)',
       ].join('\n'),
     );
   });
@@ -47,18 +69,46 @@ describe('docs', () => {
   test('json carries the same commands, with defaults as the text markdown shows', () => {
     const parsed = JSON.parse(renderDocs(fixture(), { format: 'json' }));
     expect(parsed.version).toBe('9.9.9');
-    expect(parsed.commands.map((c: { command: string }) => c.command)).toEqual(['agentio svc get', 'agentio svc list']);
+    expect(parsed.commands.map((c: { command: string }) => c.command)).toEqual(['agentio svc get', 'agentio svc list', 'agentio svc swap']);
     expect(parsed.commands[0]).toEqual({
       command: 'agentio svc get',
       description: 'Get one',
       arguments: ['<id>'],
+      argumentDetails: [{ name: 'id', description: 'Item id', required: true }],
       options: [
-        { flags: '--limit <n>', description: 'Max results', defaultValue: '10' },
-        { flags: '--label <label>', description: 'Filter (repeatable)', defaultValue: '' },
-        { flags: '--empty <x>', description: 'Empty default' },
-        { flags: '--flag', description: 'A switch', defaultValue: 'false' },
+        { flags: '--limit <n>', description: 'Max results', defaultValue: '10', long: '--limit', takesValue: 'required', valueName: 'n' },
+        { flags: '--label <label>', description: 'Filter (repeatable)', defaultValue: '', long: '--label', takesValue: 'required', valueName: 'label' },
+        { flags: '--empty <x>', description: 'Empty default', long: '--empty', takesValue: 'required', valueName: 'x' },
+        { flags: '--flag', description: 'A switch', defaultValue: 'false', long: '--flag' },
       ],
     });
+  });
+
+  test('json says which parameters are required, what values they take, and which repeat or negate', () => {
+    const swap = JSON.parse(renderDocs(fixture(), { format: 'json' })).commands.find((c: { command: string }) => c.command === 'agentio svc swap');
+    expect(swap.arguments).toEqual(['<mode>', '[extra...]']);
+    expect(swap.argumentDetails).toEqual([
+      { name: 'mode', description: 'How', required: true, choices: ['fast', 'slow'] },
+      { name: 'extra', description: 'More inputs', required: false, variadic: true },
+    ]);
+    expect(swap.options).toEqual([
+      { flags: '-o, --output <file>', description: 'Where to save', long: '--output', short: '-o', takesValue: 'required', valueName: 'file', required: true },
+      { flags: '--source <file>', description: 'Input file', long: '--source', takesValue: 'required', valueName: 'file' },
+      { flags: '--size <size>', description: 'Size', defaultValue: 'm', long: '--size', takesValue: 'required', valueName: 'size', choices: ['s', 'm', 'l'] },
+      { flags: '--title [text]', description: 'Optional value', long: '--title', takesValue: 'optional', valueName: 'text' },
+      { flags: '--tag <tags...>', description: 'Several values', long: '--tag', takesValue: 'required', valueName: 'tags', variadic: true },
+      { flags: '--no-dax', description: 'Turn off Dax', long: '--no-dax', negates: true },
+      { flags: '--level <n>', description: 'Required with a default', defaultValue: '3', long: '--level', takesValue: 'required', valueName: 'n', required: true },
+    ]);
+  });
+
+  test('markdown marks required options and lists allowed values, so a reader knows what must be given', () => {
+    const md = renderDocs(fixture(), { service: ['svc'] });
+    expect(md).toContain('-o, --output <file>: Where to save (required)');
+    expect(md).toContain('--size <size>: Size (one of: s, m, l) (default: m)');
+    expect(md).toContain('--level <n>: Required with a default (required) (default: 3)');
+    expect(md).toContain('--source <file>: Input file\n');
+    expect(md).toContain('## agentio svc swap <mode> [extra...]');
   });
 
   test('--service selects excluded commands too, and an empty name selects nothing', () => {
