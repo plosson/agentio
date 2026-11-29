@@ -66,9 +66,11 @@ describe('command-tree', () => {
       .option('--mode <m>', 'validator', (v: string) => { if (v !== 'a') throw new Error('bad'); return v; })
       .option('--plain <p>', 'no parser')
       .option('--tags <t...>', 'variadic')
+      .option('--names <list>', 'comma splitter', (v: string) => v.split(','))
+      .option('--odd <v>', 'throws a non-Error', () => { throw 'nope'; })
       .option('--flag', 'switch');
     const go = collectCommands(program, 'agentio').find((c) => c.fullPath === 'agentio svc go')!;
     const repeatable = Object.fromEntries(go.options.map((o) => [o.long, o.repeatable]));
-    expect(repeatable).toEqual({ '--to': true, '--group': true, '--limit': false, '--mode': false, '--plain': false, '--tags': false, '--flag': false });
+    expect(repeatable).toEqual({ '--to': true, '--group': true, '--limit': false, '--mode': false, '--plain': false, '--tags': false, '--names': false, '--odd': false, '--flag': false });
   });
 });

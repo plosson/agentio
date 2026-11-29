@@ -83,11 +83,13 @@ export function getExamples(cmd: Command): string | undefined {
   return EXAMPLES.get(cmd);
 }
 
-/** Whether an option collects its values: its parser returns a list when given one. */
+/** Whether an option collects its values: its parser returns a list that keeps earlier values when called again. */
 function collectsValues(opt: Option): boolean {
   if (!(opt.required || opt.optional) || opt.variadic || typeof opt.parseArg !== 'function') return false;
   try {
-    return Array.isArray(opt.parseArg('x', []));
+    const once = opt.parseArg('x', []);
+    const twice = opt.parseArg('y', once);
+    return Array.isArray(once) && Array.isArray(twice) && twice.length > once.length;
   } catch {
     return false;
   }

@@ -243,7 +243,9 @@ describe('docs json of the real CLI', () => {
     expect(opt('agentio login', '--scope')).toMatchObject({ repeatable: true });
     expect(opt('agentio memory search', '--group')).toMatchObject({ repeatable: true });
     expect(opt('agentio gmail list', '--limit').repeatable).toBeUndefined();
-    expect(doc.commands.flatMap((c: { options: { repeatable?: boolean }[] }) => c.options).filter((o: { repeatable?: boolean }) => o.repeatable).length).toBeGreaterThanOrEqual(30);
+    expect(doc.commands.flatMap((c: { options: { repeatable?: boolean }[] }) => c.options).filter((o: { repeatable?: boolean }) => o.repeatable).length).toBe(30);
+    // a comma-split single value (`docs --service a,b`) is not a collector, wherever it appears
+    expect(doc.commands.flatMap((c: { options: { long?: string; repeatable?: boolean }[] }) => c.options).filter((o: { long?: string; repeatable?: boolean }) => o.long === '--service' && o.repeatable)).toEqual([]);
   });
 
   test('nested and profile commands are grouped by their service', () => {
