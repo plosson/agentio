@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, test } from 'bun:test';
 import { Command } from 'commander';
 import { addJsonOption } from '../../src/utils/output';
 import { addExamples, collectCommands, getExamples } from '../../src/utils/command-tree';
@@ -56,5 +56,19 @@ describe('command-tree', () => {
     expect(byPath['agentio login']!.output).toBe('events');
     expect(byPath['agentio login']!.events).toEqual({ progress: ['code'], success: ['approved'] });
     expect(byPath['agentio svc list']!.events).toBeUndefined();
+  });
+  test('options whose parser collects values are repeatable; others are not', () => {
+    const program = new Command('agentio');
+    program.command('svc').command('go')
+      .option('--to <email>', 'collector with a default', (v: string, acc: string[]) => [...acc, v], [])
+      .option('--group <id>', 'collector without a default', (v: string, prev: string[] = []) => [...prev, v])
+      .option('--limit <n>', 'number parser', (v: string) => parseInt(v, 10), 10)
+      .option('--mode <m>', 'validator', (v: string) => { if (v !== 'a') throw new Error('bad'); return v; })
+      .option('--plain <p>', 'no parser')
+      .option('--tags <t...>', 'variadic')
+      .option('--flag', 'switch');
+    const go = collectCommands(program, 'agentio').find((c) => c.fullPath === 'agentio svc go')!;
+    const repeatable = Object.fromEntries(go.options.map((o) => [o.long, o.repeatable]));
+    expect(repeatable).toEqual({ '--to': true, '--group': true, '--limit': false, '--mode': false, '--plain': false, '--tags': false, '--flag': false });
   });
 });

@@ -99,7 +99,7 @@ describe('docs', () => {
       argumentDetails: [{ name: 'id', description: 'Item id', required: true }],
       options: [
         { flags: '--limit <n>', description: 'Max results', defaultValue: '10', long: '--limit', takesValue: 'required', valueName: 'n' },
-        { flags: '--label <label>', description: 'Filter (repeatable)', defaultValue: '', long: '--label', takesValue: 'required', valueName: 'label' },
+        { flags: '--label <label>', description: 'Filter (repeatable)', defaultValue: '', long: '--label', repeatable: true, takesValue: 'required', valueName: 'label' },
         { flags: '--empty <x>', description: 'Empty default', long: '--empty', takesValue: 'required', valueName: 'x' },
         { flags: '--flag', description: 'A switch', defaultValue: 'false', long: '--flag' },
       ],
@@ -234,6 +234,16 @@ describe('docs json of the real CLI', () => {
 
   test('an input --json [file] is not JSON output', () => {
     expect(by['agentio slack send'].output).toBe('text');
+  });
+
+  test('options given several times are marked repeatable; single ones are not', () => {
+    const opt = (command: string, long: string) => by[command].options.find((o: { long?: string }) => o.long === long);
+    expect(opt('agentio gmail send', '--to')).toMatchObject({ repeatable: true });
+    expect(opt('agentio jev choice', '--option')).toMatchObject({ repeatable: true });
+    expect(opt('agentio login', '--scope')).toMatchObject({ repeatable: true });
+    expect(opt('agentio memory search', '--group')).toMatchObject({ repeatable: true });
+    expect(opt('agentio gmail list', '--limit').repeatable).toBeUndefined();
+    expect(doc.commands.flatMap((c: { options: { repeatable?: boolean }[] }) => c.options).filter((o: { repeatable?: boolean }) => o.repeatable).length).toBeGreaterThanOrEqual(30);
   });
 
   test('nested and profile commands are grouped by their service', () => {

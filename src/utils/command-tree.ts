@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import { Command, type Option } from 'commander';
 import { outputOf, type JsonEvents } from './output';
 
 export interface OptionInfo {
@@ -15,6 +15,8 @@ export interface OptionInfo {
   required: boolean;
   /** Takes several values (`<tags...>`). */
   variadic: boolean;
+  /** Given several times, collecting every value (`--to a --to b`): a Commander parser that accumulates. */
+  repeatable: boolean;
   /** A `--no-…` switch that turns something off. */
   negates: boolean;
   choices?: string[];
@@ -81,6 +83,16 @@ export function getExamples(cmd: Command): string | undefined {
   return EXAMPLES.get(cmd);
 }
 
+/** Whether an option collects its values: its parser returns a list when given one. */
+function collectsValues(opt: Option): boolean {
+  if (!(opt.required || opt.optional) || opt.variadic || typeof opt.parseArg !== 'function') return false;
+  try {
+    return Array.isArray(opt.parseArg('x', []));
+  } catch {
+    return false;
+  }
+}
+
 export function collectCommands(cmd: Command, parentPath: string = ''): CommandInfo[] {
   const results: CommandInfo[] = [];
   const help = cmd.createHelp();
@@ -115,6 +127,7 @@ export function collectCommands(cmd: Command, parentPath: string = ''): CommandI
         ...(opt.required || opt.optional ? { valueName: /[<[]([^>\]]+?)(?:\.\.\.)?[>\]]/.exec(opt.flags)?.[1] } : {}),
         required: opt.mandatory,
         variadic: opt.variadic,
+        repeatable: collectsValues(opt),
         negates: opt.negate,
         ...(opt.argChoices ? { choices: [...opt.argChoices] } : {}),
       }));

@@ -116,6 +116,7 @@ function jsonDocs(version: string | undefined, commands: CommandInfo[]): string 
           ...(opt.takesValue !== 'none' ? { takesValue: opt.takesValue, valueName: opt.valueName } : {}),
           ...(opt.required ? { required: true } : {}),
           ...(opt.variadic ? { variadic: true } : {}),
+          ...(opt.repeatable ? { repeatable: true } : {}),
           ...(opt.negates ? { negates: true } : {}),
           ...(opt.choices ? { choices: opt.choices } : {}),
         })),
