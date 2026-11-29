@@ -202,3 +202,20 @@ jobs:
   #         token: ${{ secrets.REPOS_TOKEN }}
   #         path: scoop-bucket
   #     # ... update manifest and push
+
+  notify-sdk:
+    name: Notify agentio-sdk
+    runs-on: ubuntu-latest
+    needs: [validate, release]
+
+    steps:
+      - name: Send repository_dispatch
+        env:
+          GH_TOKEN: ${{ secrets.REPOS_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::REPOS_TOKEN is not set, so agentio-sdk was not told about $VERSION"
+            exit 0
+          fi
+          gh api repos/plosson/agentio-sdk/dispatches -f event_type=agentio-release -f "client_payload[version]=$VERSION"
