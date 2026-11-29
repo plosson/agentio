@@ -66,7 +66,8 @@ let jsonMode = false;
  */
 export function addJsonOption(cmd: Command, description = 'Output JSON for programs to read', events?: JsonEvents): Command {
   if (events && events.progress.length === 0) throw new Error('An event command needs at least one progress event');
-  JSON_COMMANDS.set(cmd, events ? { progress: [...events.progress], ...(events.success ? { success: [...events.success] } : {}), ...(events.failure ? { failure: [...events.failure] } : {}) } : null);
+  const frozen = (list: string[]) => Object.freeze([...list]) as string[];
+  JSON_COMMANDS.set(cmd, events ? Object.freeze({ progress: frozen(events.progress), ...(events.success ? { success: frozen(events.success) } : {}), ...(events.failure ? { failure: frozen(events.failure) } : {}) }) : null);
   return cmd.option('--json', description);
 }
 

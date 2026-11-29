@@ -140,6 +140,13 @@ describe('outputOf', () => {
     expect(outputOf(cmd).events!.progress).toEqual(['code']);
   });
 
+  test('the events outputOf hands out cannot be mutated', () => {
+    const cmd = addJsonOption(new Command('login'), 'events', { progress: ['code'], success: ['approved'] });
+    expect(() => outputOf(cmd).events!.progress.push('x')).toThrow();
+    expect(() => { outputOf(cmd).events!.success = ['x']; }).toThrow();
+    expect(outputOf(cmd).events).toEqual({ progress: ['code'], success: ['approved'] });
+  });
+
   test('an event command needs at least one progress event', () => {
     expect(() => addJsonOption(new Command('x'), 'd', { progress: [] })).toThrow('progress');
   });

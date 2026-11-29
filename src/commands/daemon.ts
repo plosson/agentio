@@ -16,7 +16,7 @@ export function registerDaemonCommands(program: Command): void {
     .description('Run the daemon in the foreground')
     .option('--host <host>', 'Interface to listen on (default: AGENTIO_DAEMON_HOST, else 0.0.0.0)')
     .option('--port <port>', 'Port to listen on, 0 for a free one (default: AGENTIO_DAEMON_PORT, else 7890)');
-  addJsonOption(startCmd, 'Print a JSON event once listening; the log goes to stderr')
+  addJsonOption(startCmd, 'Print a JSON event once listening; the log goes to stderr', { progress: ['listening'], success: ['stopped'], failure: ['error'] })
     .action(async (options: { host?: string; port?: string; json?: boolean }) => {
       try {
         const address = resolveDaemonAddress(options);

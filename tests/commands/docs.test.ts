@@ -225,10 +225,11 @@ describe('docs json of the real CLI', () => {
     }
   });
 
-  test('the three event commands declare what they print', () => {
+  test('the event commands declare what they print', () => {
     expect(by['agentio login'].events).toEqual({ progress: ['code'], success: ['approved'], failure: ['denied', 'expired', 'error'] });
     expect(by['agentio whatsapp profile add'].events).toEqual({ progress: ['qr', 'code'], success: ['paired'], failure: ['expired', 'error'] });
     expect(by['agentio kite profile add'].events).toEqual({ progress: ['code'], failure: ['error'] });
+    expect(by['agentio daemon start'].events).toEqual({ progress: ['listening'], success: ['stopped'], failure: ['error'] });
   });
 
   test('an input --json [file] is not JSON output', () => {
