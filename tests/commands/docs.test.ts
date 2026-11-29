@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { renderDocs } from '../../src/commands/docs';
 import { CliError } from '../../src/utils/errors';
+import { addJsonOption } from '../../src/utils/output';
 
 function fixture(): Command {
   const program = new Command('agentio').version('9.9.9');
@@ -32,6 +33,9 @@ function fixture(): Command {
     .addOption(new Option('--level <n>', 'Required with a default').makeOptionMandatory().default('3'));
   program.command('status').description('Show status').option('--json', 'JSON');
   program.command('docs', { hidden: true }).description('Docs');
+  svc.command('profile').command('list').description('List profiles');
+  svc.command('channels').command('list').description('Nested');
+  addJsonOption(program.command('login').argument('<hub-url>', 'Hub'), 'events', { progress: ['code'], success: ['approved'], failure: ['denied'] });
   return program;
 }
 
@@ -62,6 +66,12 @@ describe('docs', () => {
         '--tag <tags...>: Several values',
         '--no-dax: Turn off Dax',
         '--level <n>: Required with a default (required) (default: 3)',
+        '',
+        '## agentio svc channels list',
+        'Nested',
+        '',
+        '## agentio login <hub-url>',
+        '--json: events',
       ].join('\n'),
     );
   });
@@ -69,10 +79,20 @@ describe('docs', () => {
   test('json carries the same commands, with defaults as the text markdown shows', () => {
     const parsed = JSON.parse(renderDocs(fixture(), { format: 'json' }));
     expect(parsed.version).toBe('9.9.9');
-    expect(parsed.commands.map((c: { command: string }) => c.command)).toEqual(['agentio svc get', 'agentio svc list', 'agentio svc swap']);
+    expect(parsed.commands.map((c: { command: string }) => c.command)).toEqual([
+      'agentio svc get',
+      'agentio svc list',
+      'agentio svc swap',
+      'agentio svc profile list',
+      'agentio svc channels list',
+      'agentio status',
+      'agentio login',
+    ]);
     expect(parsed.commands[0]).toEqual({
       command: 'agentio svc get',
       description: 'Get one',
+      group: 'service',
+      output: 'text',
       arguments: ['<id>'],
       argumentDetails: [{ name: 'id', description: 'Item id', required: true }],
       options: [
@@ -129,6 +149,31 @@ describe('docs', () => {
       expect(thrown).toBeInstanceOf(CliError);
       expect(thrown).toMatchObject({ code: 'INVALID_PARAMS', message: `Unknown format: ${format}`, suggestion: 'Use --format markdown or --format json' });
     }
+  });
+});
+
+describe('docs json contract', () => {
+  test('json lists every command, with output, group and the error codes', () => {
+    const doc = JSON.parse(renderDocs(fixture(), { format: 'json' }));
+    expect(doc.formatVersion).toBe(1);
+    expect(doc.errors.AUTH_FAILED).toBe(2);
+    expect(Object.keys(doc.errors)).toContain('UNKNOWN_ERROR');
+    const by = Object.fromEntries(doc.commands.map((c: { command: string }) => [c.command, c]));
+    // Markdown leaves these out; JSON does not.
+    expect(by['agentio status']).toMatchObject({ group: 'meta', output: 'text' });
+    expect(by['agentio svc profile list']).toMatchObject({ group: 'profile' });
+    expect(by['agentio svc channels list']).toMatchObject({ group: 'service' });
+    expect(by['agentio login']).toMatchObject({ group: 'meta', output: 'events', events: { progress: ['code'], success: ['approved'], failure: ['denied'] } });
+    expect(by['agentio svc get'].events).toBeUndefined();
+  });
+
+  test('--service still filters the json, and markdown keeps its filter', () => {
+    const doc = JSON.parse(renderDocs(fixture(), { format: 'json', service: ['svc'] }));
+    expect(doc.commands.every((c: { command: string }) => c.command.startsWith('agentio svc '))).toBe(true);
+    const md = renderDocs(fixture(), {});
+    expect(md).not.toContain('## agentio status');
+    expect(md).not.toContain('profile list');
+    expect(md).toContain('## agentio login <hub-url>');
   });
 });
 

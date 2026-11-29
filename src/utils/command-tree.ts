@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { outputOf, type JsonEvents } from './output';
 
 export interface OptionInfo {
   flags: string;
@@ -34,6 +35,9 @@ export interface CommandInfo {
   arguments: string[];
   argumentDetails: ArgumentInfo[];
   options: OptionInfo[];
+  /** json: has an output --json switch; events: streams JSON events; text: for people. */
+  output: 'json' | 'text' | 'events';
+  events?: JsonEvents;
   examples?: string;
 }
 
@@ -125,6 +129,7 @@ export function collectCommands(cmd: Command, parentPath: string = ''): CommandI
         arguments: args,
         argumentDetails,
         options,
+        ...outputOf(subcmd),
         examples: getExamples(subcmd),
       });
     }

@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { collectCommands, type CommandInfo } from '../utils/command-tree';
-import { CliError, handleError } from '../utils/errors';
+import { CliError, ERROR_CODES, exitCodeForError, handleError } from '../utils/errors';
+import { findServicePlugin } from '../plugins/registry';
 
 type DocsOption = CommandInfo['options'][number];
 
@@ -32,23 +33,27 @@ function formatOption(opt: DocsOption): string {
 // Commands excluded from docs output by default (utility/meta commands)
 const EXCLUDED_COMMANDS = ['config', 'status', 'update', 'claude', 'docs'];
 
-function docsCommands(program: Command, services?: string[]): CommandInfo[] {
-  let commands = collectCommands(program, 'agentio');
+/** Bumped when the shape of the JSON changes, so readers can refuse what they do not know. */
+export const DOCS_FORMAT_VERSION = 1;
 
-  // Filter by services if specified, otherwise exclude utility commands
-  // Always exclude profile subcommands
-  commands = commands.filter((cmd) => {
-    if (cmd.fullPath.includes(' profile ')) {
-      return false;
-    }
-    const parts = cmd.fullPath.split(' ');
-    const service = parts[1];
-    if (services && services.length > 0) {
-      return services.includes(service);
-    }
-    return !EXCLUDED_COMMANDS.includes(service);
+/** Top-level commands that are agentio itself rather than a service. */
+const META_COMMANDS = new Set(['config', 'daemon', 'docs', 'doctor', 'key', 'login', 'logout', 'plugin', 'reauth', 'skill', 'status', 'update', 'usage', 'vault']);
+
+/** service: a service's own command; profile: a service's profile subcommand; meta: agentio itself. */
+function groupOf(cmd: CommandInfo): 'service' | 'profile' | 'meta' {
+  const [, top, second] = cmd.fullPath.split(' ');
+  if (!top || (META_COMMANDS.has(top) && !findServicePlugin(top))) return 'meta';
+  return second === 'profile' ? 'profile' : 'service';
+}
+
+/** The markdown leaves out profile subcommands and utility commands; the JSON lists all but what --service filters. */
+function selectCommands(program: Command, services: string[] | undefined, forMarkdown: boolean): CommandInfo[] {
+  return collectCommands(program, 'agentio').filter((cmd) => {
+    const service = cmd.fullPath.split(' ')[1];
+    if (services && services.length > 0) return services.includes(service) && (!forMarkdown || !cmd.fullPath.includes(' profile '));
+    if (!forMarkdown) return true;
+    return !cmd.fullPath.includes(' profile ') && !EXCLUDED_COMMANDS.includes(service);
   });
-  return commands;
 }
 
 function markdownDocs(version: string | undefined, commands: CommandInfo[]): string {
@@ -84,10 +89,15 @@ function markdownDocs(version: string | undefined, commands: CommandInfo[]): str
 function jsonDocs(version: string | undefined, commands: CommandInfo[]): string {
   return JSON.stringify(
     {
+      formatVersion: DOCS_FORMAT_VERSION,
       version,
+      errors: Object.fromEntries(ERROR_CODES.map((code) => [code, exitCodeForError(code)])),
       commands: commands.map((cmd) => ({
         command: cmd.fullPath,
         description: cmd.description,
+        group: groupOf(cmd),
+        output: cmd.output,
+        ...(cmd.events ? { events: cmd.events } : {}),
         arguments: cmd.arguments,
         // Only what is true is written, to keep the reference short.
         argumentDetails: cmd.argumentDetails.map((arg) => ({
@@ -121,7 +131,7 @@ export function renderDocs(program: Command, options: { service?: string[]; form
   if (format !== 'markdown' && format !== 'json') {
     throw new CliError('INVALID_PARAMS', `Unknown format: ${format}`, 'Use --format markdown or --format json');
   }
-  const commands = docsCommands(program, options.service);
+  const commands = selectCommands(program, options.service, format === 'markdown');
   return format === 'json' ? jsonDocs(program.version(), commands) : markdownDocs(program.version(), commands);
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { Command } from 'commander';
+import { addJsonOption } from '../../src/utils/output';
 import { addExamples, collectCommands, getExamples } from '../../src/utils/command-tree';
 
 describe('command-tree', () => {
@@ -41,5 +42,19 @@ describe('command-tree', () => {
   it('getExamples returns undefined when no examples were registered', () => {
     const cmd = new Command('demo').action(() => {});
     expect(getExamples(cmd)).toBeUndefined();
+  });
+
+  it('each command carries its output kind and events', () => {
+    const program = new Command('agentio');
+    const svc = program.command('svc');
+    addJsonOption(svc.command('list'));
+    svc.command('send').option('--json [file]', 'Block Kit input');
+    addJsonOption(program.command('login'), 'events', { progress: ['code'], success: ['approved'] });
+    const byPath = Object.fromEntries(collectCommands(program, 'agentio').map((c) => [c.fullPath, c]));
+    expect(byPath['agentio svc list']!.output).toBe('json');
+    expect(byPath['agentio svc send']!.output).toBe('text');
+    expect(byPath['agentio login']!.output).toBe('events');
+    expect(byPath['agentio login']!.events).toEqual({ progress: ['code'], success: ['approved'] });
+    expect(byPath['agentio svc list']!.events).toBeUndefined();
   });
 });
