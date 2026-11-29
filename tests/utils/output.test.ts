@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { abbrHome, boldStderr, logThroughStdout } from '../../src/utils/output';
+import { Command } from 'commander';
+import { abbrHome, addJsonOption, boldStderr, logThroughStdout, outputOf } from '../../src/utils/output';
 
 describe('abbrHome', () => {
   test('replaces $HOME prefix with ~', () => {
@@ -115,5 +116,31 @@ describe('logThroughStdout', () => {
       expect(console.error).toBe(before);
     });
     expect(written).toEqual([]);
+  });
+});
+
+describe('outputOf', () => {
+  test('a command given --json through addJsonOption prints JSON', () => {
+    const cmd = addJsonOption(new Command('list'));
+    expect(outputOf(cmd)).toEqual({ output: 'json' });
+  });
+
+  test('a --json option added by hand, or one that takes a file, is not JSON output', () => {
+    expect(outputOf(new Command('send').option('--json [file]', 'Block Kit from a file'))).toEqual({ output: 'text' });
+    expect(outputOf(new Command('x').option('--json', 'looks the same'))).toEqual({ output: 'text' });
+    expect(outputOf(new Command('plain'))).toEqual({ output: 'text' });
+  });
+
+  test('declared events make an event command, with its events copied, not shared', () => {
+    const events = { progress: ['code'], success: ['approved'], failure: ['denied', 'expired', 'error'] };
+    const cmd = addJsonOption(new Command('login'), 'events', events);
+    const seen = outputOf(cmd);
+    expect(seen).toEqual({ output: 'events', events });
+    events.progress.push('mutated');
+    expect(outputOf(cmd).events!.progress).toEqual(['code']);
+  });
+
+  test('an event command needs at least one progress event', () => {
+    expect(() => addJsonOption(new Command('x'), 'd', { progress: [] })).toThrow('progress');
   });
 });

@@ -45,17 +45,36 @@ export function logThroughStdout(stream: { write(text: string): unknown } = proc
 /** Version of the `--json` output format; every printed object carries it as `v`. */
 export const JSON_OUTPUT_VERSION = 1;
 
-const JSON_COMMANDS = new WeakSet<Command>();
+/** What an event command prints, one JSON object per line, by role. */
+export interface JsonEvents {
+  /** Shown while the command waits, e.g. a code to approve. */
+  progress: string[];
+  /** Final events of a success. When absent, exiting 0 is the success. */
+  success?: string[];
+  /** Final events of a failure (besides exiting non-zero). */
+  failure?: string[];
+}
+
+/** Commands whose `--json` is an output switch, and the events of those that stream. */
+const JSON_COMMANDS = new WeakMap<Command, JsonEvents | null>();
 let jsonMode = false;
 
 /**
  * Add `--json` to a command whose output programs read. Only commands added
  * here switch errors to JSON, so a service's own `--json [file]` input option
- * never does.
+ * never does. `events` declares a command that prints one event per line.
  */
-export function addJsonOption(cmd: Command, description = 'Output JSON for programs to read'): Command {
-  JSON_COMMANDS.add(cmd);
+export function addJsonOption(cmd: Command, description = 'Output JSON for programs to read', events?: JsonEvents): Command {
+  if (events && events.progress.length === 0) throw new Error('An event command needs at least one progress event');
+  JSON_COMMANDS.set(cmd, events ? { progress: [...events.progress], ...(events.success ? { success: [...events.success] } : {}), ...(events.failure ? { failure: [...events.failure] } : {}) } : null);
   return cmd.option('--json', description);
+}
+
+/** Whether `cmd` prints JSON, events, or text for people. */
+export function outputOf(cmd: Command): { output: 'json' | 'text' | 'events'; events?: JsonEvents } {
+  if (!JSON_COMMANDS.has(cmd)) return { output: 'text' };
+  const events = JSON_COMMANDS.get(cmd);
+  return events ? { output: 'events', events } : { output: 'json' };
 }
 
 /**
