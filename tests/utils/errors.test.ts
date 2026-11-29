@@ -1,4 +1,5 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
+import { ERROR_CODES, exitCodeForError } from '../../src/utils/errors';
 
 /** Run handleError in JSON mode in its own process: it prints and exits. */
 async function jsonError(throwing: string): Promise<{ stdout: string; exit: number }> {
@@ -33,3 +34,17 @@ test('handleError in JSON mode keeps a CliError code and its exit code', async (
   expect(JSON.parse(stdout)).toMatchObject({ event: 'error', code: 'CONFIG_ERROR', message: 'bad', suggestion: 'fix it' });
   expect(exit).toBe(3);
 }, 30_000);
+
+describe('ERROR_CODES', () => {
+  test('lists every code once, each with an exit code from 1 to 125', () => {
+    expect(new Set(ERROR_CODES).size).toBe(ERROR_CODES.length);
+    expect(ERROR_CODES).toContain('AUTH_FAILED');
+    expect(ERROR_CODES).toContain('UNKNOWN_ERROR');
+    for (const code of ERROR_CODES) {
+      const exit = exitCodeForError(code);
+      expect(Number.isInteger(exit)).toBe(true);
+      expect(exit).toBeGreaterThanOrEqual(1);
+      expect(exit).toBeLessThanOrEqual(125);
+    }
+  });
+});
