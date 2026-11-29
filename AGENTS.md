@@ -49,6 +49,16 @@ always current:
 - `agentio --help` and `agentio <service> --help`
 - `agentio docs [--format markdown|json]` — the full reference, written for LLMs
 
+## `docs --format json` is a contract
+
+The SDKs (plosson/agentio-sdk) and agentio-slack generate code and forms from
+`agentio docs --format json`. It lists every command with its arguments,
+options, `group` (service, profile, meta) and `output` (json, text, events),
+plus the error codes. Declare JSON output with `addJsonOption`, and an event
+command with its third argument. Changing the shape of this JSON (renaming
+or removing a field, changing a meaning) means bumping `DOCS_FORMAT_VERSION`
+in `src/commands/docs.ts`; adding a field does not.
+
 ## Source layout
 
 | Path | Contents |
