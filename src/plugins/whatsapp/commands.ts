@@ -310,6 +310,7 @@ an existing file is never overwritten.`,
         .option('--phone <number>', 'Pair with an 8-character code for this number instead of a QR code')
         .option('--read-only', 'Create as read-only profile (no sending, no read receipts)'),
       'Print one JSON event per line (qr or code, then paired, expired or error); never draws or prompts',
+      { progress: ['qr', 'code'], success: ['paired'], failure: ['expired', 'error'] },
     ).action(async (options: PairOptions) => {
       try {
         await pairWhatsAppProfile(options);

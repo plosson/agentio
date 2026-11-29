@@ -4,8 +4,10 @@ import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { renderDocs } from '../../src/commands/docs';
+import { createProgram } from '../../src/cli';
 import { CliError } from '../../src/utils/errors';
 import { addJsonOption } from '../../src/utils/output';
+import { DEFAULT_PLUGIN_REGISTRY, findServicePlugin } from '../../src/plugins/registry';
 
 function fixture(): Command {
   const program = new Command('agentio').version('9.9.9');
@@ -209,4 +211,41 @@ describe('docs through a pipe', () => {
       if (format === 'json') expect(JSON.parse(piped.stdout).commands.length).toBeGreaterThan(100);
     });
   }
+});
+
+describe('docs json of the real CLI', () => {
+  const doc = JSON.parse(renderDocs(createProgram(DEFAULT_PLUGIN_REGISTRY), { format: 'json' }));
+  const by = Object.fromEntries(doc.commands.map((c: { command: string }) => [c.command, c]));
+
+  test('every command has a group and an output; events only on event commands', () => {
+    for (const c of doc.commands) {
+      expect(['service', 'profile', 'meta']).toContain(c.group);
+      expect(['json', 'text', 'events']).toContain(c.output);
+      expect(c.events !== undefined).toBe(c.output === 'events');
+    }
+  });
+
+  test('the three event commands declare what they print', () => {
+    expect(by['agentio login'].events).toEqual({ progress: ['code'], success: ['approved'], failure: ['denied', 'expired', 'error'] });
+    expect(by['agentio whatsapp profile add'].events).toEqual({ progress: ['qr', 'code'], success: ['paired'], failure: ['expired', 'error'] });
+    expect(by['agentio kite profile add'].events).toEqual({ progress: ['code'], failure: ['error'] });
+  });
+
+  test('an input --json [file] is not JSON output', () => {
+    expect(by['agentio slack send'].output).toBe('text');
+  });
+
+  test('nested and profile commands are grouped by their service', () => {
+    expect(by['agentio slack channels list'].group).toBe('service');
+    expect(by['agentio gmail profile list'].group).toBe('profile');
+    expect(by['agentio vault status'].group).toBe('meta');
+    expect(by['agentio claude ask'].group).toBe('service');
+  });
+
+  test('every top-level command that is not a registered service is meta', () => {
+    for (const c of doc.commands) {
+      const top = c.command.split(' ')[1];
+      if (!findServicePlugin(top)) expect({ command: c.command, group: c.group }).toEqual({ command: c.command, group: 'meta' });
+    }
+  });
 });

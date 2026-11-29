@@ -37,7 +37,7 @@ const EXCLUDED_COMMANDS = ['config', 'status', 'update', 'claude', 'docs'];
 export const DOCS_FORMAT_VERSION = 1;
 
 /** Top-level commands that are agentio itself rather than a service. */
-const META_COMMANDS = new Set(['config', 'daemon', 'docs', 'doctor', 'key', 'login', 'logout', 'plugin', 'reauth', 'skill', 'status', 'update', 'usage', 'vault']);
+const META_COMMANDS = new Set(['config', 'daemon', 'docs', 'doctor', 'key', 'login', 'logout', 'plugin', 'profile', 'reauth', 'skill', 'status', 'update', 'usage', 'vault']);
 
 /** service: a service's own command; profile: a service's profile subcommand; meta: agentio itself. */
 function groupOf(cmd: CommandInfo): 'service' | 'profile' | 'meta' {

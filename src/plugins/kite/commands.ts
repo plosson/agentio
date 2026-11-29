@@ -368,6 +368,8 @@ them with \`agentio kite describe\` and \`agentio kite move\`.`,
         .option('--profile <name>', 'Profile name (defaults to the account email)')
         .option('--read-only', 'Create as read-only profile (blocks write operations)')
         .option('--no-browser', 'Print the sign-in link without opening a browser'),
+      'Print the sign-in code as a JSON event (code); exits 0 once the profile is saved',
+      { progress: ['code'], failure: ['error'] },
     ).action(run(async (options: KiteProfileAddOptions) => {
       await addProfileWithSetup('kite', (o, context) => kiteProfileAdd(o as KiteProfileAddOptions, context), options);
     })),

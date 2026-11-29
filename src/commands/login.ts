@@ -24,6 +24,7 @@ export function registerLoginCommands(program: Command): void {
           [] as string[],
         ),
       'Print one JSON event per line (code, then approved, denied, expired or error); never opens a browser',
+      { progress: ['code'], success: ['approved'], failure: ['denied', 'expired', 'error'] },
     ).action(async (hubUrl: string, opts: { name?: string; browser: boolean; json?: boolean; scope: string[] }) => {
       try {
         if (tokenSource() === 'env') {
