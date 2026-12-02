@@ -5,6 +5,7 @@ import {
   INSTALL_TOOL_NAME,
   MCP_MAX_BODY_BYTES,
   MCP_PROTOCOL_VERSIONS,
+  MCP_INSTRUCTIONS_MAX_CHARS,
   mcpInstructions,
   negotiateVersion,
 } from '../../src/daemon/mcp';
@@ -15,19 +16,30 @@ import { PluginRegistry } from '../../src/plugins/plugin-registry';
 afterEach(() => activatePluginRegistry(DEFAULT_PLUGIN_REGISTRY));
 
 describe('mcpInstructions', () => {
-  test('names every plugin of the active registry, with its display name and description', () => {
+  test('names every plugin of the active registry, with its display name', () => {
     const text = mcpInstructions();
     for (const plugin of DEFAULT_PLUGIN_REGISTRY.plugins) {
-      expect(text).toContain(`- ${plugin.id} — ${plugin.displayName}: ${plugin.description}`);
+      expect(text).toContain(`- ${plugin.id} (${plugin.displayName})`);
     }
+  });
+
+  test('leaves out plugin descriptions: skill <service> describes each one', () => {
+    const text = mcpInstructions();
+    for (const plugin of DEFAULT_PLUGIN_REGISTRY.plugins) {
+      expect(text).not.toContain(plugin.description);
+    }
+  });
+
+  test('fits within what Claude Code shows, with room for more services', () => {
+    expect(mcpInstructions().length).toBeLessThan(MCP_INSTRUCTIONS_MAX_CHARS / 2);
   });
 
   test('follows the active registry, so a plugin that is not loaded is not listed', () => {
     const [first, second] = SERVICE_PLUGINS;
     activatePluginRegistry(new PluginRegistry([first]));
     const text = mcpInstructions();
-    expect(text).toContain(`- ${first.id} — `);
-    expect(text).not.toContain(`- ${second.id} — `);
+    expect(text).toContain(`- ${first.id} (`);
+    expect(text).not.toContain(`- ${second.id} (`);
   });
 
   test('tells the model to use the CLI, how to find profiles and commands, and when to install', () => {

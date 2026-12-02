@@ -16,6 +16,9 @@ export const INSTALL_TOOL = {
   annotations: { readOnlyHint: true, openWorldHint: false },
 } as const;
 
+/** Claude Code truncates server instructions at about this length (observed 2026-12-02). */
+export const MCP_INSTRUCTIONS_MAX_CHARS = 4096;
+
 /**
  * What the model reads at `initialize`: agentio exists, what it covers, and that the CLI does
  * the work. Built from the active plugin registry so a new service needs no edit here. Generic
@@ -23,7 +26,7 @@ export const INSTALL_TOOL = {
  */
 export function mcpInstructions(): string {
   const services = getPluginRegistry().plugins
-    .map((plugin) => `- ${plugin.id} — ${plugin.displayName}: ${plugin.description}`)
+    .map((plugin) => `- ${plugin.id} (${plugin.displayName})`)
     .join('\n');
   return `agentio is a command-line tool that gives you access to the user's accounts on the services below. Their credentials stay in an encrypted vault; you use them through named profiles.
 
@@ -33,7 +36,7 @@ Always use the \`agentio\` CLI, from a shell, to work with these services. This 
 - \`agentio skill <service>\` (for example \`agentio skill gmail\`) or \`agentio <service> --help\` lists a service's commands.
 - If \`agentio --version\` fails, agentio is not installed on this machine: call the \`${INSTALL_TOOL_NAME}\` tool and follow its steps.
 
-Services:
+Services (\`agentio skill <service>\` describes each):
 ${services}
 `;
 }
