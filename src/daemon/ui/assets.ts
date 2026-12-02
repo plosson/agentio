@@ -6,6 +6,7 @@ import family from './family.css' with { type: 'text' };
 import brand from './brand.css' with { type: 'text' };
 import admin from './admin.css' with { type: 'text' };
 import iconSvg from './icon.svg' with { type: 'text' };
+import iconPng from './icon.png' with { type: 'file' };
 // @ts-expect-error -- Bun imports this TypeScript file's source as text; it is transpiled below.
 import modelSource from './model.ts' with { type: 'text' };
 import icons from './app/icons.js' with { type: 'text' };
@@ -26,6 +27,9 @@ const text = (source: unknown): string => source as string;
 
 /** The vault icon: served at /ui/icon.svg (routes-ui.ts) for the favicon and the header. */
 export const ICON_SVG = text(iconSvg);
+
+/** The same icon as a 256×256 PNG, for clients that do not draw SVG: MCP icons, favicon crawlers. */
+export const ICON_PNG_PATH: string = iconPng;
 
 /** The family tokens, then the agentio brand values, then the admin's own rules. */
 const styles = [family, brand, admin].map(text).join('\n');

@@ -2,7 +2,7 @@ import type { Server } from 'bun';
 import type { DaemonAddress, HealthResponse } from './types';
 import { isVaultUnlocked } from '../vault/vault';
 import { clientIp } from './rate-limit';
-import { handleUiRequest, type UiContext } from './routes-ui';
+import { handleUiRequest, iconPng, type UiContext } from './routes-ui';
 import { handleV1Request } from './routes-v1';
 import { json } from './http';
 import { handleInstallGuide } from './install-guide';
@@ -39,6 +39,8 @@ export function createRequestHandler(ctx: UiContext) {
     if (path === '/health' && request.method === 'GET') return handleHealth(ctx.version);
     if (path === '/install.md' && request.method === 'GET') return handleInstallGuide(request);
     if (path === '/mcp') return handleMcp(request, ctx.version);
+    // Browsers and favicon crawlers ask the root for it; the page links /ui/icon.png itself.
+    if (path === '/favicon.ico' && request.method === 'GET') return iconPng();
     // The domain alone lands on the admin UI; the API lives under /v1 and /health.
     // Relative on purpose: behind the TLS proxy the daemon sees plain http, and an absolute
     // Location would send the browser to http://… for the proxy to bounce back to https.

@@ -77,10 +77,13 @@ describe('the assembled admin page', () => {
     expect(INDEX_HTML).toContain('__VERSION__');
   });
 
-  test('one inline script and one inline style; the only link is the favicon, served by the hub', () => {
+  test('one inline script and one inline style; the only links are the favicon, SVG and PNG, served by the hub', () => {
     expect(INDEX_HTML.match(/<script\b/g)).toHaveLength(1);
     expect(INDEX_HTML.match(/<style\b/g)).toHaveLength(1);
-    expect(INDEX_HTML.match(/<link\b[^>]*>/g)).toEqual(['<link rel="icon" href="/ui/icon.svg?v=__VERSION__" type="image/svg+xml">']);
+    expect(INDEX_HTML.match(/<link\b[^>]*>/g)).toEqual([
+      '<link rel="icon" href="/ui/icon.svg?v=__VERSION__" type="image/svg+xml">',
+      '<link rel="icon" href="/ui/icon.png?v=__VERSION__" type="image/png" sizes="256x256">',
+    ]);
   });
 
   test('the script is valid JavaScript with no module syntax left', () => {
