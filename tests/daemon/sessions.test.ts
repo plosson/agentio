@@ -18,7 +18,7 @@ import {
   stopSessions,
 } from '../../src/daemon/sessions';
 import { createRequestHandler } from '../../src/daemon/api';
-import { unlockLimiter } from '../../src/daemon/routes-ui';
+import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui';
 import { stopKeepalive } from '../../src/daemon/keepalive';
 
 const PASSPHRASE = 'sessions-passphrase-123';
@@ -97,6 +97,7 @@ beforeEach(async () => {
   badStop = new Set();
   gate = null;
   unlockLimiter.reset();
+  passkeyOptionsLimiter.reset();
   activatePluginRegistry(new PluginRegistry([...SERVICE_PLUGINS, fakechat]));
   // Daemon posture: the resident passphrase, not the env var.
   delete process.env.AGENTIO_PASSPHRASE;
