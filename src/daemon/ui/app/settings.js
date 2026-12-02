@@ -98,6 +98,14 @@ function showPasskeyCancelled() {
   err.hidden = false;
 }
 
+/** True when a system sheet gave no credential, after showing why: the cancel guidance, or the error with ✗. */
+function ceremonyFailed(result) {
+  if (result.credential) return false;
+  if (result.cancelled) showPasskeyCancelled();
+  else if (result.error) showPasskeyError(result.error);
+  return true;
+}
+
 /**
  * Enrolment: the passphrase is checked, then the create sheet. When the authenticator returns the PRF key
  * at creation the hub saves the passkey right away; otherwise a get sheet obtains it and the hub saves it then.
@@ -118,12 +126,12 @@ SUBMITS['add-passkey'] = async (form) => {
     const options = await api('/ui/api/passkeys/register/options', { method: 'POST', body: JSON.stringify({ name, passphrase }) });
     if (!options.ok) { if (!options.lost) showPasskeyError(options.error); return; }
     const created = await passkeyCeremony('create', options.body);
-    if (!created.credential) { if (created.cancelled) showPasskeyCancelled(); else if (created.error) showPasskeyError(created.error); return; }
+    if (ceremonyFailed(created)) return;
     const verified = await api('/ui/api/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response: created.credential }) });
     if (!verified.ok) { if (!verified.lost) showPasskeyError(verified.error); return; }
     if (!verified.body.passkey) {
       const asserted = await passkeyCeremony('get', verified.body.options);
-      if (!asserted.credential) { if (asserted.cancelled) showPasskeyCancelled(); else if (asserted.error) showPasskeyError(asserted.error); return; }
+      if (ceremonyFailed(asserted)) return;
       const finished = await api('/ui/api/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ response: asserted.credential }) });
       if (!finished.ok) { if (!finished.lost) showPasskeyError(finished.error); return; }
     }

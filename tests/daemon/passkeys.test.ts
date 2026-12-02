@@ -4,6 +4,7 @@ import { SoftAuthenticator } from '../helpers/authenticator';
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration,
   authenticationOptions, verifyAuthentication, resetCeremonies, setClock, rewrap, MAX_CHALLENGES, isIpHost,
+  ceremonyCounts,
 } from '../../src/daemon/passkeys';
 import { CliError } from '../../src/utils/errors';
 import { IP_HOSTS, NAMED_HOSTS } from '../helpers/ip-hosts';
@@ -339,7 +340,23 @@ describe('one prompt: PRF output at creation', () => {
     expect(result.passkey.counter).toBeGreaterThan(stored.counter);
   });
 
-  test('finish after a one-prompt save is refused: nothing is pending', async () => {
+  test('a one-prompt save leaves nothing pending and spends the registration challenge', async () => {
+    const { res } = await created();
+    expect(ceremonyCounts()).toEqual({ registrations: 1, pending: 0, authentications: 0 });
+    expect('passkey' in await verify('a', res)).toBe(true);
+    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 0, authentications: 0 });
+  });
+
+  test('the fallback, by contrast, holds exactly one pending entry until finish', async () => {
+    const auth = new SoftAuthenticator();
+    const opts = await registrationOptions(rp, 'a', 'Laptop');
+    const getOpts = await secondPrompt('a', await auth.create(opts, rp.origin));
+    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 1, authentications: 0 });
+    await finishRegistration(rp, 'a', await auth.get(getOpts, rp.origin), PW);
+    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 0, authentications: 0 });
+  });
+
+  test('finish after a one-prompt save is refused', async () => {
     const { auth, res } = await created();
     await verify('a', res);
     const got = await auth.get({ challenge: Buffer.from('x').toString('base64url'), rpId: rp.rpId, extensions: { prf: { eval: { first: (await loadPasskeys()).passkeys[0].prfSalt } } } } as any, rp.origin);
@@ -395,24 +412,25 @@ describe('one prompt: PRF output at creation', () => {
     ];
     for (const [i, first] of bad.entries()) {
       const session = `bad-${i}`;
-      const { auth, res } = await created(undefined, session);
+      const { res } = await created(undefined, session);
       (res.clientExtensionResults as any).prf.results.first = first;
       const err: any = await verify(session, res).then(() => null, (e) => e);
       expect([first, err?.code]).toEqual([first, 'INVALID_PARAMS']);
       expect(err.message).toContain('PRF');
       // Nothing held for a second prompt, and the challenge is spent.
-      const got = await auth.get({ challenge: 'AA', rpId: rp.rpId } as any, rp.origin);
-      expect(await code(finishRegistration(rp, session, got, PW))).toBe('AUTH_FAILED');
+      expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: 0 });
       expect(await code(verify(session, res))).toBe('AUTH_FAILED');
     }
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });
 
-  test('results that are not an object, or null, are refused rather than taken for "no output"', async () => {
-    for (const [i, results] of [null, 'x', 7].entries()) {
+  test('results that are not a plain object (null, an array, a string, a number) are refused, not taken for "no output"', async () => {
+    const valid = Buffer.alloc(32, 1).toString('base64url');
+    for (const [i, results] of [null, [], [valid], 'x', 7, true].entries()) {
       const { res } = await created(undefined, `r-${i}`);
       (res.clientExtensionResults as any).prf.results = results;
       expect([results, await code(verify(`r-${i}`, res))]).toEqual([results, 'INVALID_PARAMS']);
+      expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: 0 });
     }
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });
@@ -445,6 +463,7 @@ describe('one prompt: PRF output at creation', () => {
       const { res } = await created(undefined, `f-${i}`);
       (res as any).clientExtensionResults = ext;
       expect(Object.keys(await verify(`f-${i}`, res))).toEqual(['options']);
+      expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: i + 1 });
     }
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });

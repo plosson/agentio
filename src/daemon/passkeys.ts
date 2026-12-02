@@ -87,6 +87,11 @@ export function resetCeremonies(): void {
   authentications.clear();
 }
 
+/** Tests: how many entries each challenge map holds, to prove what a step left behind. */
+export function ceremonyCounts(): { registrations: number; pending: number; authentications: number } {
+  return { registrations: registrations.size, pending: pending.size, authentications: authentications.size };
+}
+
 /**
  * True for an IPv4 or IPv6 literal (bracketed or not): WebAuthn refuses one as
  * RP ID. The admin page gets this function's source (ui/assets.ts), so it
@@ -141,10 +146,14 @@ function prfFirst(response: any): Buffer {
   return bytes;
 }
 
-/** The PRF output a create response carries, or null when it carries none; one that is there must be valid. */
+/**
+ * The PRF output a create response carries, or null when it carries none: no `results`, or a plain
+ * object without `first`. Anything else (null, an array, a string, a bad `first`) must pass prfFirst.
+ */
 function prfAtCreate(response: any): Buffer | null {
   const results = response?.clientExtensionResults?.prf?.results;
-  if (results === undefined || (typeof results === 'object' && results !== null && results.first === undefined)) return null;
+  const plainObject = typeof results === 'object' && results !== null && !Array.isArray(results);
+  if (results === undefined || (plainObject && results.first === undefined)) return null;
   return prfFirst(response);
 }
 

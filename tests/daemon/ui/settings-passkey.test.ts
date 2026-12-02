@@ -109,4 +109,18 @@ describe('settings: passkey enrolment guidance', () => {
     expect(s.seen).not.toContain('/ui/api/passkeys/register/finish');
     expect(s.toasts).toEqual([]);
   });
+
+  test('a sheet result with neither a credential nor a reason stops quietly at either prompt', async () => {
+    const atCreate = setup([{}]);
+    await atCreate.SUBMITS['add-passkey'](form);
+    expect(atCreate.seen).toEqual(['/ui/api/passkeys/register/options']);
+    expect(atCreate.err.hidden).toBe(true);
+    const atGet = setup([{ credential: { id: 'x' } }, {}], {
+      '/ui/api/passkeys/register/verify': { ok: true, body: { options: { challenge: 'AQ' } } },
+    });
+    await atGet.SUBMITS['add-passkey'](form);
+    expect(atGet.seen).not.toContain('/ui/api/passkeys/register/finish');
+    expect(atGet.err.hidden).toBe(true);
+    expect([...atCreate.toasts, ...atGet.toasts]).toEqual([]);
+  });
 });

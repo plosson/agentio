@@ -8,7 +8,7 @@ import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
 import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui';
 import {
-  relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies,
+  relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies, ceremonyCounts,
 } from '../../src/daemon/passkeys';
 import { loadPasskeys, passkeyStorePath, unwrapPassphrase } from '../../src/vault/passkey-store';
 import { loadVault, lockVault, saveVault, isVaultUnlocked, CURRENT_VAULT_VERSION } from '../../src/vault/vault';
@@ -364,10 +364,8 @@ describe('enrolling and managing passkeys over HTTP', () => {
     for (const secret of [PW, prf.toString('base64url'), stored.wrapped, stored.publicKey, stored.prfSalt]) expect(text).not.toContain(secret);
     expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as any).passkeys).toEqual([body.passkey]);
 
-    // Nothing is pending: finish has nothing to complete and adds nothing.
-    const stray = await auth.get({ challenge: 'AAAA', rpId: 'hub', extensions: { prf: { eval: { first: stored.prfSalt } } } } as any, ORIGIN);
-    expect((await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: stray })).status).toBe(401);
-    expect((await loadPasskeys()).passkeys).toHaveLength(1);
+    // Nothing is pending: no get challenge was ever issued, so register/finish has nothing it could complete.
+    expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: 0 });
 
     // The create-time PRF output and the get-time one agree: the passkey unlocks a locked vault.
     lockVault();
@@ -388,8 +386,10 @@ describe('enrolling and managing passkeys over HTTP', () => {
     expect(body.options.extensions.prf.eval.first).toBe(creation.extensions.prf.eval.first);
     expect(body.options.allowCredentials.map((c: any) => c.id)).toEqual([auth.id]);
     expect(existsSync(passkeyStorePath())).toBe(false);
+    expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: 1 });
     const done = await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: await auth.get(body.options, ORIGIN) });
     expect(done.status).toBe(200);
+    expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: 0 });
     expect((await loadPasskeys()).passkeys[0].prfSalt).toBe(creation.extensions.prf.eval.first);
   });
 
@@ -404,10 +404,27 @@ describe('enrolling and managing passkeys over HTTP', () => {
       const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created }, ip);
       expect([first, verify.status]).toEqual([first, 400]);
       expect(JSON.stringify(await verify.json())).toContain('PRF extension');
-      const stray = await auth.get({ challenge: 'AAAA', rpId: 'hub' } as any, ORIGIN);
-      expect((await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: stray }, ip)).status).toBe(401);
+      expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: 0 });
     }
     expect(existsSync(passkeyStorePath())).toBe(false);
+  });
+
+  test('one prompt with a create-time output that differs from sign-in fails closed; the passphrase still works', async () => {
+    const cookie = await signIn();
+    const auth = new SoftAuthenticator({ prfAtCreate: true });
+    const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
+    const created: any = await auth.create(await options.json(), ORIGIN);
+    // Well-formed, but not what the authenticator gives for this salt at sign-in.
+    created.clientExtensionResults.prf.results.first = Buffer.alloc(32, 7).toString('base64url');
+    expect((await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created })).status).toBe(200);
+    lockVault();
+    clearSessions();
+    const res = await unlockWith(await assertion(auth, '192.0.2.12'), '192.0.2.12');
+    expect(res.status).toBe(401);
+    expect(cookieOf(res)).toBe('');
+    expect(isVaultUnlocked()).toBe(false);
+    expect((await post('/ui/api/unlock', { passphrase: PW }, '192.0.2.13')).status).toBe(200);
+    expect(isVaultUnlocked()).toBe(true);
   });
 
   test('one prompt from another session is refused and saves nothing', async () => {
