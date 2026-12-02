@@ -28,13 +28,13 @@ export function mcpInstructions(): string {
   const services = getPluginRegistry().plugins
     .map((plugin) => `- ${plugin.id} (${plugin.displayName})`)
     .join('\n');
-  return `agentio is a command-line tool that gives you access to the user's accounts on the services below. Their credentials stay in an encrypted vault; you use them through named profiles.
+  return `agentio is a command-line tool that can give you access to the user's accounts on the services below. Their credentials stay in an encrypted vault; you use them through named profiles.
 
 Always use the \`agentio\` CLI, from a shell, to work with these services. This MCP server has no tool for them: it exists only so you know agentio is available.
 
 - \`agentio status\` lists the profiles you may use.
 - \`agentio skill <service>\` (for example \`agentio skill gmail\`) or \`agentio <service> --help\` lists a service's commands.
-- If \`agentio --version\` fails, agentio is not installed on this machine: call the \`${INSTALL_TOOL_NAME}\` tool and follow its steps.
+- If \`agentio --version\` fails, or \`agentio status\` says no vault is configured, call the \`${INSTALL_TOOL_NAME}\` tool and follow its steps: it installs agentio if needed and connects this machine to the hub. Do not run \`agentio vault init\`.
 
 Services (\`agentio skill <service>\` describes each):
 ${services}
@@ -82,7 +82,7 @@ const accepted = (): Response => new Response(null, { status: 202 });
 export async function handleMcp(request: Request, version: string): Promise<Response> {
   const origin = requestOrigin(request);
   if (!origin) return new Response('Bad host\n', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-  // The spec's guard against DNS rebinding: a browser page elsewhere may not drive this endpoint.
+  // Refuses cross-origin browser requests. Not a DNS-rebinding defence (that needs a host allowlist), but the content is public, so rebinding exposes nothing.
   const from = request.headers.get('origin');
   if (from !== null && from !== origin) return json({ error: 'Origin not allowed', code: 'PERMISSION_DENIED' }, 403);
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });

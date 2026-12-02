@@ -51,6 +51,12 @@ describe('mcpInstructions', () => {
     expect(text).toContain(`\`${INSTALL_TOOL_NAME}\``);
   });
 
+  test('sends a machine with agentio but no vault to the install tool, never to vault init', () => {
+    const text = mcpInstructions();
+    expect(text).toContain('`agentio status` says no vault is configured');
+    expect(text).toContain('Do not run `agentio vault init`');
+  });
+
   test('names no hub: the login address belongs to install_agentio, which knows the host', () => {
     // Plugin descriptions are free text and may hold URLs, so only the login line is checked.
     expect(mcpInstructions()).not.toContain('agentio login');
