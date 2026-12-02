@@ -41,22 +41,27 @@ export function setClock(fn: (() => number) | null): void {
   now = fn ?? Date.now;
 }
 
-interface RegistrationChallenge {
-  challenge: string;
+/** What an enrolment knows before the passkey is saved; the salt is the passkey's PRF salt from the start. */
+interface Enrolment {
   name: string;
   userHandle: string;
+  salt: string;
+}
+
+interface RegistrationChallenge extends Enrolment {
+  challenge: string;
   expires: number;
 }
 
-interface PendingRegistration {
+interface PendingRegistration extends Enrolment {
   rp: RelyingParty;
-  name: string;
-  userHandle: string;
   credential: WebAuthnCredential;
-  salt: string;
   challenge: string;
   expires: number;
 }
+
+/** After the create prompt: the passkey is saved, or the get options for a second prompt that yields the PRF output. */
+export type RegistrationStep = { passkey: StoredPasskey } | { options: PublicKeyCredentialRequestOptionsJSON };
 
 // Challenges live in memory only and are single use.
 const registrations = new Map<string, RegistrationChallenge>();
@@ -127,20 +132,59 @@ function parseChallenge(response: any): string {
   throw authFailed('Passkey response is malformed');
 }
 
+/** The 32-byte PRF output, from unpadded base64url only (Buffer alone would also take '+', '/', '=' and junk). */
 function prfFirst(response: any): Buffer {
   const first = response?.clientExtensionResults?.prf?.results?.first;
-  const bytes = typeof first === 'string' ? Buffer.from(first, 'base64url') : null;
-  if (!bytes || bytes.length !== 32) throw new CliError('INVALID_PARAMS', NO_PRF);
+  if (typeof first !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(first)) throw new CliError('INVALID_PARAMS', NO_PRF);
+  const bytes = Buffer.from(first, 'base64url');
+  if (bytes.length !== 32) throw new CliError('INVALID_PARAMS', NO_PRF);
   return bytes;
 }
 
-/** Creation options for a new passkey; the challenge is bound to the session. */
+/** The PRF output a create response carries, or null when it carries none; one that is there must be valid. */
+function prfAtCreate(response: any): Buffer | null {
+  const results = response?.clientExtensionResults?.prf?.results;
+  if (results === undefined || (typeof results === 'object' && results !== null && results.first === undefined)) return null;
+  return prfFirst(response);
+}
+
+/** Wraps the passphrase with the passkey's PRF output and saves it; the first passkey fixes the user handle. */
+async function savePasskey(
+  enrolment: Enrolment,
+  credential: WebAuthnCredential,
+  counter: number,
+  prfOutput: Uint8Array,
+  passphrase: string,
+): Promise<StoredPasskey> {
+  const passkey: StoredPasskey = {
+    id: credential.id,
+    name: enrolment.name,
+    publicKey: Buffer.from(credential.publicKey).toString('base64url'),
+    counter,
+    transports: credential.transports ?? [],
+    createdAt: new Date(now()).toISOString(),
+    lastUsedAt: null,
+    prfSalt: enrolment.salt,
+    wrapped: wrapPassphrase(passphrase, prfOutput, Buffer.from(enrolment.salt, 'base64url')),
+  };
+  await updatePasskeys((file) => {
+    if (file.passkeys.length === 0) file.userHandle = enrolment.userHandle;
+    file.passkeys.push(passkey);
+  });
+  return passkey;
+}
+
+/**
+ * Creation options for a new passkey; the challenge is bound to the session. They already ask
+ * for the PRF output over the passkey's salt, which some authenticators return at creation.
+ */
 export async function registrationOptions(
   rp: RelyingParty,
   sessionId: string,
   name: string,
 ): Promise<PublicKeyCredentialCreationOptionsJSON> {
   const file = await loadPasskeys();
+  const salt = newSalt();
   const options = await generateRegistrationOptions({
     rpName: RP_NAME,
     rpID: rp.rpId,
@@ -150,26 +194,29 @@ export async function registrationOptions(
     attestationType: 'none',
     excludeCredentials: file.passkeys.map((p) => ({ id: p.id, transports: p.transports })),
     authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
-    extensions: { prf: {} } as any,
+    extensions: { prf: { eval: { first: salt } } } as any,
   });
   insert(registrations, sessionId, {
     challenge: options.challenge,
     name,
     userHandle: file.userHandle,
+    salt,
     expires: now() + REGISTRATION_TTL_MS,
   });
   return options;
 }
 
 /**
- * Verifies the creation response and holds the credential in memory. Returns
- * the get options (with the PRF salt) that finishRegistration needs answered.
+ * Verifies the creation response. When it carries the PRF output, the passkey is saved now
+ * (one prompt). Otherwise the credential is held in memory and the reply is the get options,
+ * over the same salt, that finishRegistration needs answered.
  */
 export async function verifyRegistration(
   rp: RelyingParty,
   sessionId: string,
   response: unknown,
-): Promise<PublicKeyCredentialRequestOptionsJSON> {
+  passphrase: string,
+): Promise<RegistrationStep> {
   const entry = take(registrations, sessionId, 'registration');
   const res = response as RegistrationResponseJSON;
   if ((res as any)?.clientExtensionResults?.prf?.enabled === false) throw new CliError('INVALID_PARAMS', NO_PRF);
@@ -187,23 +234,23 @@ export async function verifyRegistration(
   }
   if (!verified.verified) throw verifyFailed('registration');
   const { credential } = verified.registrationInfo;
-  const salt = newSalt();
+  const enrolment: Enrolment = { name: entry.name, userHandle: entry.userHandle, salt: entry.salt };
+  const prfOutput = prfAtCreate(res);
+  if (prfOutput) return { passkey: await savePasskey(enrolment, credential, credential.counter, prfOutput, passphrase) };
   const options = await generateAuthenticationOptions({
     rpID: rp.rpId,
     allowCredentials: [{ id: credential.id, transports: credential.transports }],
     userVerification: 'required',
-    extensions: { prf: { eval: { first: salt } } } as any,
+    extensions: { prf: { eval: { first: entry.salt } } } as any,
   });
   insert(pending, sessionId, {
+    ...enrolment,
     rp,
-    name: entry.name,
-    userHandle: entry.userHandle,
     credential,
-    salt,
     challenge: options.challenge,
     expires: now() + REGISTRATION_TTL_MS,
   });
-  return options;
+  return { options };
 }
 
 /** Verifies the PRF-bearing assertion for the pending credential, wraps the passphrase and saves the passkey. */
@@ -234,23 +281,7 @@ export async function finishRegistration(
     throw verifyFailed('registration', err);
   }
   if (!verified.verified) throw verifyFailed('registration');
-  const prfOutput = prfFirst(res);
-  const passkey: StoredPasskey = {
-    id: p.credential.id,
-    name: p.name,
-    publicKey: Buffer.from(p.credential.publicKey).toString('base64url'),
-    counter: verified.authenticationInfo.newCounter,
-    transports: p.credential.transports ?? [],
-    createdAt: new Date(now()).toISOString(),
-    lastUsedAt: null,
-    prfSalt: p.salt,
-    wrapped: wrapPassphrase(passphrase, prfOutput, Buffer.from(p.salt, 'base64url')),
-  };
-  await updatePasskeys((file) => {
-    if (file.passkeys.length === 0) file.userHandle = p.userHandle;
-    file.passkeys.push(passkey);
-  });
-  return passkey;
+  return savePasskey(p, p.credential, verified.authenticationInfo.newCounter, prfFirst(res), passphrase);
 }
 
 /** Get options naming every stored passkey, each with its PRF salt. */

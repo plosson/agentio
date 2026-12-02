@@ -98,7 +98,10 @@ function showPasskeyCancelled() {
   err.hidden = false;
 }
 
-/** Enrolment: the passphrase is checked, then two system sheets (create, then get for the PRF key), then the hub saves the passkey. */
+/**
+ * Enrolment: the passphrase is checked, then the create sheet. When the authenticator returns the PRF key
+ * at creation the hub saves the passkey right away; otherwise a get sheet obtains it and the hub saves it then.
+ */
 SUBMITS['add-passkey'] = async (form) => {
   const button = $('passkey-add');
   const label = button.textContent;
@@ -118,10 +121,12 @@ SUBMITS['add-passkey'] = async (form) => {
     if (!created.credential) { if (created.cancelled) showPasskeyCancelled(); else if (created.error) showPasskeyError(created.error); return; }
     const verified = await api('/ui/api/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response: created.credential }) });
     if (!verified.ok) { if (!verified.lost) showPasskeyError(verified.error); return; }
-    const asserted = await passkeyCeremony('get', verified.body);
-    if (!asserted.credential) { if (asserted.cancelled) showPasskeyCancelled(); else if (asserted.error) showPasskeyError(asserted.error); return; }
-    const finished = await api('/ui/api/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ response: asserted.credential }) });
-    if (!finished.ok) { if (!finished.lost) showPasskeyError(finished.error); return; }
+    if (!verified.body.passkey) {
+      const asserted = await passkeyCeremony('get', verified.body.options);
+      if (!asserted.credential) { if (asserted.cancelled) showPasskeyCancelled(); else if (asserted.error) showPasskeyError(asserted.error); return; }
+      const finished = await api('/ui/api/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ response: asserted.credential }) });
+      if (!finished.ok) { if (!finished.lost) showPasskeyError(finished.error); return; }
+    }
     state.passkeys = undefined;
     toast(`Passkey “${name}” added`);
     if (currentRoute().view === 'settings') render();

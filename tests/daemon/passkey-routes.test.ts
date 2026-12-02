@@ -10,7 +10,7 @@ import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies,
 } from '../../src/daemon/passkeys';
-import { loadPasskeys, passkeyStorePath } from '../../src/vault/passkey-store';
+import { loadPasskeys, passkeyStorePath, unwrapPassphrase } from '../../src/vault/passkey-store';
 import { loadVault, lockVault, saveVault, isVaultUnlocked, CURRENT_VAULT_VERSION } from '../../src/vault/vault';
 import { clearPassphraseCache } from '../../src/vault/passphrase';
 import { readPointer } from '../../src/vault/pointer';
@@ -60,8 +60,9 @@ async function enrol(auth: SoftAuthenticator, passphrase = PW) {
   const rp = relyingPartyOf(new Request(`${ORIGIN}/`));
   const opts = await registrationOptions(rp, 's1', 'Laptop');
   const created = await auth.create(opts, rp.origin);
-  const getOpts = await verifyRegistration(rp, 's1', created);
-  return finishRegistration(rp, 's1', await auth.get(getOpts, rp.origin), passphrase);
+  const step = await verifyRegistration(rp, 's1', created, passphrase);
+  if (!('options' in step)) throw new Error('expected the second prompt');
+  return finishRegistration(rp, 's1', await auth.get(step.options, rp.origin), passphrase);
 }
 
 async function enrolled(): Promise<SoftAuthenticator> {
@@ -314,7 +315,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const created = await auth.create(await options.json(), ORIGIN);
     const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created }, ip);
     expect(verify.status).toBe(200);
-    const assertion = await auth.get(await verify.json(), ORIGIN);
+    const assertion = await auth.get(((await verify.json()) as any).options, ORIGIN);
     return send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: assertion }, ip);
   }
 
@@ -339,6 +340,84 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const res = await unlockWith(await assertion(auth, '192.0.2.10'), '192.0.2.10');
     expect(res.status).toBe(200);
     expect(isVaultUnlocked()).toBe(true);
+  });
+
+  test('one prompt: verify saves and returns the public passkey; it unlocks with the PRF over its stored salt', async () => {
+    const cookie = await signIn();
+    const auth = new SoftAuthenticator({ prfAtCreate: true });
+    const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
+    const creation = (await options.json()) as any;
+    const created = await auth.create(creation, ORIGIN);
+    const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created });
+    expect(verify.status).toBe(200);
+    const text = await verify.text();
+    const body = JSON.parse(text);
+    expect(Object.keys(body)).toEqual(['passkey']);
+    expect(Object.keys(body.passkey).sort()).toEqual(['createdAt', 'id', 'lastUsedAt', 'name']);
+    expect(body.passkey).toMatchObject({ id: auth.id, name: NAME, lastUsedAt: null });
+
+    const stored = (await loadPasskeys()).passkeys[0];
+    expect(stored.prfSalt).toBe(creation.extensions.prf.eval.first);
+    const salt = Buffer.from(stored.prfSalt, 'base64url');
+    const prf = auth.prfOutput(salt);
+    expect(unwrapPassphrase(stored.wrapped, prf, salt)).toBe(PW);
+    for (const secret of [PW, prf.toString('base64url'), stored.wrapped, stored.publicKey, stored.prfSalt]) expect(text).not.toContain(secret);
+    expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as any).passkeys).toEqual([body.passkey]);
+
+    // Nothing is pending: finish has nothing to complete and adds nothing.
+    const stray = await auth.get({ challenge: 'AAAA', rpId: 'hub', extensions: { prf: { eval: { first: stored.prfSalt } } } } as any, ORIGIN);
+    expect((await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: stray })).status).toBe(401);
+    expect((await loadPasskeys()).passkeys).toHaveLength(1);
+
+    // The create-time PRF output and the get-time one agree: the passkey unlocks a locked vault.
+    lockVault();
+    clearSessions();
+    const res = await unlockWith(await assertion(auth, '192.0.2.11'), '192.0.2.11');
+    expect(res.status).toBe(200);
+    expect(isVaultUnlocked()).toBe(true);
+  });
+
+  test('two prompts: verify returns { options } over the creation salt, saves nothing until finish', async () => {
+    const cookie = await signIn();
+    const auth = new SoftAuthenticator();
+    const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
+    const creation = (await options.json()) as any;
+    const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: await auth.create(creation, ORIGIN) });
+    const body = (await verify.json()) as any;
+    expect(Object.keys(body)).toEqual(['options']);
+    expect(body.options.extensions.prf.eval.first).toBe(creation.extensions.prf.eval.first);
+    expect(body.options.allowCredentials.map((c: any) => c.id)).toEqual([auth.id]);
+    expect(existsSync(passkeyStorePath())).toBe(false);
+    const done = await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: await auth.get(body.options, ORIGIN) });
+    expect(done.status).toBe(200);
+    expect((await loadPasskeys()).passkeys[0].prfSalt).toBe(creation.extensions.prf.eval.first);
+  });
+
+  test('one prompt with a malformed PRF output is 400; nothing saved, nothing to finish', async () => {
+    const cookie = await signIn();
+    for (const [i, first] of [Buffer.alloc(16, 1).toString('base64url'), Buffer.alloc(32, 0xff).toString('base64'), 5].entries()) {
+      const ip = `192.0.2.${40 + i}`;
+      const auth = new SoftAuthenticator({ prfAtCreate: true });
+      const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW }, ip);
+      const created: any = await auth.create(await options.json(), ORIGIN);
+      created.clientExtensionResults.prf.results.first = first;
+      const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created }, ip);
+      expect([first, verify.status]).toEqual([first, 400]);
+      expect(JSON.stringify(await verify.json())).toContain('PRF extension');
+      const stray = await auth.get({ challenge: 'AAAA', rpId: 'hub' } as any, ORIGIN);
+      expect((await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: stray }, ip)).status).toBe(401);
+    }
+    expect(existsSync(passkeyStorePath())).toBe(false);
+  });
+
+  test('one prompt from another session is refused and saves nothing', async () => {
+    const cookie = await signIn();
+    const other = await signIn('192.0.2.31');
+    const auth = new SoftAuthenticator({ prfAtCreate: true });
+    const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
+    const created = await auth.create(await options.json(), ORIGIN);
+    expect((await send(other, 'POST', '/ui/api/passkeys/register/verify', { response: created })).status).toBe(401);
+    expect(existsSync(passkeyStorePath())).toBe(false);
   });
 
   test('no session is 401 on every route; a locked vault is 503', async () => {
@@ -449,7 +528,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
     const created = await auth.create(await options.json(), ORIGIN);
     const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created });
-    const noPrf = await auth.get(await verify.json(), ORIGIN, { prf: false });
+    const noPrf = await auth.get(((await verify.json()) as any).options, ORIGIN, { prf: false });
     const res = await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: noPrf });
     expect(res.status).toBe(400);
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
@@ -463,7 +542,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
     const created = await auth.create(await options.json(), ORIGIN);
     const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created });
-    const assertionResponse = await auth.get(await verify.json(), ORIGIN);
+    const assertionResponse = await auth.get(((await verify.json()) as any).options, ORIGIN);
     const stolen = await send(other, 'POST', '/ui/api/passkeys/register/finish', { response: assertionResponse });
     expect(stolen.status).toBe(401);
     expect((await loadPasskeys()).passkeys).toHaveLength(0);

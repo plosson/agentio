@@ -13,6 +13,9 @@ function setup(ceremonies: Array<any>, replies: Record<string, any> = {}) {
   const button = { textContent: 'Add a passkey', disabled: false };
   const els: Record<string, any> = { 'passkey-error': err, 'passkey-add': button };
   const seen: string[] = [];
+  const prompts: Array<[string, any]> = [];
+  const toasts: string[] = [];
+  let renders = 0;
   const names = ['document', 'window', 'location', 'navigator', 'state', 'api', 'passkeyCeremony', 'isIpHost', 'currentRoute', 'toast', 'render', 'listItem', 'pageHead'];
   const factory = new Function(...names, `${MODEL_SCRIPT}\nconst $ = (id) => document.getElementById(id);\nconst VIEWS = {}, ACTIONS = {}, SUBMITS = {}, CHANGES = {};\n${SETTINGS}\nreturn { SUBMITS, passkeysSection };`);
   const api = async (path: string) => { seen.push(path); return replies[path] ?? { ok: true, body: {} }; };
@@ -23,15 +26,15 @@ function setup(ceremonies: Array<any>, replies: Record<string, any> = {}) {
     { userAgent: '' },
     { passkeys: { passkeys: [], notify: null }, rows: [] },
     api,
-    async () => ceremonies.shift(),
+    async (kind: string, options: any) => { prompts.push([kind, options]); return ceremonies.shift(); },
     () => false,
     () => ({ view: 'settings' }),
-    () => {},
-    () => {},
+    (text: string) => toasts.push(text),
+    () => { renders++; },
     () => '',
     () => '',
   );
-  return { ...fns, err, seen };
+  return { ...fns, err, seen, prompts, toasts, get renders() { return renders; } };
 }
 
 const form = { elements: { name: { value: 'Mac' }, passphrase: { value: 'pw' } } };
@@ -62,5 +65,48 @@ describe('settings: passkey enrolment guidance', () => {
     const s = setup([{ error: 'The passkey could not be created here.' }]);
     await s.SUBMITS['add-passkey'](form);
     expect(s.err.textContent).toBe('✗ The passkey could not be created here.');
+  });
+
+  test('one prompt: a passkey from verify finishes with no second prompt and no finish call', async () => {
+    const s = setup([{ credential: { id: 'x' } }], {
+      '/ui/api/passkeys/register/verify': { ok: true, body: { passkey: { id: 'x', name: 'Mac', createdAt: 't', lastUsedAt: null } } },
+    });
+    await s.SUBMITS['add-passkey'](form);
+    expect(s.prompts.map(([kind]: [string, any]) => kind)).toEqual(['create']);
+    expect(s.seen).toEqual(['/ui/api/passkeys/register/options', '/ui/api/passkeys/register/verify']);
+    expect(s.toasts).toEqual(['Passkey “Mac” added']);
+    expect(s.renders).toBe(1);
+    expect(s.err.hidden).toBe(true);
+  });
+
+  test('two prompts: the get prompt receives verify\'s options, then finish', async () => {
+    const options = { challenge: 'AQ', extensions: { prf: { eval: { first: 'Ag' } } } };
+    const s = setup([{ credential: { id: 'x' } }, { credential: { id: 'x', kind: 'get' } }], {
+      '/ui/api/passkeys/register/verify': { ok: true, body: { options } },
+    });
+    await s.SUBMITS['add-passkey'](form);
+    expect(s.prompts).toEqual([['create', {}], ['get', options]]);
+    expect(s.seen).toEqual(['/ui/api/passkeys/register/options', '/ui/api/passkeys/register/verify', '/ui/api/passkeys/register/finish']);
+    expect(s.toasts).toEqual(['Passkey “Mac” added']);
+  });
+
+  test('a refused verify shows the hub\'s message, with no second prompt and no toast', async () => {
+    const s = setup([{ credential: { id: 'x' } }], {
+      '/ui/api/passkeys/register/verify': { ok: false, error: 'This passkey can\'t unlock the vault.' },
+    });
+    await s.SUBMITS['add-passkey'](form);
+    expect(s.prompts).toHaveLength(1);
+    expect(s.err.textContent).toBe('✗ This passkey can\'t unlock the vault.');
+    expect(s.toasts).toEqual([]);
+  });
+
+  test('a failed get on the two-prompt path names the browser error and never finishes', async () => {
+    const s = setup([{ credential: { id: 'x' } }, { error: 'The passkey could not be used here (InvalidStateError).' }], {
+      '/ui/api/passkeys/register/verify': { ok: true, body: { options: { challenge: 'AQ' } } },
+    });
+    await s.SUBMITS['add-passkey'](form);
+    expect(s.err.textContent).toBe('✗ The passkey could not be used here (InvalidStateError).');
+    expect(s.seen).not.toContain('/ui/api/passkeys/register/finish');
+    expect(s.toasts).toEqual([]);
   });
 });

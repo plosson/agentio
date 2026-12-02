@@ -729,20 +729,11 @@ export function fromBase64url(text: string): Uint8Array {
 
 type Json = any;
 
-/** The creation options the hub sent, with every binary field decoded for navigator.credentials.create. */
-export function creationOptionsFromJSON(json: Json): Json {
-  const out = { ...json, challenge: fromBase64url(json.challenge), user: { ...json.user, id: fromBase64url(json.user.id) } };
-  if (json.excludeCredentials) out.excludeCredentials = json.excludeCredentials.map((c: Json) => ({ ...c, id: fromBase64url(c.id) }));
-  return out;
-}
-
 const decodeSalts = (input: Json): Json =>
   Object.fromEntries(Object.entries(input).map(([key, value]) => [key, fromBase64url(value as string)]));
 
-/** The request options the hub sent, with challenge, credential ids and PRF salts decoded for navigator.credentials.get. */
-export function requestOptionsFromJSON(json: Json): Json {
-  const out = { ...json, challenge: fromBase64url(json.challenge) };
-  if (json.allowCredentials) out.allowCredentials = json.allowCredentials.map((c: Json) => ({ ...c, id: fromBase64url(c.id) }));
+/** Options with their PRF salts (eval, evalByCredential) decoded to bytes; the rest is left as it is. */
+function withPrfSalts(json: Json, out: Json): Json {
   const prf = json.extensions && json.extensions.prf;
   if (prf) {
     const decoded = { ...prf };
@@ -753,6 +744,20 @@ export function requestOptionsFromJSON(json: Json): Json {
     out.extensions = { ...json.extensions, prf: decoded };
   }
   return out;
+}
+
+/** The creation options the hub sent, with every binary field (PRF salt included) decoded for navigator.credentials.create. */
+export function creationOptionsFromJSON(json: Json): Json {
+  const out = { ...json, challenge: fromBase64url(json.challenge), user: { ...json.user, id: fromBase64url(json.user.id) } };
+  if (json.excludeCredentials) out.excludeCredentials = json.excludeCredentials.map((c: Json) => ({ ...c, id: fromBase64url(c.id) }));
+  return withPrfSalts(json, out);
+}
+
+/** The request options the hub sent, with challenge, credential ids and PRF salts decoded for navigator.credentials.get. */
+export function requestOptionsFromJSON(json: Json): Json {
+  const out = { ...json, challenge: fromBase64url(json.challenge) };
+  if (json.allowCredentials) out.allowCredentials = json.allowCredentials.map((c: Json) => ({ ...c, id: fromBase64url(c.id) }));
+  return withPrfSalts(json, out);
 }
 
 /** A credential from the browser as the JSON the hub verifies: buffers as base64url, PRF results included. */

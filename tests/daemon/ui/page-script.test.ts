@@ -252,6 +252,17 @@ describe('page script: passkeyCeremony()', () => {
     expect(json.clientExtensionResults.prf.enabled).toBe(true);
   });
 
+  test('create: the PRF eval salt reaches the browser as bytes; a bad one never calls it', async () => {
+    let seen: any;
+    let called = 0;
+    const s = sandbox({ navigator: nav({ create: (o) => { called++; seen = o; return registration(); } }) });
+    const r = await s.passkeyCeremony('create', { ...createOptions, extensions: { prf: { eval: { first: b64(7, 8, 9) } } } });
+    expect(r.credential).toBeDefined();
+    expect(seen.publicKey.extensions.prf.eval.first).toEqual(new Uint8Array([7, 8, 9]));
+    expect(await s.passkeyCeremony('create', { ...createOptions, extensions: { prf: { eval: { first: 'AQ==' } } } })).toHaveProperty('error');
+    expect(called).toBe(1);
+  });
+
   test('get: decodes salts and ids, PRF results survive JSON as base64url', async () => {
     let seen: any;
     const s = sandbox({ navigator: nav({ get: (o) => { seen = o; return assertion(); } }) });
