@@ -25,6 +25,7 @@ function passkeysSection() {
       <label class="form-field"><span class="label">Passphrase</span>
         <input class="input" type="password" name="passphrase" id="passkey-passphrase" autocomplete="current-password" aria-describedby="passkey-error"></label>
       <span id="passkey-error" class="field-error" role="alert" hidden></span>
+      <p class="note">Use iCloud Keychain, Google Password Manager or a security key. If a password manager extension opens instead and fails, choose its “Use a different passkey” option.</p>
       <div class="actions"><button class="button primary" id="passkey-add">Add a passkey</button></div>
     </form>` : html`<p class="note">This browser can't make passkeys.</p>`}
     <h3>When the hub restarts locked</h3>
@@ -90,6 +91,13 @@ function showPasskeyError(message) {
   err.hidden = false;
 }
 
+/** A cancelled sheet is not a failure; say what to try, with no ✗. */
+function showPasskeyCancelled() {
+  const err = $('passkey-error');
+  err.textContent = 'Nothing was added. If a password manager extension opened instead of your device’s prompt, choose its “Use a different passkey” option, or turn off its passkey saving for this site.';
+  err.hidden = false;
+}
+
 /** Enrolment: the passphrase is checked, then two system sheets (create, then get for the PRF key), then the hub saves the passkey. */
 SUBMITS['add-passkey'] = async (form) => {
   const button = $('passkey-add');
@@ -107,11 +115,11 @@ SUBMITS['add-passkey'] = async (form) => {
     const options = await api('/ui/api/passkeys/register/options', { method: 'POST', body: JSON.stringify({ name, passphrase }) });
     if (!options.ok) { if (!options.lost) showPasskeyError(options.error); return; }
     const created = await passkeyCeremony('create', options.body);
-    if (!created.credential) { if (created.error) showPasskeyError(created.error); return; }
+    if (!created.credential) { if (created.cancelled) showPasskeyCancelled(); else if (created.error) showPasskeyError(created.error); return; }
     const verified = await api('/ui/api/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response: created.credential }) });
     if (!verified.ok) { if (!verified.lost) showPasskeyError(verified.error); return; }
     const asserted = await passkeyCeremony('get', verified.body);
-    if (!asserted.credential) { if (asserted.error) showPasskeyError(asserted.error); return; }
+    if (!asserted.credential) { if (asserted.cancelled) showPasskeyCancelled(); else if (asserted.error) showPasskeyError(asserted.error); return; }
     const finished = await api('/ui/api/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ response: asserted.credential }) });
     if (!finished.ok) { if (!finished.lost) showPasskeyError(finished.error); return; }
     state.passkeys = undefined;
