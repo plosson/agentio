@@ -227,10 +227,12 @@ function systemPage({ title, why, action, details = '' }) {
  * One call to the owner API. A 401 or 503 means the session or the vault is
  * gone: the page goes back to the locked screen by itself and the call comes
  * back with `lost`, so a caller that forgets to check still lands right. The
- * one exception is the unlock request itself: its own 401 is a wrong
- * passphrase, not a lost session, so it never counts as `lost` and the
- * caller shows it inline instead.
+ * exceptions are the requests in INLINE_401: their own 401 is a wrong
+ * passphrase or a refused passkey, not a lost session, so it never counts as
+ * `lost` and the caller shows it inline instead.
  */
+const INLINE_401 = ['/ui/api/unlock', '/ui/api/passkeys/unlock', '/ui/api/passkeys/register/options'];
+
 async function api(path, options = {}) {
   let res;
   try {
@@ -242,8 +244,8 @@ async function api(path, options = {}) {
   if (res.status !== 204) {
     try { body = await res.json(); } catch { /* no body */ }
   }
-  // A 401 from the unlock attempt itself is a wrong passphrase, not a lost session: the caller shows it inline.
-  const lost = path !== '/ui/api/unlock' && (res.status === 401 || res.status === 503);
+  // A 401 from an unlock attempt itself is a wrong passphrase or passkey, not a lost session: the caller shows it inline.
+  const lost = !INLINE_401.includes(path) && (res.status === 401 || res.status === 503);
   if (lost) {
     if (res.status === 503) {
       showUnlock(true);
@@ -254,7 +256,7 @@ async function api(path, options = {}) {
       showUnlock(probe ? probe.locked : false);
     }
   }
-  return { ok: res.ok, status: res.status, body, lost, error: (body && body.error) || `The hub answered ${res.status}.` };
+  return { ok: res.ok, status: res.status, body, lost, error: (body && body.error) || `The hub answered ${res.status}.`, suggestion: (body && body.suggestion) || '' };
 }
 
 /** Profiles (without testing them), machines and waiting sign-ins. */

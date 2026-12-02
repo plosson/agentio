@@ -706,3 +706,94 @@ export function chartColours(services: readonly string[], brand: (service: strin
     return { slot };
   });
 }
+
+// ---------- Passkeys ----------
+// The hub speaks WebAuthn as JSON with base64url strings; the browser wants bytes.
+
+/** Unpadded base64url of some bytes. */
+export function toBase64url(bytes: ArrayBuffer | Uint8Array): string {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let binary = '';
+  for (const byte of view) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Bytes of an unpadded base64url string; anything else (standard alphabet, padding, spaces) throws. */
+export function fromBase64url(text: string): Uint8Array {
+  if (typeof text !== 'string' || !/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) {
+    throw new Error('Not base64url');
+  }
+  const binary = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
+type Json = any;
+
+/** The creation options the hub sent, with every binary field decoded for navigator.credentials.create. */
+export function creationOptionsFromJSON(json: Json): Json {
+  const out = { ...json, challenge: fromBase64url(json.challenge), user: { ...json.user, id: fromBase64url(json.user.id) } };
+  if (json.excludeCredentials) out.excludeCredentials = json.excludeCredentials.map((c: Json) => ({ ...c, id: fromBase64url(c.id) }));
+  return out;
+}
+
+const decodeSalts = (input: Json): Json =>
+  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, fromBase64url(value as string)]));
+
+/** The request options the hub sent, with challenge, credential ids and PRF salts decoded for navigator.credentials.get. */
+export function requestOptionsFromJSON(json: Json): Json {
+  const out = { ...json, challenge: fromBase64url(json.challenge) };
+  if (json.allowCredentials) out.allowCredentials = json.allowCredentials.map((c: Json) => ({ ...c, id: fromBase64url(c.id) }));
+  const prf = json.extensions && json.extensions.prf;
+  if (prf) {
+    const decoded = { ...prf };
+    if (prf.eval) decoded.eval = decodeSalts(prf.eval);
+    if (prf.evalByCredential) {
+      decoded.evalByCredential = Object.fromEntries(Object.entries(prf.evalByCredential).map(([id, salts]) => [id, decodeSalts(salts as Json)]));
+    }
+    out.extensions = { ...json.extensions, prf: decoded };
+  }
+  return out;
+}
+
+/** A credential from the browser as the JSON the hub verifies: buffers as base64url, PRF results included. */
+export function credentialToJSON(credential: Json): Json {
+  const raw = credential.response;
+  const response: Json = { clientDataJSON: toBase64url(raw.clientDataJSON) };
+  if (raw.attestationObject) {
+    response.attestationObject = toBase64url(raw.attestationObject);
+    if (typeof raw.getTransports === 'function') response.transports = raw.getTransports();
+  }
+  if (raw.authenticatorData) response.authenticatorData = toBase64url(raw.authenticatorData);
+  if (raw.signature) response.signature = toBase64url(raw.signature);
+  if (raw.userHandle) response.userHandle = toBase64url(raw.userHandle);
+  const out: Json = { id: credential.id, rawId: toBase64url(credential.rawId), type: credential.type, response, clientExtensionResults: {} };
+  if (credential.authenticatorAttachment) out.authenticatorAttachment = credential.authenticatorAttachment;
+  const prf = credential.getClientExtensionResults().prf;
+  if (prf) {
+    out.clientExtensionResults.prf = {};
+    if (prf.enabled !== undefined) out.clientExtensionResults.prf.enabled = prf.enabled;
+    if (prf.results) {
+      out.clientExtensionResults.prf.results = {};
+      for (const key of ['first', 'second']) if (prf.results[key]) out.clientExtensionResults.prf.results[key] = toBase64url(prf.results[key]);
+    }
+  }
+  return out;
+}
+
+/** A name for a new passkey from the browser's user agent: "Mac · Safari", or "This device". */
+export function passkeyNameGuess(userAgent: string): string {
+  const system = /iPhone/.test(userAgent) ? 'iPhone'
+    : /iPad/.test(userAgent) ? 'iPad'
+    : /Android/.test(userAgent) ? 'Android'
+    : /Windows/.test(userAgent) ? 'Windows'
+    : /Macintosh|Mac OS X/.test(userAgent) ? 'Mac'
+    : /Linux|X11/.test(userAgent) ? 'Linux'
+    : '';
+  const browser = /Edg\//.test(userAgent) ? 'Edge'
+    : /Firefox\/|FxiOS\//.test(userAgent) ? 'Firefox'
+    : /Chrome\/|CriOS\//.test(userAgent) ? 'Chrome'
+    : /Safari\//.test(userAgent) ? 'Safari'
+    : '';
+  if (system && browser) return `${system} · ${browser}`;
+  return system || 'This device';
+}
