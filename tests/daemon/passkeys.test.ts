@@ -1,0 +1,251 @@
+import { describe, expect, test, beforeEach, afterEach } from 'bun:test';
+import { withTempVault } from '../helpers/vault';
+import { SoftAuthenticator } from '../helpers/authenticator';
+import {
+  relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration,
+  authenticationOptions, verifyAuthentication, resetCeremonies, setClock, rewrap,
+} from '../../src/daemon/passkeys';
+import { loadPasskeys, unwrapPassphrase } from '../../src/vault/passkey-store';
+
+withTempVault('agentio-passkeys-', () => ({ passphrase: 'pw-for-passkeys' }));
+
+const rp = relyingPartyOf(new Request('http://hub/'));
+const PW = 'pw-for-passkeys';
+
+beforeEach(() => resetCeremonies());
+afterEach(() => { setClock(null); resetCeremonies(); });
+
+async function enrol(auth: SoftAuthenticator, session = 's1') {
+  const opts = await registrationOptions(rp, session, 'Laptop');
+  const created = await auth.create(opts, rp.origin);
+  const getOpts = await verifyRegistration(rp, session, created);
+  const got = await auth.get(getOpts, rp.origin);
+  return finishRegistration(rp, session, got, PW);
+}
+
+const code = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => e.code ?? String(e));
+
+describe('relyingPartyOf', () => {
+  test('host name gives origin and rpId without port', () => {
+    expect(relyingPartyOf(new Request('http://hub.example:7890/'))).toEqual({ origin: 'http://hub.example:7890', rpId: 'hub.example' });
+  });
+  test('localhost is allowed', () => {
+    expect(relyingPartyOf(new Request('http://localhost:7890/')).rpId).toBe('localhost');
+  });
+  test('IP literals are refused', () => {
+    expect(() => relyingPartyOf(new Request('http://127.0.0.1:7890/'))).toThrow(/IP/);
+    try { relyingPartyOf(new Request('http://10.0.0.5/')); } catch (e: any) { expect(e.code).toBe('INVALID_PARAMS'); }
+    try { relyingPartyOf(new Request('http://[::1]:7890/')); } catch (e: any) { expect(e.code).toBe('INVALID_PARAMS'); }
+  });
+});
+
+describe('enrol and authenticate', () => {
+  test('full ceremony saves one passkey that unwraps to the passphrase', async () => {
+    const auth = new SoftAuthenticator();
+    const pk = await enrol(auth);
+    const file = await loadPasskeys();
+    expect(file.passkeys).toHaveLength(1);
+    expect(file.passkeys[0].id).toBe(auth.id);
+    const salt = Buffer.from(pk.prfSalt, 'base64url');
+    expect(unwrapPassphrase(pk.wrapped, auth.prfOutput(salt), salt)).toBe(PW);
+
+    const before = file.passkeys[0].counter;
+    const opts = await authenticationOptions(rp);
+    const result = await verifyAuthentication(rp, await auth.get(opts, rp.origin));
+    expect(result.passkey.id).toBe(auth.id);
+    expect(Buffer.from(result.prfOutput).equals(auth.prfOutput(salt))).toBe(true);
+    const after = (await loadPasskeys()).passkeys[0];
+    expect(after.counter).toBeGreaterThan(before);
+    expect(after.lastUsedAt).not.toBeNull();
+  });
+
+  test('rewrap replaces the wrapped passphrase', async () => {
+    const auth = new SoftAuthenticator();
+    const pk = await enrol(auth);
+    const salt = Buffer.from(pk.prfSalt, 'base64url');
+    await rewrap(auth.id, 'new-pass', auth.prfOutput(salt));
+    const saved = (await loadPasskeys()).passkeys[0];
+    expect(unwrapPassphrase(saved.wrapped, auth.prfOutput(salt), salt)).toBe('new-pass');
+  });
+
+  test('counter 0 with stored 0 is accepted', async () => {
+    const auth = new SoftAuthenticator({ zeroCounter: true });
+    await enrol(auth);
+    const opts = await authenticationOptions(rp);
+    expect((await verifyAuthentication(rp, await auth.get(opts, rp.origin))).passkey.counter).toBe(0);
+  });
+
+  test('counter equal to the stored non-zero counter is refused', async () => {
+    const auth = new SoftAuthenticator();
+    await enrol(auth);
+    const stored = (await loadPasskeys()).passkeys[0].counter;
+    expect(stored).toBeGreaterThan(0);
+    const opts = await authenticationOptions(rp);
+    expect(await code(verifyAuthentication(rp, await auth.get(opts, rp.origin, { counter: stored })))).toBe('AUTH_FAILED');
+    expect((await loadPasskeys()).passkeys[0].counter).toBe(stored);
+  });
+
+  test('replayed authentication response fails', async () => {
+    const auth = new SoftAuthenticator();
+    await enrol(auth);
+    const res = await auth.get(await authenticationOptions(rp), rp.origin);
+    await verifyAuthentication(rp, res);
+    expect(await code(verifyAuthentication(rp, res))).toBe('AUTH_FAILED');
+  });
+
+  test('a failed attempt still burns the challenge', async () => {
+    const auth = new SoftAuthenticator();
+    await enrol(auth);
+    const opts = await authenticationOptions(rp);
+    expect(await code(verifyAuthentication(rp, await auth.get(opts, rp.origin, { uv: false })))).toBe('AUTH_FAILED');
+    expect(await code(verifyAuthentication(rp, await auth.get(opts, rp.origin)))).toBe('AUTH_FAILED');
+  });
+
+  test('wrong origin, wrong rpId and missing UV are refused', async () => {
+    const auth = new SoftAuthenticator();
+    await enrol(auth);
+    for (const breaks of [{ origin: 'http://evil' }, { rpId: 'evil' }, { uv: false }]) {
+      const opts = await authenticationOptions(rp);
+      expect(await code(verifyAuthentication(rp, await auth.get(opts, rp.origin, breaks)))).toBe('AUTH_FAILED');
+    }
+  });
+
+  test('no PRF output at unlock is refused and the counter is untouched', async () => {
+    const auth = new SoftAuthenticator();
+    await enrol(auth);
+    const stored = (await loadPasskeys()).passkeys[0].counter;
+    const opts = await authenticationOptions(rp);
+    expect(await code(verifyAuthentication(rp, await auth.get(opts, rp.origin, { prf: false })))).toBe('INVALID_PARAMS');
+    expect((await loadPasskeys()).passkeys[0].counter).toBe(stored);
+  });
+
+  test('a response for an id not in the store is AUTH_FAILED', async () => {
+    await enrol(new SoftAuthenticator());
+    const stranger = new SoftAuthenticator();
+    const opts = await authenticationOptions(rp);
+    expect(await code(verifyAuthentication(rp, await stranger.get(opts, rp.origin)))).toBe('AUTH_FAILED');
+  });
+
+  test('a signature from another key under a known id is refused', async () => {
+    const auth = new SoftAuthenticator();
+    await enrol(auth);
+    const forger = new SoftAuthenticator();
+    (forger as any).id = auth.id;
+    const opts = await authenticationOptions(rp);
+    expect(await code(verifyAuthentication(rp, await forger.get(opts, rp.origin)))).toBe('AUTH_FAILED');
+  });
+
+  test('garbage responses are AUTH_FAILED, not crashes', async () => {
+    await enrol(new SoftAuthenticator());
+    for (const bad of [null, {}, { id: 'x', response: { clientDataJSON: '!!' } }, 'str']) {
+      expect(await code(verifyAuthentication(rp, bad))).toBe('AUTH_FAILED');
+    }
+  });
+
+  test('authentication challenge expires after 2 minutes', async () => {
+    const auth = new SoftAuthenticator();
+    await enrol(auth);
+    let t = 1_000_000;
+    setClock(() => t);
+    const opts = await authenticationOptions(rp);
+    const res = await auth.get(opts, rp.origin);
+    t += 2 * 60_000 + 1;
+    expect(await code(verifyAuthentication(rp, res))).toBe('AUTH_FAILED');
+  });
+
+  test('authenticationOptions with no passkeys is NOT_FOUND', async () => {
+    expect(await code(authenticationOptions(rp))).toBe('NOT_FOUND');
+  });
+});
+
+describe('registration adversarial', () => {
+  test('challenge used from another session is refused', async () => {
+    const auth = new SoftAuthenticator();
+    const opts = await registrationOptions(rp, 'a', 'Laptop');
+    const created = await auth.create(opts, rp.origin);
+    expect(await code(verifyRegistration(rp, 'b', created))).toBe('AUTH_FAILED');
+  });
+
+  test('registration challenge is single use', async () => {
+    const auth = new SoftAuthenticator();
+    const opts = await registrationOptions(rp, 'a', 'Laptop');
+    const created = await auth.create(opts, rp.origin);
+    await verifyRegistration(rp, 'a', created);
+    expect(await code(verifyRegistration(rp, 'a', created))).toBe('AUTH_FAILED');
+  });
+
+  test('registration challenge expires after 5 minutes', async () => {
+    let t = 1_000_000;
+    setClock(() => t);
+    const auth = new SoftAuthenticator();
+    const opts = await registrationOptions(rp, 'a', 'Laptop');
+    const created = await auth.create(opts, rp.origin);
+    t += 5 * 60_000 + 1;
+    expect(await code(verifyRegistration(rp, 'a', created))).toBe('AUTH_FAILED');
+  });
+
+  test('pending registration expires', async () => {
+    const auth = new SoftAuthenticator();
+    let t = 1_000_000;
+    setClock(() => t);
+    const opts = await registrationOptions(rp, 'a', 'Laptop');
+    const getOpts = await verifyRegistration(rp, 'a', await auth.create(opts, rp.origin));
+    const got = await auth.get(getOpts, rp.origin);
+    t += 5 * 60_000 + 1;
+    expect(await code(finishRegistration(rp, 'a', got, PW))).toBe('AUTH_FAILED');
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
+  });
+
+  test('wrong origin, wrong rpId and UV false at create are refused', async () => {
+    for (const breaks of [{ origin: 'http://evil' }, { rpId: 'evil' }, { uv: false }]) {
+      const auth = new SoftAuthenticator();
+      const opts = await registrationOptions(rp, 'a', 'Laptop');
+      expect(await code(verifyRegistration(rp, 'a', await auth.create(opts, rp.origin, breaks)))).toBe('AUTH_FAILED');
+    }
+  });
+
+  test('prf.enabled false at create is refused and nothing is held', async () => {
+    const auth = new SoftAuthenticator();
+    const opts = await registrationOptions(rp, 'a', 'Laptop');
+    expect(await code(verifyRegistration(rp, 'a', await auth.create(opts, rp.origin, { prf: false })))).toBe('INVALID_PARAMS');
+    const got = await auth.get(await authenticationOptions(rp).catch(() => ({ challenge: 'x', rpId: 'hub' }) as any), rp.origin);
+    expect(await code(finishRegistration(rp, 'a', got, PW))).toBe('AUTH_FAILED');
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
+  });
+
+  test('no PRF output at finish saves nothing', async () => {
+    const auth = new SoftAuthenticator();
+    const opts = await registrationOptions(rp, 'a', 'Laptop');
+    const getOpts = await verifyRegistration(rp, 'a', await auth.create(opts, rp.origin));
+    const got = await auth.get(getOpts, rp.origin, { prf: false });
+    try { await finishRegistration(rp, 'a', got, PW); throw new Error('no throw'); } catch (e: any) {
+      expect(e.code).toBe('INVALID_PARAMS');
+      expect(e.message).toContain('PRF');
+    }
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
+  });
+
+  test('a PRF output of the wrong length at finish saves nothing', async () => {
+    const auth = new SoftAuthenticator();
+    const opts = await registrationOptions(rp, 'a', 'Laptop');
+    const getOpts = await verifyRegistration(rp, 'a', await auth.create(opts, rp.origin));
+    const got: any = await auth.get(getOpts, rp.origin);
+    got.clientExtensionResults.prf.results.first = Buffer.alloc(16).toString('base64url');
+    expect(await code(finishRegistration(rp, 'a', got, PW))).toBe('INVALID_PARAMS');
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
+  });
+
+  test('finish without verifyRegistration is refused', async () => {
+    const auth = new SoftAuthenticator();
+    const got = await auth.get({ challenge: 'abc', rpId: 'hub' } as any, rp.origin);
+    expect(await code(finishRegistration(rp, 'nope', got, PW))).toBe('AUTH_FAILED');
+  });
+
+  test('a second passkey excludes the first and keeps the user handle', async () => {
+    await enrol(new SoftAuthenticator(), 'a');
+    const handle = (await loadPasskeys()).userHandle;
+    const opts = await registrationOptions(rp, 'b', 'Phone');
+    expect(opts.excludeCredentials).toHaveLength(1);
+    expect(Buffer.from(opts.user.id, 'base64url').toString('base64url')).toBe(handle);
+  });
+});
