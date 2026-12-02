@@ -51,7 +51,7 @@ function toDer(raw: Uint8Array): Buffer {
 export interface CeremonyBreaks {
   /** Clear the user-verified flag. */
   uv?: boolean;
-  /** Leave PRF out (enabled: false at create, no results at get). */
+  /** Leave PRF out (enabled: false and no results at create, no results at get). */
   prf?: boolean;
   /** The origin written into clientDataJSON. */
   origin?: string;
@@ -68,8 +68,12 @@ export class SoftAuthenticator {
   counter = 0;
   private keys = crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
 
-  /** `zeroCounter` keeps the counter at 0, like authenticators that do not count. */
-  constructor(private opts: { zeroCounter?: boolean } = {}) {}
+  /**
+   * `zeroCounter` keeps the counter at 0, like authenticators that do not count.
+   * `prfAtCreate` answers a PRF eval in the creation options at creation, as recent platform
+   * authenticators do; without it the create reply only says `enabled`, as older ones do.
+   */
+  constructor(private opts: { zeroCounter?: boolean; prfAtCreate?: boolean } = {}) {}
 
   /** What the authenticator returns for a PRF salt (the WebAuthn PRF input hashing). */
   prfOutput(salt: Uint8Array): Buffer {
@@ -112,12 +116,17 @@ export class SoftAuthenticator {
     const flags = 0x01 | 0x40 | (breaks.uv === false ? 0 : 0x04);
     const authData = this.authData(breaks.rpId ?? options.rp.id!, flags, this.nextCounter(breaks), attested);
     const attestationObject = cbor(new Map<Cbor, Cbor>([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
+    const prf: { enabled: boolean; results?: { first: string } } = { enabled: breaks.prf !== false };
+    const salt = (options.extensions as any)?.prf?.eval?.first;
+    if (this.opts.prfAtCreate && salt && breaks.prf !== false) {
+      prf.results = { first: this.prfOutput(Buffer.from(salt, 'base64url')).toString('base64url') };
+    }
     return {
       id: this.id,
       rawId: this.id,
       type: 'public-key',
       authenticatorAttachment: 'platform',
-      clientExtensionResults: { prf: { enabled: breaks.prf !== false } },
+      clientExtensionResults: { prf: prf as any },
       response: {
         clientDataJSON: this.clientData('webauthn.create', options.challenge, breaks.origin ?? origin).toString('base64url'),
         attestationObject: attestationObject.toString('base64url'),

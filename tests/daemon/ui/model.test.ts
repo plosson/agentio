@@ -856,6 +856,22 @@ describe('passkey helpers', () => {
     expect(creationOptionsFromJSON({ challenge: 'AQ', user: { id: 'AQ' } } as any).excludeCredentials).toBeUndefined();
   });
 
+  test('creationOptionsFromJSON decodes the PRF eval salt to bytes and keeps the other extensions', () => {
+    const json = { challenge: 'AQ', user: { id: 'AQ' }, extensions: { credProps: true, prf: { eval: { first: 'AwQF' } } } };
+    const out: any = creationOptionsFromJSON(json as any);
+    expect(out.extensions.prf.eval.first).toBeInstanceOf(Uint8Array);
+    expect([...out.extensions.prf.eval.first]).toEqual([3, 4, 5]);
+    expect(out.extensions.credProps).toBe(true);
+    // The hub's JSON is not changed under it.
+    expect(json.extensions.prf.eval.first).toBe('AwQF');
+  });
+
+  test('creationOptionsFromJSON refuses a PRF salt that is not base64url', () => {
+    for (const first of ['A+Q=', 'AQ==', 'a b', '***', 'a', 42, null]) {
+      expect(() => creationOptionsFromJSON({ challenge: 'AQ', user: { id: 'AQ' }, extensions: { prf: { eval: { first } } } } as any)).toThrow();
+    }
+  });
+
   test('requestOptionsFromJSON decodes challenge, ids and every PRF salt, including evalByCredential', () => {
     const out: any = requestOptionsFromJSON({
       rpId: 'hub.example',

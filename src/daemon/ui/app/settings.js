@@ -25,6 +25,7 @@ function passkeysSection() {
       <label class="form-field"><span class="label">Passphrase</span>
         <input class="input" type="password" name="passphrase" id="passkey-passphrase" autocomplete="current-password" aria-describedby="passkey-error"></label>
       <span id="passkey-error" class="field-error" role="alert" hidden></span>
+      <p class="note">Use iCloud Keychain, Google Password Manager or a security key. If a password manager extension opens instead and fails, choose its “Use a different passkey” option.</p>
       <div class="actions"><button class="button primary" id="passkey-add">Add a passkey</button></div>
     </form>` : html`<p class="note">This browser can't make passkeys.</p>`}
     <h3>When the hub restarts locked</h3>
@@ -90,7 +91,35 @@ function showPasskeyError(message) {
   err.hidden = false;
 }
 
-/** Enrolment: the passphrase is checked, then two system sheets (create, then get for the PRF key), then the hub saves the passkey. */
+/** A cancelled sheet is not a failure; say what to try, with no ✗. */
+function showPasskeyCancelled() {
+  const err = $('passkey-error');
+  err.textContent = 'Nothing was added. If a password manager extension opened instead of your device’s prompt, choose its “Use a different passkey” option, or turn off its passkey saving for this site.';
+  err.hidden = false;
+}
+
+/**
+ * True when the hub refused a step. A lost session already shows the gate; any other refusal
+ * (a wrong passphrase, a passkey that did not verify) is the hub's own message, shown under the form.
+ */
+function apiFailed(res) {
+  if (res.ok) return false;
+  if (!res.lost) showPasskeyError(res.error);
+  return true;
+}
+
+/** True when a system sheet gave no credential, after showing why: the cancel guidance, or the error with ✗. */
+function ceremonyFailed(result) {
+  if (result.credential) return false;
+  if (result.cancelled) showPasskeyCancelled();
+  else if (result.error) showPasskeyError(result.error);
+  return true;
+}
+
+/**
+ * Enrolment: the passphrase is checked, then the create sheet. When the authenticator returns the PRF key
+ * at creation the hub saves the passkey right away; otherwise a get sheet obtains it and the hub saves it then.
+ */
 SUBMITS['add-passkey'] = async (form) => {
   const button = $('passkey-add');
   const label = button.textContent;
@@ -102,18 +131,18 @@ SUBMITS['add-passkey'] = async (form) => {
   button.disabled = true;
   button.textContent = 'Adding…';
   try {
-    // A lost session already shows the gate; any other refusal (a wrong passphrase, a passkey
-    // that did not verify) is the hub's own message, shown under the form.
     const options = await api('/ui/api/passkeys/register/options', { method: 'POST', body: JSON.stringify({ name, passphrase }) });
-    if (!options.ok) { if (!options.lost) showPasskeyError(options.error); return; }
+    if (apiFailed(options)) return;
     const created = await passkeyCeremony('create', options.body);
-    if (!created.credential) { if (created.error) showPasskeyError(created.error); return; }
+    if (ceremonyFailed(created)) return;
     const verified = await api('/ui/api/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response: created.credential }) });
-    if (!verified.ok) { if (!verified.lost) showPasskeyError(verified.error); return; }
-    const asserted = await passkeyCeremony('get', verified.body);
-    if (!asserted.credential) { if (asserted.error) showPasskeyError(asserted.error); return; }
-    const finished = await api('/ui/api/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ response: asserted.credential }) });
-    if (!finished.ok) { if (!finished.lost) showPasskeyError(finished.error); return; }
+    if (apiFailed(verified)) return;
+    if (!verified.body.passkey) {
+      const asserted = await passkeyCeremony('get', verified.body.options);
+      if (ceremonyFailed(asserted)) return;
+      const finished = await api('/ui/api/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ response: asserted.credential }) });
+      if (apiFailed(finished)) return;
+    }
     state.passkeys = undefined;
     toast(`Passkey “${name}” added`);
     if (currentRoute().view === 'settings') render();

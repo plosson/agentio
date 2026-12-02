@@ -177,16 +177,20 @@ async function handleRegisterOptions(request: Request, ip: string): Promise<Resp
   return json(await registrationOptions(rp, sessionIdFrom(request)!, trimmed));
 }
 
+/**
+ * `{ passkey }` when the create response carried the PRF output and the passkey is saved;
+ * `{ options }` when the page must run the get prompt and call register/finish.
+ */
 async function handleRegisterVerify(request: Request): Promise<Response> {
   const response = await ceremonyResponse(request);
-  return json(await verifyRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response));
+  // The vault is unlocked here, so the resident passphrase is the one enrolment verified.
+  const step = await verifyRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response, residentPassphrase()!);
+  return json('passkey' in step ? { passkey: publicPasskey(step.passkey) } : step);
 }
 
 async function handleRegisterFinish(request: Request): Promise<Response> {
   const response = await ceremonyResponse(request);
-  // The vault is unlocked here, so the resident passphrase is the one enrolment verified.
-  const passphrase = residentPassphrase()!;
-  const passkey = await finishRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response, passphrase);
+  const passkey = await finishRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response, residentPassphrase()!);
   return json({ passkey: publicPasskey(passkey) });
 }
 
