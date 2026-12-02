@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { chmod, writeFile } from 'fs/promises';
 import { withTempVault } from '../helpers/vault';
 import { startStubPager, type StubPager } from '../helpers/stub-pager';
@@ -88,6 +88,71 @@ describe('pageIfLocked', () => {
     await setTarget({ url: 'not a url', profile: 'phone', hubUrl: HUB });
     lock();
     expect(await pageIfLocked()).toBe('failed');
+  });
+});
+
+describe('pageIfLocked failure reason', () => {
+  let lines: string[];
+  let spy: ReturnType<typeof spyOn>;
+  beforeEach(() => {
+    lines = [];
+    spy = spyOn(console, 'log').mockImplementation((line: string) => { lines.push(String(line)); });
+  });
+  afterEach(() => spy.mockRestore());
+
+  const bootLine = () => lines.filter((l) => l.includes(' boot-page '))[0] ?? '';
+  const noSecrets = (port: number) => {
+    for (const l of lines) {
+      expect(l).not.toContain(`127.0.0.1:${port}`);
+      expect(l).not.toContain('AbCdEfGh12345678');
+      expect(l).not.toContain('/p/');
+    }
+  };
+
+  test('a garbage passkeys.json is reason=store with the CliError code', async () => {
+    await setTarget(target());
+    await writeFile(passkeyStorePath(), '{ not json');
+    lock();
+    expect(await pageIfLocked()).toBe('failed');
+    expect(bootLine()).toContain('outcome=failed reason=store code=CONFIG_ERROR');
+    expect(bootLine()).not.toContain('unreadable');
+    noSecrets(pager.port);
+  });
+
+  test('a pager that answers 500 is reason=pager with the CliError code', async () => {
+    await setTarget(target());
+    lock();
+    pager.status = 500;
+    await pageIfLocked();
+    expect(bootLine()).toContain('outcome=failed reason=pager code=API_ERROR');
+    noSecrets(pager.port);
+  });
+
+  test('a pager that answers 404 is reason=pager with its code', async () => {
+    await setTarget(target());
+    lock();
+    pager.status = 404;
+    await pageIfLocked();
+    expect(bootLine()).toContain('reason=pager code=NOT_FOUND');
+  });
+
+  test('a refused port is reason=network', async () => {
+    const dead = startStubPager();
+    const port = dead.port;
+    dead.stop();
+    await setTarget(target(port));
+    lock();
+    await pageIfLocked();
+    expect(bootLine()).toContain('outcome=failed reason=network code=NETWORK_ERROR');
+    noSecrets(port);
+  });
+
+  test('a success logs no reason', async () => {
+    await setTarget(target());
+    lock();
+    await pageIfLocked();
+    expect(bootLine()).toContain('outcome=sent');
+    expect(bootLine()).not.toContain('reason=');
   });
 });
 
