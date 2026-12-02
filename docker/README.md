@@ -44,7 +44,7 @@ The port is published on loopback because the daemon speaks plain HTTP and the p
 | `AGENTIO_KEY` | Encryption key from `agentio vault export`, used on first boot only |
 | `AGENTIO_CONFIG` | Encrypted config from `agentio vault export`, used on first boot only |
 | `AGENTIO_VERSION` | Optional: pin binary version (default: latest release) |
-| `AGENTIO_PASSPHRASE` | Vault passphrase. Required on first boot, since there is no terminal to prompt. Afterwards optional: when set, every restart comes up unlocked; when unset, the daemon starts locked and someone unlocks it at `/ui`. Anyone who can run the siteio or docker CLI on the host can read it back, so weigh that against unlocking by hand |
+| `AGENTIO_PASSPHRASE` | Vault passphrase. Required on first boot, since there is no terminal to prompt. Afterwards optional: when set, every restart comes up unlocked; when unset, the daemon starts locked and someone unlocks it at `/ui`. Anyone who can run the siteio or docker CLI on the host can read it back, so weigh that against unlocking with a passkey (see "Unlock with a passkey") or by hand |
 | `AGENTIO_KEEPALIVE_HOURS` | Hours between token keepalive passes (default: 168, one week; clamped to 1-336). `0` turns the loop off |
 | `AGENTIO_TRUSTED_IP_HEADER` | Header the fronting proxy sets to the caller's address, used as the rate-limit key. Unset (default) keys on the socket peer, so a client-supplied header can never be trusted. Set to `cf-connecting-ip` behind Cloudflare, or `x-forwarded-for` behind a single proxy that appends. The last comma token is used, never the leftmost |
 
@@ -60,6 +60,16 @@ Health check: `GET http://localhost:7890/health`. It answers 200 whether the vau
 docker inspect --format='{{.State.Health.Status}}' agentio
 docker logs -f agentio
 ```
+
+## Unlock with a passkey
+
+In the UI, Settings → Passkeys → Add asks for the passphrase once and registers a passkey. From then on the unlock page, or a sign-in to the UI, takes Face ID, Touch ID, a password manager or a security key. The authenticator must support the WebAuthn PRF extension (iCloud Keychain on Safari 18+, Chrome with Google Password Manager, 1Password, recent security keys); a passkey without PRF is refused when added.
+
+- **Per hub.** A passkey is tied to the hub's domain. `localhost` works for development; an IP address does not.
+- **When the hub restarts locked.** Pick a Pocket Pager profile in Settings. When the daemon starts locked it sends one page linking to `/ui`. The hub keeps a copy of that pager URL outside the vault; if it leaks, the worst case is that someone can page you.
+- **Stop keeping the passphrase on the host.** `AGENTIO_PASSPHRASE` works as before: set, the hub restarts unlocked and sends no page. Unset it and redeploy, and each restart needs one tap.
+- **The passphrase always works.** After `agentio vault passphrase`, a passkey must be refreshed: unlock once with the passphrase, and the next passkey use refreshes it.
+- **State.** `passkeys.json` sits next to the vault pointer (`/data/.config/agentio/`). It holds no secret that opens the vault on its own.
 
 ## Running the vault hub on a VPS
 
