@@ -334,11 +334,13 @@ describe('serialised store writes', () => {
   });
 
   test('concurrent updatePasskeys mutations all land, a throwing one saves nothing', async () => {
+    await updatePasskeys((f) => { f.userHandle = 'start'; });
     await Promise.all([
-      ...Array.from({ length: 10 }, (_, i) => updatePasskeys((f) => { f.notify = { url: `u${i}`, profile: 'p', hubUrl: 'h' }; f.userHandle = f.userHandle + 'x'; })),
-      updatePasskeys(() => { throw new Error('boom'); }).catch(() => {}),
+      ...Array.from({ length: 10 }, (_, i) => updatePasskeys((f) => { f.userHandle += `|m${i}`; })),
+      updatePasskeys((f) => { f.userHandle += '|boom'; throw new Error('boom'); }).catch(() => {}),
     ]);
-    const f = await loadPasskeys();
-    expect(f.userHandle.match(/x/g)).toHaveLength(10);
+    const parts = (await loadPasskeys()).userHandle.split('|');
+    expect(parts[0]).toBe('start');
+    expect(parts.slice(1).sort()).toEqual(Array.from({ length: 10 }, (_, i) => `m${i}`).sort());
   });
 });
