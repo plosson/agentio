@@ -370,10 +370,22 @@ describe('enrolling and managing passkeys over HTTP', () => {
 
   test('the passphrase is checked against the vault, not only the resident string', async () => {
     const cookie = await signIn();
-    for (const [i, passphrase] of ['', PW + ' ', PW.toUpperCase(), 7, null, undefined].entries()) {
-      const res = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase }, `192.0.2.${20 + i}`);
-      expect([400, 401]).toContain(res.status);
+    let n = 0;
+    const tryPassphrase = (passphrase: unknown) =>
+      send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase }, `192.0.2.${20 + n++}`);
+    // Strings that are not the passphrase: the vault refuses them.
+    for (const passphrase of [PW + ' ', ' ' + PW, PW.toUpperCase(), PW.slice(0, -1), PW + '\n', 'x']) {
+      const res = await tryPassphrase(passphrase);
+      expect([passphrase, res.status]).toEqual([passphrase, 401]);
+      expect(((await res.json()) as any).code).toBe('AUTH_FAILED');
     }
+    // Not a passphrase at all: a bad request, before the vault is asked.
+    for (const passphrase of ['', 7, null, undefined, [PW], { PW }, true]) {
+      const res = await tryPassphrase(passphrase);
+      expect([passphrase, res.status]).toEqual([passphrase, 400]);
+      expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+    }
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });
 
   test('a name that is empty, blank, 65 chars or not a string is 400; 64 chars passes', async () => {

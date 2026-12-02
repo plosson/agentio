@@ -2,6 +2,7 @@ import { describe, it, expect } from 'bun:test';
 import { readFile, writeFile, readdir, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { dirname, join } from 'path';
+import { createCipheriv, createDecipheriv, hkdfSync } from 'crypto';
 import { withTempVault } from '../helpers/vault';
 import {
   passkeyStorePath,
@@ -42,7 +43,37 @@ function sample(): StoredPasskey {
   };
 }
 
+/** HKDF output for PRF bytes 0..31 and salt bytes 255..224, computed independently (Python hmac). */
+const KAT_KEY_HEX = 'fdb87c8c81d59905dabe54b3caa3a4aa9b2a3796724446e3072d9093fd70bf39';
+/** "known-answer passphrase ✓" under that key with IV 0x42 × 12: IV || ciphertext || tag. */
+const KAT_BLOB = 'QkJCQkJCQkJCQkJCz7YFoiRF9I_40njH88gGtCJwVDcAxz2d2CNyepwNIA3CgQHQCo_EFKd3Rw';
+
 describe('wrapPassphrase', () => {
+  it('known answer: HKDF-SHA256(prf, salt, "agentio passkey unlock v1", 32), IV(12) || AES-256-GCM || tag(16)', () => {
+    const prfOut = Uint8Array.from({ length: 32 }, (_, i) => i);
+    const prfSalt = Uint8Array.from({ length: 32 }, (_, i) => 255 - i);
+    const key = Buffer.from(hkdfSync('sha256', prfOut, prfSalt, 'agentio passkey unlock v1', 32));
+    const pass = 'known-answer passphrase ✓';
+    const plain = Buffer.from(pass, 'utf-8');
+
+    // What wrapPassphrase writes opens by hand with that key and layout.
+    const blob = Buffer.from(wrapPassphrase(pass, prfOut, prfSalt), 'base64url');
+    expect(blob.length).toBe(12 + plain.length + 16);
+    const decipher = createDecipheriv('aes-256-gcm', key, blob.subarray(0, 12));
+    decipher.setAuthTag(blob.subarray(blob.length - 16));
+    expect(Buffer.concat([decipher.update(blob.subarray(12, blob.length - 16)), decipher.final()]).toString('utf-8')).toBe(pass);
+
+    // And a blob made by hand, with a fixed IV, is what unwrapPassphrase reads.
+    const iv = Buffer.alloc(12, 0x42);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const ct = Buffer.concat([cipher.update(plain), cipher.final()]);
+    const handmade = Buffer.concat([iv, ct, cipher.getAuthTag()]).toString('base64url');
+    expect(unwrapPassphrase(handmade, prfOut, prfSalt)).toBe(pass);
+    // Pinned bytes: any change to the derivation or the cipher changes them.
+    expect(key.toString('hex')).toBe(KAT_KEY_HEX);
+    expect(handmade).toBe(KAT_BLOB);
+  });
+
   it('round-trips unicode and quotes', () => {
     const pass = 'pässwörd "q" \'s\' 🔑\n';
     expect(unwrapPassphrase(wrapPassphrase(pass, prf(), salt()), prf(), salt())).toBe(pass);
