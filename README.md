@@ -419,6 +419,16 @@ claude plugin install agentio-jira@agentio --scope project
 
 Claude uses the installed skills to fetch emails and send the summary — no manual commands needed.
 
+**Make every session aware of agentio:** a hub also serves an MCP endpoint. Its
+instructions tell the model what agentio is, which services it covers, and to
+use the `agentio` CLI for all of them; its one tool, `install_agentio`, gives
+the steps to install agentio and connect it to that hub. It holds no secret and
+needs no sign-in: the CLI does the work, the MCP only makes the model aware of it.
+
+```bash
+claude mcp add --transport http agentio https://<your-hub>/mcp
+```
+
 ## Design Principles
 
 - **Structured output** — Text output optimized for LLM parsing
