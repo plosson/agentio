@@ -18,7 +18,7 @@ export async function pageIfLocked(): Promise<BootPageOutcome> {
   let outcome: BootPageOutcome;
   let reason: BootPageFailure | undefined;
   let code: string | undefined;
-  let stage: 'store' | 'pager' = 'store';
+  let stage: Exclude<BootPageFailure, 'network'> = 'store';
   try {
     if (isVaultUnlocked()) {
       outcome = 'unlocked';
@@ -36,7 +36,8 @@ export async function pageIfLocked(): Promise<BootPageOutcome> {
     outcome = 'failed';
     code = err instanceof CliError ? err.code : undefined;
     // PagerioClient reports an unreachable pager as NETWORK_ERROR and every answer it got as another code.
-    reason = stage === 'pager' && code === 'NETWORK_ERROR' ? 'network' : stage;
+    // An error with no code at the pager stage is not an answer: PagerioClient could not even parse the stored URL, so the stored target is bad.
+    reason = stage === 'pager' ? (code === 'NETWORK_ERROR' ? 'network' : code === undefined ? 'store' : 'pager') : stage;
   }
   daemonLog('boot-page', { outcome, reason, code });
   return outcome;

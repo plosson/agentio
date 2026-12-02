@@ -87,7 +87,16 @@ describe('pageIfLocked', () => {
   test('a stored target with a malformed URL is reported, not thrown', async () => {
     await setTarget({ url: 'not a url', profile: 'phone', hubUrl: HUB });
     lock();
-    expect(await pageIfLocked()).toBe('failed');
+    const lines: string[] = [];
+    const spy = spyOn(console, 'log').mockImplementation((line: string) => { lines.push(String(line)); });
+    try {
+      expect(await pageIfLocked()).toBe('failed');
+    } finally {
+      spy.mockRestore();
+    }
+    const line = lines.find((l) => l.includes(' boot-page ')) ?? '';
+    expect(line).toContain('outcome=failed reason=store');
+    expect(line).not.toContain('reason=pager');
   });
 });
 
@@ -134,6 +143,7 @@ describe('pageIfLocked failure reason', () => {
     pager.status = 404;
     await pageIfLocked();
     expect(bootLine()).toContain('reason=pager code=NOT_FOUND');
+    noSecrets(pager.port);
   });
 
   test('a refused port is reason=network', async () => {
