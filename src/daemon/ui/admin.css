@@ -290,11 +290,12 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.2); }
 .connect-card.folded .grow { flex: 1; min-width: 0; }
 .connect-card.folded b { display: block; }
 .connect-card.folded .grow > span { color: var(--muted); font-size: var(--size-small); }
-.seg { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; margin: var(--s3) 0 var(--s2); padding: 3px; border-radius: 9px; background: var(--hover); }
+.seg { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr 1fr; margin: var(--s3) 0 var(--s2); padding: 3px; border-radius: 9px; background: var(--hover); }
 .seg button { position: relative; z-index: 1; padding: 6px 16px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; transition: color 0.2s ease; }
 .seg button[aria-selected="true"] { color: var(--fg); }
-.seg .thumb { position: absolute; z-index: 0; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 7px; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.06); transition: transform 0.28s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.seg .thumb { position: absolute; z-index: 0; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3); border-radius: 7px; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.06); transition: transform 0.28s cubic-bezier(0.3, 0.7, 0.2, 1); }
 .seg[data-on="hand"] .thumb { transform: translateX(100%); }
+.seg[data-on="mcp"] .thumb { transform: translateX(200%); }
 .connect-panel > * { animation: rise 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .connect-panel > :nth-child(2) { animation-delay: 0.06s; }
 .connect-panel > :nth-child(3) { animation-delay: 0.12s; }

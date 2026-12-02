@@ -228,6 +228,15 @@ export function loginCommand(origin: string): string {
   return `agentio login ${shellQuote(origin)}`;
 }
 
+/** The hub's awareness MCP endpoint: it tells an agent agentio exists; the CLI does the work. */
+export function mcpUrl(origin: string): string {
+  return `${origin}/mcp`;
+}
+
+export function mcpAddCommand(origin: string): string {
+  return `claude mcp add --transport http agentio ${shellQuote(mcpUrl(origin))}`;
+}
+
 /** The sentence an owner pastes into their agent: the hub's install.md does the rest. */
 export function connectPrompt(origin: string): string {
   return `Set up agentio so you can use my profiles: follow ${origin}/install.md`;

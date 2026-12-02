@@ -116,7 +116,15 @@ export async function handleMcp(request: Request, version: string): Promise<Resp
       return result(id, {
         protocolVersion: negotiateVersion(params.protocolVersion),
         capabilities: { tools: {} },
-        serverInfo: { name: 'agentio', version },
+        serverInfo: {
+          name: 'agentio',
+          version,
+          // PNG is what icon-drawing clients must support; SVG only should.
+          icons: [
+            { src: `${origin}/ui/icon.png`, mimeType: 'image/png', sizes: ['256x256'] },
+            { src: `${origin}/ui/icon.svg`, mimeType: 'image/svg+xml', sizes: ['any'] },
+          ],
+        },
         instructions: mcpInstructions(),
       });
     case 'ping':

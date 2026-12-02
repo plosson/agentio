@@ -19,7 +19,7 @@ import {
   isSecureRequest,
   sessionCookie,
 } from './session';
-import { ICON_SVG, INDEX_HTML } from './ui/assets';
+import { ICON_PNG_PATH, ICON_SVG, INDEX_HTML } from './ui/assets';
 import { approveDeviceAuth, denyDeviceAuth, describeDeviceAuth, listDeviceAuth } from './device-auth';
 import { errorResponse, json, profilePath, readJson } from './http';
 import { findServicePlugin, getPluginRegistry } from '../plugins/registry';
@@ -209,16 +209,20 @@ async function handleStatus(request: Request, ctx: UiContext): Promise<Response>
   return json({ version: ctx.version, services });
 }
 
+const ICON_HEADERS = {
+  'Cache-Control': 'public, max-age=31536000, immutable',
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'",
+};
+
 /** `/ui/icon.svg`: the vault icon, public so the gate and the favicon can use it. Its URL carries the version. */
 function icon(): Response {
-  return new Response(ICON_SVG, {
-    headers: {
-      'Content-Type': 'image/svg+xml',
-      'Cache-Control': 'public, max-age=31536000, immutable',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'",
-    },
-  });
+  return new Response(ICON_SVG, { headers: { 'Content-Type': 'image/svg+xml', ...ICON_HEADERS } });
+}
+
+/** `/ui/icon.png` and `/favicon.ico`: the same icon as a PNG, public, for clients that do not draw SVG. */
+export function iconPng(): Response {
+  return new Response(Bun.file(ICON_PNG_PATH), { headers: { 'Content-Type': 'image/png', ...ICON_HEADERS } });
 }
 
 /**
@@ -235,6 +239,7 @@ export async function handleUiRequest(request: Request, ip: string, ctx: UiConte
   try {
     if (method === 'GET' && (pathname === '/ui' || pathname === '/ui/')) return page(ctx);
     if (method === 'GET' && pathname === '/ui/icon.svg') return icon();
+    if (method === 'GET' && pathname === '/ui/icon.png') return iconPng();
 
     if (method === 'GET' && pathname === '/ui/api/session') {
       return json({ authenticated: hasSession(request), locked: !isVaultUnlocked() });

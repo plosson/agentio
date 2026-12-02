@@ -213,10 +213,29 @@ describe('handleMcp: requests', () => {
       result: {
         protocolVersion: '2025-06-18',
         capabilities: { tools: {} },
-        serverInfo: { name: 'agentio', version: VERSION },
+        serverInfo: {
+          name: 'agentio',
+          version: VERSION,
+          icons: [
+            { src: 'http://hub/ui/icon.png', mimeType: 'image/png', sizes: ['256x256'] },
+            { src: 'http://hub/ui/icon.svg', mimeType: 'image/svg+xml', sizes: ['any'] },
+          ],
+        },
         instructions: mcpInstructions(),
       },
     });
+  });
+
+  test('the icons are on the hub the client called, https behind the TLS proxy', async () => {
+    const body = await (await rpc(
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+      { 'x-forwarded-proto': 'https' },
+      'http://agentio.example:7890/mcp',
+    )).json() as { result: { serverInfo: { icons: { src: string }[] } } };
+    expect(body.result.serverInfo.icons.map((i) => i.src)).toEqual([
+      'https://agentio.example:7890/ui/icon.png',
+      'https://agentio.example:7890/ui/icon.svg',
+    ]);
   });
 
   test('initialize with an unknown or missing version gets the newest', async () => {

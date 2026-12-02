@@ -475,8 +475,25 @@ describe('daemon HTTP surface', () => {
     expect(body).not.toMatch(/<script|\son\w+=/i);
   });
 
+  test('icon: a PNG of it too, for clients that do not draw SVG (MCP icons, Google favicons), and as /favicon.ico', async () => {
+    for (const path of ['/ui/icon.png', '/ui/icon.png?v=test', '/favicon.ico']) {
+      const res = await call(path);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('image/png');
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(res.headers.get('content-security-policy')).toBe("default-src 'none'");
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      expect([...bytes.slice(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      // IHDR: 256 × 256, the size the MCP icon declares.
+      const view = new DataView(bytes.buffer);
+      expect([view.getUint32(16), view.getUint32(20)]).toEqual([256, 256]);
+    }
+    expect((await call('/ui/icon.png', { method: 'POST' })).status).not.toBe(200);
+    expect((await call('/favicon.ico', { method: 'POST' })).status).not.toBe(200);
+  });
+
   test('icon: nothing else is served next to it, and the fonts are gone', async () => {
-    for (const path of ['/ui/icon.svg/x', '/ui/icon.png', '/ui/ICON.SVG', '/ui/fonts/balsamiq-sans-400.woff2', '/ui/fonts/']) {
+    for (const path of ['/ui/icon.svg/x', '/ui/icon.png/x', '/ui/ICON.PNG', '/favicon.png', '/ui/ICON.SVG', '/ui/fonts/balsamiq-sans-400.woff2', '/ui/fonts/']) {
       const res = await call(path);
       expect(res.status).not.toBe(200);
       expect(res.headers.get('content-type') ?? '').not.toMatch(/svg|font/);
@@ -491,6 +508,7 @@ describe('daemon HTTP surface', () => {
     expect(csp).toContain("default-src 'none'");
     const html = await page.text();
     expect(html).toContain('<link rel="icon" href="/ui/icon.svg?v=test" type="image/svg+xml">');
+    expect(html).toContain('<link rel="icon" href="/ui/icon.png?v=test" type="image/png" sizes="256x256">');
     expect(html).not.toContain('__VERSION__');
     expect(html).not.toMatch(/(src|href)=["']https?:/);
     expect(html).not.toMatch(/url\(\s*["']?https?:/);
