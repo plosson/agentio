@@ -170,3 +170,19 @@ export async function clearPasskeys(): Promise<void> {
     if (err?.code !== 'ENOENT') throw err;
   });
 }
+
+// Read-modify-write cycles are serialised within the process, as updateVault
+// does: an unlock bumping a counter must not drop a passkey enrolled meanwhile.
+let writeQueue: Promise<unknown> = Promise.resolve();
+
+/** Loads the store, applies `mutate` in place and saves, all under the write lock. A throwing mutator saves nothing. */
+export function updatePasskeys<T>(mutate: (file: PasskeyFile) => T | Promise<T>): Promise<T> {
+  const run = writeQueue.then(async () => {
+    const file = await loadPasskeys();
+    const result = await mutate(file);
+    await savePasskeys(file);
+    return result;
+  });
+  writeQueue = run.catch(() => {});
+  return run;
+}

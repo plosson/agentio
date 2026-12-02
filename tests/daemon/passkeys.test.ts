@@ -3,9 +3,9 @@ import { withTempVault } from '../helpers/vault';
 import { SoftAuthenticator } from '../helpers/authenticator';
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration,
-  authenticationOptions, verifyAuthentication, resetCeremonies, setClock, rewrap,
+  authenticationOptions, verifyAuthentication, resetCeremonies, setClock, rewrap, MAX_CHALLENGES,
 } from '../../src/daemon/passkeys';
-import { loadPasskeys, unwrapPassphrase } from '../../src/vault/passkey-store';
+import { loadPasskeys, unwrapPassphrase, updatePasskeys } from '../../src/vault/passkey-store';
 
 withTempVault('agentio-passkeys-', () => ({ passphrase: 'pw-for-passkeys' }));
 
@@ -247,5 +247,98 @@ describe('registration adversarial', () => {
     const opts = await registrationOptions(rp, 'b', 'Phone');
     expect(opts.excludeCredentials).toHaveLength(1);
     expect(Buffer.from(opts.user.id, 'base64url').toString('base64url')).toBe(handle);
+  });
+});
+
+describe('bounded challenge maps', () => {
+  test('expired entries are swept on the next insert', async () => {
+    const auth = new SoftAuthenticator();
+    await enrol(auth);
+    let t = 1_000_000;
+    setClock(() => t);
+    const old = await authenticationOptions(rp);
+    const oldRes = await auth.get(old, rp.origin);
+    t += 2 * 60_000 + 1;
+    await authenticationOptions(rp);
+    // the swept entry is gone: failing as unknown, and the clock moving back cannot revive it
+    t -= 2 * 60_000;
+    expect(await code(verifyAuthentication(rp, oldRes))).toBe('AUTH_FAILED');
+  });
+
+  test('inserting past the cap evicts the oldest; the newest still verify', async () => {
+    const auth = new SoftAuthenticator();
+    await enrol(auth);
+    const first = await authenticationOptions(rp);
+    const firstRes = await auth.get(first, rp.origin);
+    let last = first;
+    for (let i = 0; i < MAX_CHALLENGES + 4; i++) last = await authenticationOptions(rp);
+    const lastRes = await auth.get(last, rp.origin);
+    expect(await code(verifyAuthentication(rp, firstRes))).toBe('AUTH_FAILED');
+    expect(await code(verifyAuthentication(rp, lastRes))).toBe('ok');
+  });
+
+  test('registration sessions are capped too', async () => {
+    const auth = new SoftAuthenticator();
+    const opts0 = await registrationOptions(rp, 's0', 'x');
+    const created0 = await auth.create(opts0, rp.origin);
+    for (let i = 1; i <= MAX_CHALLENGES + 2; i++) await registrationOptions(rp, `s${i}`, 'x');
+    expect(await code(verifyRegistration(rp, 's0', created0))).toBe('AUTH_FAILED');
+  });
+});
+
+describe('user identity and quiet errors', () => {
+  test('creation options carry a fixed user name and display name', async () => {
+    const opts = await registrationOptions(rp, 'a', 'My Laptop');
+    expect(opts.user.name).toBe('owner');
+    expect(opts.user.displayName).toBe('agentio owner');
+    expect(JSON.stringify(opts.user)).not.toContain('Laptop');
+  });
+
+  test('a wrong-origin failure does not echo origins or challenges', async () => {
+    const auth = new SoftAuthenticator();
+    const opts = await registrationOptions(rp, 'a', 'L');
+    try {
+      await verifyRegistration(rp, 'a', await auth.create(opts, rp.origin, { origin: 'http://evil.example' }));
+      throw new Error('no throw');
+    } catch (e: any) {
+      expect(e.code).toBe('AUTH_FAILED');
+      expect(e.message).not.toContain('evil');
+      expect(e.message).not.toContain('hub');
+      expect(e.message).not.toContain(opts.challenge);
+    }
+    await enrol(auth, 'b');
+    const a = await authenticationOptions(rp);
+    try {
+      await verifyAuthentication(rp, await auth.get(a, rp.origin, { origin: 'http://evil.example' }));
+      throw new Error('no throw');
+    } catch (e: any) {
+      expect(e.message).not.toContain('evil');
+      expect(e.message).not.toContain(a.challenge);
+    }
+  });
+});
+
+describe('serialised store writes', () => {
+  test('an enrolment finish and an unlock counter update both land', async () => {
+    const a = new SoftAuthenticator();
+    await enrol(a, 'a');
+    const b = new SoftAuthenticator();
+    const opts = await registrationOptions(rp, 'b', 'Phone');
+    const getOpts = await verifyRegistration(rp, 'b', await b.create(opts, rp.origin));
+    const gotB = await b.get(getOpts, rp.origin);
+    const authRes = await a.get(await authenticationOptions(rp), rp.origin);
+    await Promise.all([finishRegistration(rp, 'b', gotB, PW), verifyAuthentication(rp, authRes)]);
+    const file = await loadPasskeys();
+    expect(file.passkeys).toHaveLength(2);
+    expect(file.passkeys.find((p) => p.id === a.id)!.lastUsedAt).not.toBeNull();
+  });
+
+  test('concurrent updatePasskeys mutations all land, a throwing one saves nothing', async () => {
+    await Promise.all([
+      ...Array.from({ length: 10 }, (_, i) => updatePasskeys((f) => { f.notify = { url: `u${i}`, profile: 'p', hubUrl: 'h' }; f.userHandle = f.userHandle + 'x'; })),
+      updatePasskeys(() => { throw new Error('boom'); }).catch(() => {}),
+    ]);
+    const f = await loadPasskeys();
+    expect(f.userHandle.match(/x/g)).toHaveLength(10);
   });
 });

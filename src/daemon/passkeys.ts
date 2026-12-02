@@ -13,9 +13,10 @@ import type {
 } from '@simplewebauthn/server';
 import { CliError } from '../utils/errors';
 import { requestOrigin } from './install-guide';
+import { daemonLog } from './http';
 import {
   loadPasskeys,
-  savePasskeys,
+  updatePasskeys,
   newSalt,
   wrapPassphrase,
   type StoredPasskey,
@@ -60,6 +61,18 @@ const registrations = new Map<string, RegistrationChallenge>();
 const pending = new Map<string, PendingRegistration>();
 const authentications = new Map<string, { expires: number }>();
 
+/** Above this many entries in a challenge map, the oldest is dropped on insert. */
+export const MAX_CHALLENGES = 1000;
+
+/** Adds an entry after sweeping expired ones; evicts the oldest past the cap. */
+function insert<T extends { expires: number }>(map: Map<string, T>, key: string, entry: T): void {
+  const t = now();
+  for (const [k, v] of map) if (v.expires <= t) map.delete(k);
+  map.delete(key);
+  map.set(key, entry);
+  while (map.size > MAX_CHALLENGES) map.delete(map.keys().next().value!);
+}
+
 /** Tests: forget every challenge and pending registration. */
 export function resetCeremonies(): void {
   registrations.clear();
@@ -78,13 +91,19 @@ export function relyingPartyOf(request: Request): RelyingParty {
   return { origin, rpId };
 }
 
-const authFailed = (reason: string) => new CliError('AUTH_FAILED', `Passkey check failed: ${reason}`);
+const authFailed = (message: string) => new CliError('AUTH_FAILED', message);
+
+/** A fixed message for the caller; the library's own text (origins, challenges) only reaches the log. */
+function verifyFailed(stage: 'registration' | 'sign-in', err?: unknown): CliError {
+  daemonLog('passkeys', { stage, reason: err instanceof Error ? err.message.slice(0, 200) : 'not verified' });
+  return authFailed(`Passkey ${stage} could not be verified`);
+}
 
 /** Takes an entry out of a challenge map; fails when absent or expired. */
 function take<T extends { expires: number }>(map: Map<string, T>, key: string, what: string): T {
   const entry = map.get(key);
   map.delete(key);
-  if (!entry || entry.expires <= now()) throw authFailed(`${what} expired or unknown`);
+  if (!entry || entry.expires <= now()) throw authFailed(`Passkey ${what} expired or unknown`);
   return entry;
 }
 
@@ -94,7 +113,7 @@ function parseChallenge(response: any): string {
     const challenge = JSON.parse(raw).challenge;
     if (typeof challenge === 'string') return challenge;
   } catch {}
-  throw authFailed('malformed response');
+  throw authFailed('Passkey response is malformed');
 }
 
 function prfFirst(response: any): Buffer {
@@ -114,14 +133,15 @@ export async function registrationOptions(
   const options = await generateRegistrationOptions({
     rpName: RP_NAME,
     rpID: rp.rpId,
-    userName: name,
+    userName: 'owner',
+    userDisplayName: 'agentio owner',
     userID: Buffer.from(file.userHandle, 'base64url'),
     attestationType: 'none',
     excludeCredentials: file.passkeys.map((p) => ({ id: p.id, transports: p.transports })),
     authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     extensions: { prf: {} } as any,
   });
-  registrations.set(sessionId, {
+  insert(registrations, sessionId, {
     challenge: options.challenge,
     name,
     userHandle: file.userHandle,
@@ -152,9 +172,9 @@ export async function verifyRegistration(
       requireUserVerification: true,
     });
   } catch (err) {
-    throw authFailed(err instanceof Error ? err.message.slice(0, 120) : 'verification failed');
+    throw verifyFailed('registration', err);
   }
-  if (!verified.verified) throw authFailed('registration not verified');
+  if (!verified.verified) throw verifyFailed('registration');
   const { credential } = verified.registrationInfo;
   const salt = newSalt();
   const options = await generateAuthenticationOptions({
@@ -163,7 +183,7 @@ export async function verifyRegistration(
     userVerification: 'required',
     extensions: { prf: { eval: { first: salt } } } as any,
   });
-  pending.set(sessionId, {
+  insert(pending, sessionId, {
     rp,
     name: entry.name,
     userHandle: entry.userHandle,
@@ -195,12 +215,10 @@ export async function finishRegistration(
       requireUserVerification: true,
     });
   } catch (err) {
-    throw authFailed(err instanceof Error ? err.message.slice(0, 120) : 'verification failed');
+    throw verifyFailed('registration', err);
   }
-  if (!verified.verified) throw authFailed('assertion not verified');
+  if (!verified.verified) throw verifyFailed('registration');
   const prfOutput = prfFirst(res);
-  const file = await loadPasskeys();
-  if (file.passkeys.length === 0) file.userHandle = p.userHandle;
   const passkey: StoredPasskey = {
     id: p.credential.id,
     name: p.name,
@@ -212,8 +230,10 @@ export async function finishRegistration(
     prfSalt: p.salt,
     wrapped: wrapPassphrase(passphrase, prfOutput, Buffer.from(p.salt, 'base64url')),
   };
-  file.passkeys.push(passkey);
-  await savePasskeys(file);
+  await updatePasskeys((file) => {
+    if (file.passkeys.length === 0) file.userHandle = p.userHandle;
+    file.passkeys.push(passkey);
+  });
   return passkey;
 }
 
@@ -229,7 +249,7 @@ export async function authenticationOptions(rp: RelyingParty): Promise<PublicKey
     userVerification: 'required',
     extensions: { prf: { evalByCredential } } as any,
   });
-  authentications.set(options.challenge, { expires: now() + AUTHENTICATION_TTL_MS });
+  insert(authentications, options.challenge, { expires: now() + AUTHENTICATION_TTL_MS });
   return options;
 }
 
@@ -243,7 +263,7 @@ export async function verifyAuthentication(
   take(authentications, challenge, 'challenge');
   const file = await loadPasskeys();
   const passkey = file.passkeys.find((p) => p.id === res.id);
-  if (!passkey) throw authFailed('unknown passkey');
+  if (!passkey) throw authFailed('Passkey is not registered');
   let verified;
   try {
     verified = await verifyAuthenticationResponse({
@@ -260,25 +280,30 @@ export async function verifyAuthentication(
       requireUserVerification: true,
     });
   } catch (err) {
-    throw authFailed(err instanceof Error ? err.message.slice(0, 120) : 'verification failed');
+    throw verifyFailed('sign-in', err);
   }
-  if (!verified.verified) throw authFailed('assertion not verified');
+  if (!verified.verified) throw verifyFailed('sign-in');
   const received = verified.authenticationInfo.newCounter;
-  if (received <= passkey.counter && !(received === 0 && passkey.counter === 0)) {
-    throw authFailed('counter did not advance (cloned authenticator?)');
-  }
   const prfOutput = prfFirst(res);
-  passkey.counter = received;
-  passkey.lastUsedAt = new Date(now()).toISOString();
-  await savePasskeys(file);
-  return { passkey, prfOutput };
+  const updated = await updatePasskeys((fresh) => {
+    const current = fresh.passkeys.find((p) => p.id === passkey.id);
+    if (!current) throw authFailed('Passkey is not registered');
+    if (received <= current.counter && !(received === 0 && current.counter === 0)) {
+      daemonLog('passkeys', { stage: 'sign-in', reason: 'counter did not advance' });
+      throw authFailed('Passkey sign-in could not be verified');
+    }
+    current.counter = received;
+    current.lastUsedAt = new Date(now()).toISOString();
+    return { ...current };
+  });
+  return { passkey: updated, prfOutput };
 }
 
 /** Re-wraps the passphrase for a passkey after a successful unlock (e.g. the passphrase changed). */
 export async function rewrap(passkeyId: string, passphrase: string, prfOutput: Uint8Array): Promise<void> {
-  const file = await loadPasskeys();
-  const passkey = file.passkeys.find((p) => p.id === passkeyId);
-  if (!passkey) throw new CliError('NOT_FOUND', 'Passkey not found');
-  passkey.wrapped = wrapPassphrase(passphrase, prfOutput, Buffer.from(passkey.prfSalt, 'base64url'));
-  await savePasskeys(file);
+  await updatePasskeys((file) => {
+    const passkey = file.passkeys.find((p) => p.id === passkeyId);
+    if (!passkey) throw new CliError('NOT_FOUND', 'Passkey not found');
+    passkey.wrapped = wrapPassphrase(passphrase, prfOutput, Buffer.from(passkey.prfSalt, 'base64url'));
+  });
 }
