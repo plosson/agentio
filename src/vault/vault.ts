@@ -256,11 +256,20 @@ async function writeVault(contents: VaultContents, path: string, plaintext: stri
  * VAULT_NOT_CONFIGURED, or CONFIG_ERROR like loadVault.
  */
 export async function unlockVault(passphrase: string): Promise<void> {
-  const path = await requireExistingVaultPath();
-  const encoded = await readFile(path, 'utf-8');
-  const payload = await decryptPayload(encoded, passphrase, false);
+  const { path, payload } = await decryptWith(passphrase);
   setPassphraseInMemory(passphrase);
   await setCache(payload, path);
+}
+
+/** Checks `passphrase` by decrypting the vault on disk, as unlockVault does, and changes nothing. */
+export async function verifyPassphrase(passphrase: string): Promise<void> {
+  await decryptWith(passphrase);
+}
+
+async function decryptWith(passphrase: string): Promise<{ path: string; payload: VaultContents }> {
+  const path = await requireExistingVaultPath();
+  const encoded = await readFile(path, 'utf-8');
+  return { path, payload: await decryptPayload(encoded, passphrase, false) };
 }
 
 /** Forget the in-memory passphrase and decrypted contents. */

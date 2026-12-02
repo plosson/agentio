@@ -56,7 +56,8 @@ export function expiredSessionCookie(secure: boolean): string {
   return `${COOKIE_NAME}=; ${cookieAttributes(secure)}; Max-Age=0`;
 }
 
-function sessionIdFrom(request: Request): string | null {
+/** The session id the request's cookie carries, live or not. */
+export function sessionIdFrom(request: Request): string | null {
   const header = request.headers.get('cookie');
   if (!header) return null;
   for (const part of header.split(';')) {

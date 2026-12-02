@@ -1,9 +1,14 @@
 import { randomBytes } from 'crypto';
 import { CliError, profileNotFoundError } from '../utils/errors';
-import { isVaultUnlocked, lockVault, unlockVault } from '../vault/vault';
+import { isVaultUnlocked, lockVault, unlockVault, verifyPassphrase } from '../vault/vault';
 import { residentPassphrase } from '../vault/passphrase';
-import { loadPasskeys, unwrapPassphrase } from '../vault/passkey-store';
-import { authenticationOptions, relyingPartyOf, rewrap, verifyAuthentication } from './passkeys';
+import { loadPasskeys, unwrapPassphrase, updatePasskeys, type StoredPasskey } from '../vault/passkey-store';
+import {
+  authenticationOptions, finishRegistration, pageOwner, registrationOptions, relyingPartyOf, rewrap,
+  verifyAuthentication, verifyRegistration,
+} from './passkeys';
+import { requestOrigin } from './install-guide';
+import { parsePagerUrl } from '../plugins/pagerio/client';
 import { startKeepalive, stopKeepalive } from './keepalive';
 import { sessionProfileRemoved, sessionProfileRenamed, sessionStatus, startSessions, stopSessions } from './sessions';
 import { listProfileRefs, setProfileReadOnly } from '../config/config-manager';
@@ -21,6 +26,7 @@ import {
   hasSession,
   isSecureRequest,
   sessionCookie,
+  sessionIdFrom,
 } from './session';
 import { ICON_PNG_PATH, ICON_SVG, INDEX_HTML } from './ui/assets';
 import { approveDeviceAuth, denyDeviceAuth, describeDeviceAuth, listDeviceAuth } from './device-auth';
@@ -133,6 +139,86 @@ async function handlePasskeyUnlock(request: Request, ip: string): Promise<Respon
     await rewrap(passkey.id, resident, prfOutput);
   }
   return signedIn(request);
+}
+
+const NAME_MAX = 64;
+
+/** The `response` a WebAuthn ceremony posts, or INVALID_PARAMS. */
+async function ceremonyResponse(request: Request): Promise<object> {
+  const { response } = await readJson<{ response?: unknown }>(request);
+  if (typeof response !== 'object' || response === null || Array.isArray(response)) {
+    throw new CliError('INVALID_PARAMS', 'response is required');
+  }
+  return response;
+}
+
+/** Only what the Settings list shows: never the public key, the salt or the wrapped passphrase. */
+const publicPasskey = ({ id, name, createdAt, lastUsedAt }: StoredPasskey) => ({ id, name, createdAt, lastUsedAt });
+
+/** Start of an enrolment: the passphrase is checked against the vault itself, and every try counts on the limiter. */
+async function handleRegisterOptions(request: Request, ip: string): Promise<Response> {
+  unlockLimiter.check(ip);
+  const { name, passphrase } = await readJson<{ name?: unknown; passphrase?: unknown }>(request);
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+  if (trimmed.length < 1 || trimmed.length > NAME_MAX) {
+    throw new CliError('INVALID_PARAMS', `name must be 1 to ${NAME_MAX} characters`);
+  }
+  if (typeof passphrase !== 'string' || passphrase.length === 0) {
+    throw new CliError('INVALID_PARAMS', 'passphrase is required');
+  }
+  await verifyPassphrase(passphrase);
+  return json(await registrationOptions(relyingPartyOf(request), sessionIdFrom(request)!, trimmed));
+}
+
+async function handleRegisterVerify(request: Request): Promise<Response> {
+  const response = await ceremonyResponse(request);
+  return json(await verifyRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response));
+}
+
+async function handleRegisterFinish(request: Request): Promise<Response> {
+  const response = await ceremonyResponse(request);
+  // The vault is unlocked here, so the resident passphrase is the one enrolment verified.
+  const passphrase = residentPassphrase()!;
+  const passkey = await finishRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response, passphrase);
+  return json({ passkey: publicPasskey(passkey) });
+}
+
+async function handleListPasskeys(): Promise<Response> {
+  const file = await loadPasskeys();
+  return json({ passkeys: file.passkeys.map(publicPasskey), notify: file.notify ? { profile: file.notify.profile } : null });
+}
+
+async function handleDeletePasskey(id: string): Promise<Response> {
+  await updatePasskeys((file) => {
+    const index = file.passkeys.findIndex((p) => p.id === id);
+    if (index < 0) throw new CliError('NOT_FOUND', 'Passkey not found');
+    file.passkeys.splice(index, 1);
+  });
+  return new Response(null, { status: 204 });
+}
+
+/** Chooses the pagerio profile the hub pages when it restarts locked; its URL is copied out of the vault. */
+async function handleSetNotify(request: Request): Promise<Response> {
+  const { profile } = await readJson<{ profile?: unknown }>(request);
+  if (profile !== null && typeof profile !== 'string') throw new CliError('INVALID_PARAMS', 'profile must be a string or null');
+  if (profile === null) {
+    await updatePasskeys((file) => { file.notify = null; });
+    return new Response(null, { status: 204 });
+  }
+  const credentials = await getCredentials<{ url?: unknown }>('pagerio', profile);
+  if (!credentials || typeof credentials.url !== 'string') throw new CliError('NOT_FOUND', 'No pagerio profile with that name');
+  const url = parsePagerUrl(credentials.url);
+  const hubUrl = requestOrigin(request);
+  if (!hubUrl) throw new CliError('INVALID_PARAMS', 'The hub address could not be determined');
+  await updatePasskeys((file) => { file.notify = { url, profile, hubUrl }; });
+  return new Response(null, { status: 204 });
+}
+
+async function handleNotifyTest(): Promise<Response> {
+  const { notify } = await loadPasskeys();
+  if (!notify) throw new CliError('NOT_FOUND', 'No restart notification is set');
+  await pageOwner(notify, 'agentio test', 'Pages like this arrive when the hub restarts locked.');
+  return new Response(null, { status: 204 });
 }
 
 const signedOut = (request: Request) =>
@@ -307,6 +393,15 @@ export async function handleUiRequest(request: Request, ip: string, ctx: UiConte
     if (method === 'POST' && pathname === '/ui/api/logout') return handleLogout(request);
 
     if (!isVaultUnlocked()) throw new CliError('VAULT_LOCKED', 'Vault is locked');
+
+    if (method === 'POST' && pathname === '/ui/api/passkeys/register/options') return await handleRegisterOptions(request, ip);
+    if (method === 'POST' && pathname === '/ui/api/passkeys/register/verify') return await handleRegisterVerify(request);
+    if (method === 'POST' && pathname === '/ui/api/passkeys/register/finish') return await handleRegisterFinish(request);
+    if (method === 'GET' && pathname === '/ui/api/passkeys') return await handleListPasskeys();
+    if (method === 'PUT' && pathname === '/ui/api/passkeys/notify') return await handleSetNotify(request);
+    if (method === 'POST' && pathname === '/ui/api/passkeys/notify/test') return await handleNotifyTest();
+    const passkeyId = pathname.match(/^\/ui\/api\/passkeys\/([^/]+)$/);
+    if (method === 'DELETE' && passkeyId) return await handleDeletePasskey(decodeURIComponent(passkeyId[1]));
 
     if (method === 'GET' && pathname === '/ui/api/profiles') return await handleProfiles();
     if (method === 'GET' && pathname === '/ui/api/status') return await handleStatus(request, ctx);

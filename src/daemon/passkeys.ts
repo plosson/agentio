@@ -14,9 +14,11 @@ import type {
 import { CliError } from '../utils/errors';
 import { requestOrigin } from './install-guide';
 import { daemonLog } from './http';
+import { PagerioClient } from '../plugins/pagerio/client';
 import {
   loadPasskeys,
   updatePasskeys,
+  type NotifyTarget,
   newSalt,
   wrapPassphrase,
   type StoredPasskey,
@@ -306,4 +308,9 @@ export async function rewrap(passkeyId: string, passphrase: string, prfOutput: U
     if (!passkey) throw new CliError('NOT_FOUND', 'Passkey not found');
     passkey.wrapped = wrapPassphrase(passphrase, prfOutput, Buffer.from(passkey.prfSalt, 'base64url'));
   });
+}
+
+/** Sends one page through the stored copy of the owner's pager URL; the link opens the hub's admin. */
+export async function pageOwner(target: NotifyTarget, title: string, message: string): Promise<void> {
+  await new PagerioClient({ url: target.url }).send({ title, message, url: `${target.hubUrl}/ui` });
 }

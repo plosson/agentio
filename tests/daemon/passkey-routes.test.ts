@@ -1,4 +1,4 @@
-import { writeFileSync } from 'fs';
+import { existsSync, writeFileSync } from 'fs';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { SoftAuthenticator } from '../helpers/authenticator';
@@ -223,5 +223,280 @@ describe('adversarial inputs', () => {
     expect(ok.status).toBe(200);
     const session = await call('/ui/api/session', { headers: { cookie: cookieOf(ok) } });
     expect(await session.json()).toMatchObject({ authenticated: true, locked: false });
+  });
+});
+
+describe('enrolling and managing passkeys over HTTP', () => {
+  const NAME = 'Laptop';
+  const TOKEN = 'AbCdEfGh12345678';
+
+  async function signIn(ip = '198.51.100.1'): Promise<string> {
+    const res = await post('/ui/api/unlock', { passphrase: PW }, ip);
+    expect(res.status).toBe(200);
+    return cookieOf(res);
+  }
+
+  const authed = (cookie: string, path: string, init: RequestInit & { ip?: string } = {}) =>
+    call(path, { ...init, headers: { ...(init.headers as object), cookie, 'content-type': 'application/json' } });
+  const send = (cookie: string, method: string, path: string, body?: unknown, ip?: string) =>
+    authed(cookie, path, { method, body: body === undefined ? undefined : JSON.stringify(body), ip });
+
+  async function enrolOverHttp(cookie: string, auth: SoftAuthenticator, name = NAME, ip?: string) {
+    const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name, passphrase: PW }, ip);
+    expect(options.status).toBe(200);
+    const created = await auth.create(await options.json(), ORIGIN);
+    const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created }, ip);
+    expect(verify.status).toBe(200);
+    const assertion = await auth.get(await verify.json(), ORIGIN);
+    return send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: assertion }, ip);
+  }
+
+  test('enrols end to end; the list shows public fields only; the passkey then unlocks', async () => {
+    const cookie = await signIn();
+    const auth = new SoftAuthenticator();
+    const done = await enrolOverHttp(cookie, auth);
+    expect(done.status).toBe(200);
+    const { passkey } = (await done.json()) as any;
+    expect(Object.keys(passkey).sort()).toEqual(['createdAt', 'id', 'lastUsedAt', 'name']);
+    expect(passkey.name).toBe(NAME);
+
+    const listed = await send(cookie, 'GET', '/ui/api/passkeys');
+    const text = await listed.text();
+    const body = JSON.parse(text);
+    expect(body).toEqual({ passkeys: [passkey], notify: null });
+    const stored = (await loadPasskeys()).passkeys[0];
+    for (const secret of [stored.publicKey, stored.prfSalt, stored.wrapped, PW]) expect(text).not.toContain(secret);
+
+    lockVault();
+    clearSessions();
+    const res = await unlockWith(await assertion(auth, '192.0.2.10'), '192.0.2.10');
+    expect(res.status).toBe(200);
+    expect(isVaultUnlocked()).toBe(true);
+  });
+
+  test('no session is 401 on every route; a locked vault is 503', async () => {
+    const routes: Array<[string, string, unknown?]> = [
+      ['POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW }],
+      ['POST', '/ui/api/passkeys/register/verify', { response: {} }],
+      ['POST', '/ui/api/passkeys/register/finish', { response: {} }],
+      ['GET', '/ui/api/passkeys'],
+      ['DELETE', '/ui/api/passkeys/abc'],
+      ['PUT', '/ui/api/passkeys/notify', { profile: null }],
+      ['POST', '/ui/api/passkeys/notify/test', {}],
+    ];
+    for (const [method, path, body] of routes) {
+      const res = await call(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+      expect(res.status).toBe(401);
+    }
+    const cookie = await signIn();
+    lockVault();
+    for (const [method, path, body] of routes) {
+      const res = await send(cookie, method, path, body);
+      expect(res.status).toBe(503);
+    }
+  });
+
+  test('a wrong passphrase is refused and counts toward the shared rate limit', async () => {
+    const cookie = await signIn();
+    for (let i = 0; i < 4; i++) {
+      const res = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: 'nope' });
+      expect(res.status).toBe(401);
+      expect(((await res.json()) as any).code).toBe('AUTH_FAILED');
+    }
+    // signIn used one hit; the fifth passes the limiter and fails on the passphrase, the sixth is limited.
+    expect((await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: 'nope' })).status).toBe(429);
+    expect((await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW })).status).toBe(429);
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
+  });
+
+  test('the passphrase is checked against the vault, not only the resident string', async () => {
+    const cookie = await signIn();
+    for (const [i, passphrase] of ['', PW + ' ', PW.toUpperCase(), 7, null, undefined].entries()) {
+      const res = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase }, `192.0.2.${20 + i}`);
+      expect([400, 401]).toContain(res.status);
+    }
+  });
+
+  test('a name that is empty, blank, 65 chars or not a string is 400; 64 chars passes', async () => {
+    const cookie = await signIn();
+    let n = 0;
+    const tryName = (name: unknown) =>
+      send(cookie, 'POST', '/ui/api/passkeys/register/options', { name, passphrase: PW }, `192.0.2.${100 + n++}`);
+    for (const name of ['', '   ', 'x'.repeat(65), 42, null, undefined, ['a']]) {
+      const res = await tryName(name);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+    }
+    expect((await tryName('x'.repeat(64))).status).toBe(200);
+    expect((await tryName('  padded  ')).status).toBe(200);
+  });
+
+  test('a passkey without PRF support is refused at verify; the list stays empty', async () => {
+    const cookie = await signIn();
+    const auth = new SoftAuthenticator();
+    const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
+    const created = await auth.create(await options.json(), ORIGIN, { prf: false });
+    const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created });
+    expect(verify.status).toBe(400);
+    expect(JSON.stringify(await verify.json())).toContain("This passkey can't unlock the vault: its password manager does not support the PRF extension.");
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
+  });
+
+  test('finish without a PRF output is 400 and saves nothing', async () => {
+    const cookie = await signIn();
+    const auth = new SoftAuthenticator();
+    const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
+    const created = await auth.create(await options.json(), ORIGIN);
+    const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created });
+    const noPrf = await auth.get(await verify.json(), ORIGIN, { prf: false });
+    const res = await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: noPrf });
+    expect(res.status).toBe(400);
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
+    expect(existsSync(passkeyStorePath())).toBe(false);
+  });
+
+  test('finish from another session is refused and saves nothing', async () => {
+    const cookie = await signIn();
+    const other = await signIn('192.0.2.30');
+    const auth = new SoftAuthenticator();
+    const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
+    const created = await auth.create(await options.json(), ORIGIN);
+    const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created });
+    const assertionResponse = await auth.get(await verify.json(), ORIGIN);
+    const stolen = await send(other, 'POST', '/ui/api/passkeys/register/finish', { response: assertionResponse });
+    expect(stolen.status).toBe(401);
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
+    // The challenge is the owner's session's: the other session also cannot start from verify.
+    const verifyOther = await send(other, 'POST', '/ui/api/passkeys/register/verify', { response: created });
+    expect(verifyOther.status).toBe(401);
+  });
+
+  test('register/verify and register/finish need an object `response`', async () => {
+    const cookie = await signIn();
+    for (const path of ['verify', 'finish']) {
+      for (const body of [{}, { response: 'x' }, { response: null }, { response: [1] }]) {
+        const res = await send(cookie, 'POST', `/ui/api/passkeys/register/${path}`, body);
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+      }
+      expect((await send(cookie, 'POST', `/ui/api/passkeys/register/${path}`, 'not json' as any)).status).toBe(400);
+    }
+  });
+
+  test('delete removes the passkey: it no longer unlocks; unknown id is 404', async () => {
+    const cookie = await signIn();
+    const auth = new SoftAuthenticator();
+    const { passkey } = (await (await enrolOverHttp(cookie, auth)).json()) as any;
+    const options = await post('/ui/api/passkeys/unlock/options', {}, '192.0.2.40');
+    const stale = await auth.get(await options.json(), ORIGIN);
+
+    expect((await send(cookie, 'DELETE', '/ui/api/passkeys/nope')).status).toBe(404);
+    expect((await send(cookie, 'DELETE', `/ui/api/passkeys/${passkey.id}x`)).status).toBe(404);
+    expect((await loadPasskeys()).passkeys).toHaveLength(1);
+
+    const del = await send(cookie, 'DELETE', `/ui/api/passkeys/${encodeURIComponent(passkey.id)}`);
+    expect(del.status).toBe(204);
+    expect((await send(cookie, 'DELETE', `/ui/api/passkeys/${passkey.id}`)).status).toBe(404);
+    expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as any).passkeys).toEqual([]);
+
+    lockVault();
+    clearSessions();
+    expect((await unlockWith(stale, '192.0.2.41')).status).toBe(401);
+    expect((await post('/ui/api/passkeys/unlock/options', {}, '192.0.2.42')).status).toBe(404);
+    expect(isVaultUnlocked()).toBe(false);
+  });
+
+  test('a delete racing an unlock leaves the passkey deleted', async () => {
+    const cookie = await signIn();
+    const auth = new SoftAuthenticator();
+    const { passkey } = (await (await enrolOverHttp(cookie, auth)).json()) as any;
+    const response = await assertion(auth, '192.0.2.50');
+    const [del] = await Promise.all([
+      send(cookie, 'DELETE', `/ui/api/passkeys/${passkey.id}`),
+      unlockWith(response, '192.0.2.50'),
+    ]);
+    expect(del.status).toBe(204);
+    expect((await loadPasskeys()).passkeys).toEqual([]);
+  });
+
+  describe('restart notification target', () => {
+    let pager: ReturnType<typeof Bun.serve>;
+    let hits: Array<{ path: string; body: any }>;
+    let stubStatus = 202;
+
+    beforeEach(async () => {
+      hits = [];
+      stubStatus = 202;
+      pager = Bun.serve({
+        port: 0,
+        async fetch(req) {
+          hits.push({ path: new URL(req.url).pathname, body: await req.json().catch(() => null) });
+          return stubStatus === 202
+            ? Response.json({ id: 'p1', status: 'accepted', view_url: 'http://127.0.0.1/v/p1' }, { status: 202 })
+            : new Response('{}', { status: stubStatus });
+        },
+      });
+      const { saveProfile } = await import('../../src/config/profile-store');
+      process.env.AGENTIO_PASSPHRASE = PW;
+      await saveProfile('pagerio', 'phone', { url: `http://127.0.0.1:${pager.port}/p/${TOKEN}` });
+      await saveProfile('notes', 'macmini', { baseUrl: 'https://mac.example.ts.net', apiKey: 'k' });
+      delete process.env.AGENTIO_PASSPHRASE;
+      lockVault();
+    });
+
+    afterEach(() => pager.stop(true));
+
+    test('set to a pagerio profile, list shows { profile } only, null clears', async () => {
+      const cookie = await signIn();
+      expect((await send(cookie, 'PUT', '/ui/api/passkeys/notify', { profile: 'phone' })).status).toBe(204);
+      const listed = await send(cookie, 'GET', '/ui/api/passkeys');
+      const text = await listed.text();
+      expect(JSON.parse(text).notify).toEqual({ profile: 'phone' });
+      expect(text).not.toContain(TOKEN);
+      const stored = (await loadPasskeys()).notify;
+      expect(stored).toEqual({ profile: 'phone', url: `http://127.0.0.1:${pager.port}/p/${TOKEN}`, hubUrl: ORIGIN });
+
+      expect((await send(cookie, 'PUT', '/ui/api/passkeys/notify', { profile: null })).status).toBe(204);
+      expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as any).notify).toBeNull();
+    });
+
+    test('a missing profile, another service\'s profile, or a bad body is refused and changes nothing', async () => {
+      const cookie = await signIn();
+      expect((await send(cookie, 'PUT', '/ui/api/passkeys/notify', { profile: 'phone' })).status).toBe(204);
+      for (const profile of ['ghost', 'macmini', '']) {
+        const res = await send(cookie, 'PUT', '/ui/api/passkeys/notify', { profile });
+        expect(res.status).toBe(404);
+        expect(((await res.json()) as any).code).toBe('NOT_FOUND');
+      }
+      for (const body of [{}, { profile: 3 }, { profile: ['phone'] }]) {
+        expect((await send(cookie, 'PUT', '/ui/api/passkeys/notify', body)).status).toBe(400);
+      }
+      expect((await loadPasskeys()).notify?.profile).toBe('phone');
+    });
+
+    test('test sends exactly one page with the title, message and link', async () => {
+      const cookie = await signIn();
+      await send(cookie, 'PUT', '/ui/api/passkeys/notify', { profile: 'phone' });
+      const res = await send(cookie, 'POST', '/ui/api/passkeys/notify/test', {});
+      expect(res.status).toBe(204);
+      expect(hits).toHaveLength(1);
+      expect(hits[0].path).toBe(`/p/${TOKEN}`);
+      expect(hits[0].body).toMatchObject({
+        title: 'agentio test',
+        message: 'Pages like this arrive when the hub restarts locked.',
+        url: `${ORIGIN}/ui`,
+      });
+    });
+
+    test('test with none set is 404 and sends nothing; a pager failure does not leak the URL', async () => {
+      const cookie = await signIn();
+      expect((await send(cookie, 'POST', '/ui/api/passkeys/notify/test', {})).status).toBe(404);
+      expect(hits).toHaveLength(0);
+      await send(cookie, 'PUT', '/ui/api/passkeys/notify', { profile: 'phone' });
+      stubStatus = 404;
+      const res = await send(cookie, 'POST', '/ui/api/passkeys/notify/test', {});
+      expect(res.ok).toBe(false);
+      expect(await res.text()).not.toContain(TOKEN);
+    });
   });
 });
