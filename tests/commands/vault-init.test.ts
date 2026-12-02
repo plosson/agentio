@@ -198,6 +198,48 @@ describe('agentio vault init — migration path', () => {
   });
 });
 
+describe('agentio vault init — a new vault drops the previous vault\'s passkeys', () => {
+  /** A passkeys.json written for the vault at `vaultPath`, with one passkey and a restart page target. */
+  async function writeOldPasskeys(vaultPath: string): Promise<string> {
+    const path = join(tempHome, '.config', 'agentio', 'passkeys.json');
+    await writeFile(path, JSON.stringify({
+      version: 1,
+      vaultPath,
+      userHandle: 'dXNlcg',
+      passkeys: [{
+        id: 'old', name: 'Old Mac', publicKey: 'pk', counter: 3, transports: ['internal'],
+        createdAt: new Date().toISOString(), lastUsedAt: null, prfSalt: 'c2FsdA', wrapped: 'd3JhcHBlZA',
+      }],
+      notify: { url: 'https://pager.example/p/token', profile: 'phone', hubUrl: 'https://hub.example' },
+    }), { mode: 0o600 });
+    return path;
+  }
+
+  test('init at the same path as a vault that was deleted removes passkeys.json', async () => {
+    const vaultPath = await initVault('first-pw-12345');
+    const passkeys = await writeOldPasskeys(vaultPath);
+    // The old vault file is gone (deleted by hand); the pointer still names its path.
+    await rm(vaultPath);
+
+    const res = await runCli(['vault', 'init', '--path', vaultPath, '--passphrase', 'second-pw-12345']);
+    expect(res.exitCode).toBe(0);
+    expect(existsSync(vaultPath)).toBe(true);
+    expect(existsSync(passkeys)).toBe(false);
+  });
+
+  test('a migration into a new vault removes passkeys.json too', async () => {
+    const cfgDir = join(tempHome, '.config', 'agentio');
+    const vaultPath = join(cfgDir, 'vault.enc');
+    const passkeys = await writeOldPasskeys(vaultPath);
+    await writeFile(join(cfgDir, 'config.json'), JSON.stringify({ profiles: { gmail: [{ name: 'work' }] } }), { mode: 0o600 });
+
+    const res = await runCli(['vault', 'init', '--path', vaultPath, '--passphrase', 'migration-pw-123']);
+    expect(res.exitCode).toBe(0);
+    expect(existsSync(join(cfgDir, 'config.json.bak'))).toBe(true);
+    expect(existsSync(passkeys)).toBe(false);
+  });
+});
+
 describe('agentio vault passphrase', () => {
   test('re-encrypts the vault and updates the passphrase store', async () => {
     await initVault('old-pw-12345');

@@ -1,4 +1,5 @@
 import { existsSync, writeFileSync } from 'fs';
+import { unlink } from 'fs/promises';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { SoftAuthenticator } from '../helpers/authenticator';
@@ -10,8 +11,10 @@ import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies,
 } from '../../src/daemon/passkeys';
 import { loadPasskeys, passkeyStorePath } from '../../src/vault/passkey-store';
-import { loadVault, lockVault, saveVault, isVaultUnlocked } from '../../src/vault/vault';
+import { loadVault, lockVault, saveVault, isVaultUnlocked, CURRENT_VAULT_VERSION } from '../../src/vault/vault';
 import { clearPassphraseCache } from '../../src/vault/passphrase';
+import { readPointer } from '../../src/vault/pointer';
+import { bootstrapVault } from '../../src/commands/vault-init';
 
 process.env.AGENTIO_TRUSTED_IP_HEADER = 'x-forwarded-for';
 
@@ -99,6 +102,26 @@ describe('passkey unlock', () => {
     expect(res.status).toBe(200);
     const session = await call('/ui/api/session', { headers: { cookie: cookieOf(res) } });
     expect(await session.json()).toMatchObject({ authenticated: true, locked: false });
+  });
+
+  test('a new vault at the same path: the old passkey neither signs in nor is healed into it', async () => {
+    const auth = await enrolled();
+    // An assertion prepared while the old vault's passkeys were current.
+    const old = await assertion(auth, '192.0.2.80');
+    // The old vault goes; a new one is created at the same path the way the CLI does it.
+    const path = (await readPointer())!;
+    await unlink(path);
+    await bootstrapVault({ passphrase: 'second-vault-pass-789' }, { version: CURRENT_VAULT_VERSION, config: { profiles: {} }, credentials: {} });
+    expect(existsSync(path)).toBe(true);
+    expect(existsSync(passkeyStorePath())).toBe(false);
+
+    // The new vault is unlocked (its passphrase is resident): the old passkey must not sign in.
+    expect(isVaultUnlocked()).toBe(true);
+    const res = await unlockWith(old, '192.0.2.81');
+    expect(res.status).toBe(401);
+    expect(cookieOf(res)).toBe('');
+    expect(existsSync(passkeyStorePath())).toBe(false);
+    expect((await post('/ui/api/passkeys/unlock/options', {}, '192.0.2.82')).status).toBe(404);
   });
 
   test('the session probe says only whether passkeys exist', async () => {
