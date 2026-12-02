@@ -271,19 +271,39 @@ describe('page script: passkeyCeremony()', () => {
     expect(await s.passkeyCeremony('get', getOptions)).toEqual({ cancelled: true });
   });
 
-  test('AbortError and InvalidStateError are errors, not cancels', async () => {
-    for (const name of ['AbortError', 'InvalidStateError', 'SecurityError']) {
+  test('AbortError and InvalidStateError are errors, not cancels, and the error names them', async () => {
+    for (const name of ['AbortError', 'InvalidStateError', 'SecurityError', 'NotSupportedError', 'UnknownError']) {
       const s = sandbox({ navigator: nav({ create: () => { throw domError(name); }, get: () => { throw domError(name); } }) });
       const c = await s.passkeyCeremony('create', createOptions);
       const g = await s.passkeyCeremony('get', getOptions);
-      expect(c).toEqual({ error: 'The passkey could not be created here.' });
-      expect(g).toEqual({ error: 'The passkey could not be used here.' });
+      expect(c).toEqual({ error: `The passkey could not be created here (${name}).` });
+      expect(g).toEqual({ error: `The passkey could not be used here (${name}).` });
     }
   });
 
-  test('a thrown non-Error (null) is an error, not a crash', async () => {
-    const s = sandbox({ navigator: nav({ get: () => { throw null; } }) });
-    expect(await s.passkeyCeremony('get', getOptions)).toHaveProperty('error');
+  test('the browser\'s free-text message never reaches the error, only the name', async () => {
+    const leaky = () => { throw Object.assign(new Error('credential AbC123 for https://evil.example rejected'), { name: 'InvalidStateError' }); };
+    const s = sandbox({ navigator: nav({ create: leaky, get: leaky }) });
+    for (const kind of ['create', 'get'] as const) {
+      const r = await s.passkeyCeremony(kind, kind === 'create' ? createOptions : getOptions);
+      expect(r.error).toContain('(InvalidStateError)');
+      for (const bit of ['AbC123', 'evil', 'rejected', 'credential']) expect(r.error).not.toContain(bit);
+    }
+  });
+
+  test('a name that is not a plain token (spaces, markup, a URL, too long, not a string) is left out', async () => {
+    for (const name of ['Not Allowed', '<b>x</b>', 'https://evil.example', 'x'.repeat(41), '', 42, null, { toString: () => 'X' }]) {
+      const s = sandbox({ navigator: nav({ get: () => { throw { name, message: 'secret' }; } }) });
+      expect([name, await s.passkeyCeremony('get', getOptions)]).toEqual([name, { error: 'The passkey could not be used here.' }]);
+    }
+  });
+
+  test('a thrown non-Error (null, a string) is an error without a name, not a crash', async () => {
+    for (const thrown of [null, undefined, 'InvalidStateError', 7]) {
+      const s = sandbox({ navigator: nav({ get: () => { throw thrown; }, create: () => { throw thrown; } }) });
+      expect(await s.passkeyCeremony('get', getOptions)).toEqual({ error: 'The passkey could not be used here.' });
+      expect(await s.passkeyCeremony('create', createOptions)).toEqual({ error: 'The passkey could not be created here.' });
+    }
   });
 
   test('a credential whose getClientExtensionResults throws is an error', async () => {

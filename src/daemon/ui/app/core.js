@@ -275,7 +275,9 @@ async function passkeyCeremony(kind, options) {
     return { credential: credentialToJSON(credential) };
   } catch (err) {
     if (err && err.name === 'NotAllowedError') return { cancelled: true };
-    return { error: kind === 'create' ? 'The passkey could not be created here.' : 'The passkey could not be used here.' };
+    // Only the error's name, a fixed browser token (InvalidStateError, AbortError…), never its free-text message.
+    const name = err && typeof err.name === 'string' && /^[A-Za-z]{1,40}$/.test(err.name) ? ` (${err.name})` : '';
+    return { error: `The passkey could not be ${kind === 'create' ? 'created' : 'used'} here${name}.` };
   }
 }
 
