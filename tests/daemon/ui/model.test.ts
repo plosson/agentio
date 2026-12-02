@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { installGuide, INSTALL_COMMAND } from '../../../src/daemon/install-guide';
 import { createRequestHandler } from '../../../src/daemon/api';
-import { isIpHost as daemonIsIpHost } from '../../../src/daemon/passkeys';
-import { IP_HOSTS, NAMED_HOSTS } from '../../helpers/ip-hosts';
 import {
   toBase64url,
   fromBase64url,
@@ -10,7 +8,6 @@ import {
   requestOptionsFromJSON,
   credentialToJSON,
   passkeyNameGuess,
-  isIpHost,
   accessCell,
   accountShown,
   accessLevel,
@@ -908,17 +905,6 @@ describe('passkey helpers', () => {
     const out: any = credentialToJSON(bare);
     expect(out.response.userHandle).toBeUndefined();
     expect(out.clientExtensionResults).toEqual({});
-  });
-
-  test('isIpHost: IP literals, IPv6 with or without brackets, are IP hosts; names are not', () => {
-    for (const host of IP_HOSTS) expect([host, isIpHost(host)]).toEqual([host, true]);
-    for (const host of NAMED_HOSTS) expect([host, isIpHost(host)]).toEqual([host, false]);
-  });
-
-  test("isIpHost agrees with the daemon's copy on every case", () => {
-    for (const host of [...IP_HOSTS, ...NAMED_HOSTS, '', '1.2.3', '1234.1.1.1']) {
-      expect([host, isIpHost(host)]).toEqual([host, daemonIsIpHost(host)]);
-    }
   });
 
   test('passkeyNameGuess names the device and browser, and falls back', () => {

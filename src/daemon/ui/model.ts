@@ -780,16 +780,6 @@ export function credentialToJSON(credential: Json): Json {
   return out;
 }
 
-/**
- * True for an IPv4 or IPv6 literal (bracketed or not), as `location.hostname`
- * gives it: WebAuthn refuses one as RP ID, so passkeys are not offered there.
- * The daemon has its own copy (isIpHost in passkeys.ts), since this file is
- * embedded as text; tests hold both to one table of cases.
- */
-export function isIpHost(hostname: string): boolean {
-  return /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':');
-}
-
 /** A name for a new passkey from the browser's user agent: "Mac · Safari", or "This device". */
 export function passkeyNameGuess(userAgent: string): string {
   const system = /iPhone/.test(userAgent) ? 'iPhone'

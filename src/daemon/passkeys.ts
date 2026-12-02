@@ -84,8 +84,8 @@ export function resetCeremonies(): void {
 
 /**
  * True for an IPv4 or IPv6 literal (bracketed or not): WebAuthn refuses one as
- * RP ID. The page has its own copy (isIpHost in ui/model.ts, which daemon code
- * cannot import); tests hold both to one table of cases.
+ * RP ID. The admin page gets this function's source (ui/assets.ts), so it
+ * must reference nothing outside itself.
  */
 export function isIpHost(hostname: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':');

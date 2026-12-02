@@ -1,9 +1,8 @@
 /**
  * Host names as `location.hostname` and `URL.hostname` give them, and whether
  * each is an IP literal (which WebAuthn refuses as an RP ID). The page's
- * isIpHost (ui/model.ts) and the daemon's (passkeys.ts) are two copies of one
- * rule, since model.ts cannot be imported by daemon code; both are tested
- * against this one table so they cannot drift apart.
+ * isIpHost (passkeys.ts) is tested, and the copy the admin page evaluates from
+ * its source (ui/assets.ts) is held to the same table.
  */
 export const IP_HOSTS = [
   '127.0.0.1', '10.0.0.5', '192.168.1.254', '0.0.0.0', '255.255.255.255',
