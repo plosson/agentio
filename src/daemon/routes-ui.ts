@@ -44,6 +44,12 @@ export interface UiContext {
 export const unlockLimiter = new RateLimiter(5, 60_000);
 
 /**
+ * Passkey sign-in options are not a guess at anything (the verification is, and it counts on
+ * unlockLimiter), so they get their own, looser bucket: a cancelled Face ID sheet costs nothing there.
+ */
+export const passkeyOptionsLimiter = new RateLimiter(30, 60_000, 'Too many sign-in requests, try again in a minute');
+
+/**
  * Response headers that lock the admin UI down. The vault-unlock panel is a
  * prime clickjacking target, so framing is denied outright; a strict CSP with a
  * per-response nonce lets the single inline script and style run while blocking
@@ -111,7 +117,7 @@ async function ceremonyResponse(request: Request): Promise<object> {
 }
 
 async function handlePasskeyUnlockOptions(request: Request, ip: string): Promise<Response> {
-  unlockLimiter.check(ip);
+  passkeyOptionsLimiter.check(ip);
   await readJson(request);
   return json(await authenticationOptions(relyingPartyOf(request)));
 }

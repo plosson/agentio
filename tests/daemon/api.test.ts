@@ -5,7 +5,7 @@ import { lockVault } from '../../src/vault/vault';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
 import { getCredentials } from '../../src/auth/token-store';
-import { unlockLimiter } from '../../src/daemon/routes-ui';
+import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui';
 import { deviceLimiter } from '../../src/daemon/routes-v1';
 import { resetDeviceAuth } from '../../src/daemon/device-auth';
 import { mcpInstructions } from '../../src/daemon/mcp';
@@ -51,6 +51,7 @@ beforeEach(() => {
   lockVault();
   clearSessions();
   unlockLimiter.reset();
+  passkeyOptionsLimiter.reset();
   deviceLimiter.reset();
   resetDeviceAuth();
 });

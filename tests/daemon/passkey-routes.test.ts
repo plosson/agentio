@@ -6,7 +6,7 @@ import { SoftAuthenticator } from '../helpers/authenticator';
 import { startStubPager, type StubPager } from '../helpers/stub-pager';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
-import { unlockLimiter } from '../../src/daemon/routes-ui';
+import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui';
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies,
 } from '../../src/daemon/passkeys';
@@ -46,6 +46,7 @@ beforeEach(() => {
   lockVault();
   clearSessions();
   unlockLimiter.reset();
+  passkeyOptionsLimiter.reset();
   resetCeremonies();
 });
 
@@ -144,7 +145,6 @@ describe('passkey unlock', () => {
     delete process.env.AGENTIO_PASSPHRASE;
     lockVault();
 
-    // Each ceremony costs two hits on the shared limiter, so the steps use separate addresses.
     const stale = await unlockWith(await assertion(auth, '192.0.2.1'), '192.0.2.1');
     expect(stale.status).toBe(401);
     const body: any = await stale.json();
@@ -192,8 +192,38 @@ describe('passkey unlock', () => {
     const sixth = await unlockWith({ nonsense: true });
     expect(sixth.status).toBe(429);
     expect(((await sixth.json()) as any).code).toBe('RATE_LIMITED');
-    expect((await post('/ui/api/passkeys/unlock/options', {})).status).toBe(429);
+    // Options have their own limiter, so a locked-out address can still fetch them (the unlock itself is refused).
+    expect((await post('/ui/api/passkeys/unlock/options', {})).status).toBe(200);
     // Another address is unaffected.
+    expect((await post('/ui/api/passkeys/unlock', { response: { nonsense: true } }, '203.0.113.9')).status).toBe(401);
+  });
+
+  test('five successful passkey logins in a minute from one address all succeed', async () => {
+    const auth = await enrolled();
+    for (let i = 0; i < 5; i++) {
+      lockVault();
+      clearSessions();
+      expect((await unlockWith(await assertion(auth))).status).toBe(200);
+    }
+    lockVault();
+    clearSessions();
+    const sixth = await unlockWith(await assertion(auth));
+    expect(sixth.status).toBe(429);
+  });
+
+  test('fetching options ten times does not eat into the passphrase attempts', async () => {
+    await enrolled();
+    for (let i = 0; i < 10; i++) expect((await post('/ui/api/passkeys/unlock/options', {})).status).toBe(200);
+    for (let i = 0; i < 5; i++) expect((await post('/ui/api/unlock', { passphrase: 'wrong' })).status).toBe(401);
+    expect((await post('/ui/api/unlock', { passphrase: 'wrong' })).status).toBe(429);
+  });
+
+  test('the 31st options request in a minute is RATE_LIMITED; another address is unaffected', async () => {
+    await enrolled();
+    for (let i = 0; i < 30; i++) expect((await post('/ui/api/passkeys/unlock/options', {})).status).toBe(200);
+    const res = await post('/ui/api/passkeys/unlock/options', {});
+    expect(res.status).toBe(429);
+    expect(((await res.json()) as any).code).toBe('RATE_LIMITED');
     expect((await post('/ui/api/passkeys/unlock/options', {}, '203.0.113.9')).status).toBe(200);
   });
 
