@@ -16,7 +16,7 @@ function connectCard({ compact = false } = {}) {
       <div class="grow"><b>Connect another machine</b><span>Paste one sentence into your agent, or run two commands.</span></div>
       <button type="button" class="button" data-action="connect-open">Show how</button></section>`;
   }
-  const tab = state.ui.connectTab === 'hand' ? 'hand' : 'agent';
+  const tab = connectTabOf(state.ui.connectTab);
   return html`<section class="connect-card" aria-labelledby="connect-title">
     <div class="hello"><img src="/ui/icon.svg?v=${state.version}" alt="">
       <div><h2 id="connect-title">${state.keys.length ? 'Connect another machine' : 'Let your agents use this vault'}</h2>
@@ -25,6 +25,7 @@ function connectCard({ compact = false } = {}) {
       <span class="thumb" aria-hidden="true"></span>
       <button type="button" role="tab" data-action="connect-tab" data-tab="agent" aria-selected="${tab === 'agent'}">Ask your agent</button>
       <button type="button" role="tab" data-action="connect-tab" data-tab="hand" aria-selected="${tab === 'hand'}">Do it yourself</button>
+      <button type="button" role="tab" data-action="connect-tab" data-tab="mcp" aria-selected="${tab === 'mcp'}">Add as MCP</button>
     </div>
     <div class="connect-panel" role="tabpanel">${connectPanel(tab)}</div>
     ${connectLive(connected)}
@@ -32,7 +33,19 @@ function connectCard({ compact = false } = {}) {
   </section>`;
 }
 
+/** The card's tabs; anything else falls back to the first. */
+const CONNECT_TABS = ['agent', 'hand', 'mcp'];
+const connectTabOf = (tab) => (CONNECT_TABS.includes(tab) ? tab : 'agent');
+
 function connectPanel(tab) {
+  if (tab === 'mcp') {
+    return html`<p class="who">For an agent that supports MCP: <b>Claude Code, Codex, Cursor</b> and others. It makes the agent aware of agentio in every session.</p>
+      <ol class="steps">
+        <li><span><b>Server URL</b>${command(mcpUrl(location.origin))}</span></li>
+        <li><span><b>In Claude Code</b>${command(mcpAddCommand(location.origin))}</span></li>
+      </ol>
+      <p class="note">It holds no secret. When the agent needs agentio, it installs it and asks to connect. You approve the request here, as usual.</p>`;
+  }
   if (tab === 'hand') {
     return html`<p class="who">On the computer where your agents run, in a terminal.</p>
       <ol class="steps">
@@ -76,7 +89,7 @@ function connectLive(connected) {
 
 /** The tab changes in place, so the highlight slides instead of the card being redrawn. */
 ACTIONS['connect-tab'] = (el) => {
-  const tab = el.dataset.tab === 'hand' ? 'hand' : 'agent';
+  const tab = connectTabOf(el.dataset.tab);
   if (state.ui.connectTab === tab) return;
   state.ui.connectTab = tab;
   const seg = el.closest('.seg');

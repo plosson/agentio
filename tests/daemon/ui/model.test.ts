@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { installGuide, INSTALL_COMMAND } from '../../../src/daemon/install-guide';
+import { createRequestHandler } from '../../../src/daemon/api';
 import {
   accessCell,
   accountShown,
@@ -28,6 +29,8 @@ import {
   welcomeServices,
   loginCommand,
   connectPrompt,
+  mcpUrl,
+  mcpAddCommand,
   machineCanUse,
   machinesUsing,
   paneOf,
@@ -219,6 +222,22 @@ describe('commands', () => {
     for (const origin of ['https://agentio.chuut.com', 'http://127.0.0.1:7890', 'http://hub-1.local:80']) {
       expect(installGuide(origin)).toContain(`    ${loginCommand(origin)}\n`);
     }
+  });
+
+  test('the MCP tab points at this hub\'s /mcp, the route the daemon serves', async () => {
+    expect(mcpUrl('https://agentio.chuut.com')).toBe('https://agentio.chuut.com/mcp');
+    expect(mcpUrl('http://127.0.0.1:7890')).toBe('http://127.0.0.1:7890/mcp');
+    expect(mcpAddCommand('https://agentio.chuut.com')).toBe('claude mcp add --transport http agentio https://agentio.chuut.com/mcp');
+    expect(mcpAddCommand('http://hub-1.local:80')).toBe('claude mcp add --transport http agentio http://hub-1.local:80/mcp');
+    // An origin the shell would split or expand is quoted, as loginCommand does.
+    expect(mcpAddCommand("http://a'b")).toBe(`claude mcp add --transport http agentio 'http://a'\\''b/mcp'`);
+    expect(mcpAddCommand('http://a b')).toBe("claude mcp add --transport http agentio 'http://a b/mcp'");
+    expect(mcpAddCommand('http://$(x)')).toBe("claude mcp add --transport http agentio 'http://$(x)/mcp'");
+    const res = await createRequestHandler({ version: 'test' })(
+      new Request(mcpUrl('http://hub'), { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) }),
+      { requestIP: () => null },
+    );
+    expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 1, result: {} });
   });
 
   test('fixCommand reauths where the plugin supports it, else adds the profile again by name', () => {
