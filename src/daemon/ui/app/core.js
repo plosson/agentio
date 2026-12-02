@@ -224,14 +224,16 @@ function systemPage({ title, why, action, details = '' }) {
 // ---------- Talking to the daemon ----------
 
 /**
- * One call to the owner API. A 401 or 503 means the session or the vault is
- * gone: the page goes back to the locked screen by itself and the call comes
- * back with `lost`, so a caller that forgets to check still lands right. The
- * exceptions are the requests in INLINE_401: their own 401 is a wrong
- * passphrase or a refused passkey, not a lost session, so it never counts as
- * `lost` and the caller shows it inline instead.
+ * One call to the owner API. A 503 means the vault is locked, and a 401 that
+ * the session probe confirms (this browser is no longer signed in) means the
+ * session is gone: either way the page goes back to the locked screen by
+ * itself and the call comes back with `lost`, so a caller that forgets to
+ * check still lands right. Any other 401 is the call's own answer (a wrong
+ * passphrase, a passkey that did not verify) and comes back for the caller to
+ * show inline. The public routes in PUBLIC_401 never count as `lost`: they
+ * need no session, so the probe would say nothing about their 401.
  */
-const INLINE_401 = ['/ui/api/unlock', '/ui/api/passkeys/unlock', '/ui/api/passkeys/register/options'];
+const PUBLIC_401 = ['/ui/api/unlock', '/ui/api/passkeys/unlock'];
 
 async function api(path, options = {}) {
   let res;
@@ -244,19 +246,37 @@ async function api(path, options = {}) {
   if (res.status !== 204) {
     try { body = await res.json(); } catch { /* no body */ }
   }
-  // A 401 from an unlock attempt itself is a wrong passphrase or passkey, not a lost session: the caller shows it inline.
-  const lost = !INLINE_401.includes(path) && (res.status === 401 || res.status === 503);
-  if (lost) {
-    if (res.status === 503) {
-      showUnlock(true);
-    } else {
-      // A 401 elsewhere means this browser has no session; that can happen with the vault
-      // either unlocked or locked, so ask rather than assume the alarming case.
-      const probe = await fetch('/ui/api/session').then((r) => r.json()).catch(() => null);
-      showUnlock(probe ? probe.locked : false);
+  let lost = false;
+  if (res.status === 503 && !PUBLIC_401.includes(path)) {
+    lost = true;
+    showUnlock(true);
+  } else if (res.status === 401 && !PUBLIC_401.includes(path)) {
+    // A 401 can mean this browser has no session, with the vault either unlocked or
+    // locked: ask rather than assume, and only a "not signed in" answer counts as lost.
+    const probe = await fetch('/ui/api/session').then((r) => r.json()).catch(() => null);
+    if (probe && probe.authenticated === false) {
+      lost = true;
+      showUnlock(probe.locked);
     }
   }
   return { ok: res.ok, status: res.status, body, lost, error: (body && body.error) || `The hub answered ${res.status}.`, suggestion: (body && body.suggestion) || '' };
+}
+
+/**
+ * One passkey system sheet, from the hub's JSON options: 'create' makes a
+ * passkey, 'get' uses one. Gives { credential } (the JSON the hub verifies),
+ * { cancelled: true } when the owner closed the sheet, or { error }. Never
+ * throws: decoding the options and encoding the result are inside the try.
+ */
+async function passkeyCeremony(kind, options) {
+  try {
+    const publicKey = kind === 'create' ? creationOptionsFromJSON(options) : requestOptionsFromJSON(options);
+    const credential = await navigator.credentials[kind]({ publicKey });
+    return { credential: credentialToJSON(credential) };
+  } catch (err) {
+    if (err && err.name === 'NotAllowedError') return { cancelled: true };
+    return { error: kind === 'create' ? 'The passkey could not be created here.' : 'The passkey could not be used here.' };
+  }
 }
 
 /** Profiles (without testing them), machines and waiting sign-ins. */

@@ -17,7 +17,8 @@ function passkeysSection() {
       <span class="text"><span class="item-title">${p.name}</span>
         <span class="item-meta">added ${shortDate(Date.parse(p.createdAt), now)} · last used ${relativeTime(p.lastUsedAt, now)}</span></span>
       <button class="button danger" data-action="remove-passkey" data-id="${p.id}" data-name="${p.name}">Remove</button></div></li>`)}</ul>` : html`<p class="note">No passkeys yet.</p>`}
-    ${window.PublicKeyCredential ? html`<form data-submit="add-passkey" novalidate>
+    ${isIpHost(location.hostname) ? html`<p class="note">Passkeys need the hub's host name. Open it by name, not by IP address, to add one.</p>`
+      : window.PublicKeyCredential ? html`<form data-submit="add-passkey" novalidate>
       <h3>Add a passkey</h3>
       <label class="form-field"><span class="label">Name</span>
         <input class="input" name="name" id="passkey-name" maxlength="64" value="${passkeyNameGuess(navigator.userAgent)}" autocomplete="off"></label>
@@ -39,7 +40,8 @@ function passkeysSection() {
 async function loadPasskeys() {
   state.passkeys = null; // loading: asked once until a result lands
   const res = await api('/ui/api/passkeys');
-  state.passkeys = res.ok ? res.body : 'error';
+  // A lost session leaves it unloaded, so the section loads again once signed back in.
+  state.passkeys = res.ok ? res.body : res.lost ? undefined : 'error';
   if (!res.lost && currentRoute().view === 'settings') render();
 }
 
@@ -56,7 +58,7 @@ VIEWS.settings = () => html`
     <div class="actions"><button class="button" data-action="sign-out">Sign out</button></div>
     ${passkeysSection()}
     <h2>Danger zone</h2>
-    <p><b>Lock the vault.</b> Every agent fails until someone unlocks it here with the passphrase.</p>
+    <p><b>Lock the vault.</b> Every agent fails until someone unlocks it here with the passphrase or a passkey.</p>
     <div class="actions"><button class="button danger" data-action="lock">Lock the vault…</button></div>
   </div>`;
 
@@ -100,26 +102,18 @@ SUBMITS['add-passkey'] = async (form) => {
   button.disabled = true;
   button.textContent = 'Adding…';
   try {
+    // A lost session already shows the gate; any other refusal (a wrong passphrase, a passkey
+    // that did not verify) is the hub's own message, shown under the form.
     const options = await api('/ui/api/passkeys/register/options', { method: 'POST', body: JSON.stringify({ name, passphrase }) });
-    if (!options.ok) { showPasskeyError(options.status === 401 ? 'Wrong passphrase. Try again.' : options.error); return; }
-    let created;
-    try {
-      created = await navigator.credentials.create({ publicKey: creationOptionsFromJSON(options.body) });
-    } catch (err) {
-      if (!err || err.name !== 'NotAllowedError') showPasskeyError('The passkey could not be created here.');
-      return;
-    }
-    const verified = await api('/ui/api/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response: credentialToJSON(created) }) });
-    if (!verified.ok) { showPasskeyError(verified.error); return; }
-    let asserted;
-    try {
-      asserted = await navigator.credentials.get({ publicKey: requestOptionsFromJSON(verified.body) });
-    } catch (err) {
-      if (!err || err.name !== 'NotAllowedError') showPasskeyError('The passkey could not be used here.');
-      return;
-    }
-    const finished = await api('/ui/api/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ response: credentialToJSON(asserted) }) });
-    if (!finished.ok) { showPasskeyError(finished.error); return; }
+    if (!options.ok) { if (!options.lost) showPasskeyError(options.error); return; }
+    const created = await passkeyCeremony('create', options.body);
+    if (!created.credential) { if (created.error) showPasskeyError(created.error); return; }
+    const verified = await api('/ui/api/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response: created.credential }) });
+    if (!verified.ok) { if (!verified.lost) showPasskeyError(verified.error); return; }
+    const asserted = await passkeyCeremony('get', verified.body);
+    if (!asserted.credential) { if (asserted.error) showPasskeyError(asserted.error); return; }
+    const finished = await api('/ui/api/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ response: asserted.credential }) });
+    if (!finished.ok) { if (!finished.lost) showPasskeyError(finished.error); return; }
     state.passkeys = undefined;
     toast(`Passkey “${name}” added`);
     if (currentRoute().view === 'settings') render();

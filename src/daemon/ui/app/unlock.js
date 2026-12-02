@@ -64,9 +64,9 @@ function showUnlock(locked) {
   offerPasskey();
 }
 
-/** Shows the passkey button once the hub says a passkey exists and this browser can use one. */
+/** Shows the passkey button once the hub says a passkey exists and this browser can use one here (not on an IP address). */
 async function offerPasskey() {
-  if (!window.PublicKeyCredential) return;
+  if (!window.PublicKeyCredential || isIpHost(location.hostname)) return;
   const probe = await api('/ui/api/session');
   const button = $('passkey-btn');
   if (probe.ok && probe.body.passkeys === true && button) button.hidden = false;
@@ -152,17 +152,14 @@ ACTIONS['passkey-unlock'] = async (button) => {
       showGateError(options.error);
       return;
     }
-    let credential;
-    try {
-      credential = await navigator.credentials.get({ publicKey: requestOptionsFromJSON(options.body) });
-    } catch (err) {
-      vaultMood(null);
-      if (err && err.name === 'NotAllowedError') return; // cancelled: back to the form, silently
+    const sheet = await passkeyCeremony('get', options.body);
+    if (sheet.cancelled) { vaultMood(null); return; } // back to the form, silently
+    if (sheet.error) {
       vaultMood('nope');
-      showGateError('The passkey could not be used here. Use the passphrase instead.');
+      showGateError(`${sheet.error} Use the passphrase instead.`);
       return;
     }
-    const res = await api('/ui/api/passkeys/unlock', { method: 'POST', body: JSON.stringify({ response: credentialToJSON(credential) }) });
+    const res = await api('/ui/api/passkeys/unlock', { method: 'POST', body: JSON.stringify({ response: sheet.credential }) });
     if (!res.ok) {
       vaultMood('nope');
       showGateError(res.suggestion ? `${res.error} ${res.suggestion}` : res.error);
