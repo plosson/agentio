@@ -124,6 +124,11 @@ export function hasResidentPassphrase(): boolean {
   return Boolean(process.env.AGENTIO_PASSPHRASE) || cached !== null;
 }
 
+/** The passphrase held in this process, if any; never consults the store. */
+export function residentPassphrase(): string | null {
+  return process.env.AGENTIO_PASSPHRASE || cached;
+}
+
 export async function getPassphrase(): Promise<string | null> {
   if (process.env.AGENTIO_PASSPHRASE) {
     return process.env.AGENTIO_PASSPHRASE;

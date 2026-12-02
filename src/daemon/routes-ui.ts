@@ -1,6 +1,9 @@
 import { randomBytes } from 'crypto';
 import { CliError, profileNotFoundError } from '../utils/errors';
 import { isVaultUnlocked, lockVault, unlockVault } from '../vault/vault';
+import { residentPassphrase } from '../vault/passphrase';
+import { loadPasskeys, unwrapPassphrase } from '../vault/passkey-store';
+import { authenticationOptions, relyingPartyOf, rewrap, verifyAuthentication } from './passkeys';
 import { startKeepalive, stopKeepalive } from './keepalive';
 import { sessionProfileRemoved, sessionProfileRenamed, sessionStatus, startSessions, stopSessions } from './sessions';
 import { listProfileRefs, setProfileReadOnly } from '../config/config-manager';
@@ -81,10 +84,52 @@ async function handleUnlock(request: Request, ip: string): Promise<Response> {
     throw new CliError('INVALID_PARAMS', 'passphrase is required');
   }
   await unlockVault(passphrase);
+  return signedIn(request);
+}
+
+/** Starts what an unlocked vault needs and gives this browser a session. */
+async function signedIn(request: Request): Promise<Response> {
   // Tokens are reachable again, so the keepalive starts here and passes at once.
   startKeepalive();
   await startSessions();
   return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(createSession(), isSecureRequest(request)) });
+}
+
+async function handlePasskeyUnlockOptions(request: Request, ip: string): Promise<Response> {
+  unlockLimiter.check(ip);
+  await readJson(request);
+  return json(await authenticationOptions(relyingPartyOf(request)));
+}
+
+/**
+ * Unlocks (or just signs in to) the hub with a passkey. The passkey's wrapped
+ * passphrase opens a locked vault; on an unlocked one it is refreshed when the
+ * passphrase has changed since the passkey was set up.
+ */
+async function handlePasskeyUnlock(request: Request, ip: string): Promise<Response> {
+  unlockLimiter.check(ip);
+  const response = await readJson<unknown>(request);
+  const { passkey, prfOutput } = await verifyAuthentication(relyingPartyOf(request), response);
+  const salt = Buffer.from(passkey.prfSalt, 'base64url');
+  const passphrase = unwrapPassphrase(passkey.wrapped, prfOutput, salt);
+  const resident = residentPassphrase();
+  if (resident === null) {
+    try {
+      await unlockVault(passphrase);
+    } catch (err) {
+      if (err instanceof CliError && err.code === 'AUTH_FAILED') {
+        throw new CliError(
+          'AUTH_FAILED',
+          'This passkey was set up before the passphrase changed.',
+          'Unlock with the passphrase once; the passkey refreshes the next time you use it.',
+        );
+      }
+      throw err;
+    }
+  } else if (passphrase !== resident) {
+    await rewrap(passkey.id, resident, prfOutput);
+  }
+  return signedIn(request);
 }
 
 const signedOut = (request: Request) =>
@@ -242,9 +287,12 @@ export async function handleUiRequest(request: Request, ip: string, ctx: UiConte
     if (method === 'GET' && pathname === '/ui/icon.png') return iconPng();
 
     if (method === 'GET' && pathname === '/ui/api/session') {
-      return json({ authenticated: hasSession(request), locked: !isVaultUnlocked() });
+      const passkeys = (await loadPasskeys()).passkeys.length > 0;
+      return json({ authenticated: hasSession(request), locked: !isVaultUnlocked(), passkeys });
     }
     if (method === 'POST' && pathname === '/ui/api/unlock') return await handleUnlock(request, ip);
+    if (method === 'POST' && pathname === '/ui/api/passkeys/unlock/options') return await handlePasskeyUnlockOptions(request, ip);
+    if (method === 'POST' && pathname === '/ui/api/passkeys/unlock') return await handlePasskeyUnlock(request, ip);
 
     if (!hasSession(request)) throw new CliError('AUTH_FAILED', 'Unauthorized');
 
