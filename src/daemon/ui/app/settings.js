@@ -98,6 +98,16 @@ function showPasskeyCancelled() {
   err.hidden = false;
 }
 
+/**
+ * True when the hub refused a step. A lost session already shows the gate; any other refusal
+ * (a wrong passphrase, a passkey that did not verify) is the hub's own message, shown under the form.
+ */
+function apiFailed(res) {
+  if (res.ok) return false;
+  if (!res.lost) showPasskeyError(res.error);
+  return true;
+}
+
 /** True when a system sheet gave no credential, after showing why: the cancel guidance, or the error with ✗. */
 function ceremonyFailed(result) {
   if (result.credential) return false;
@@ -121,19 +131,17 @@ SUBMITS['add-passkey'] = async (form) => {
   button.disabled = true;
   button.textContent = 'Adding…';
   try {
-    // A lost session already shows the gate; any other refusal (a wrong passphrase, a passkey
-    // that did not verify) is the hub's own message, shown under the form.
     const options = await api('/ui/api/passkeys/register/options', { method: 'POST', body: JSON.stringify({ name, passphrase }) });
-    if (!options.ok) { if (!options.lost) showPasskeyError(options.error); return; }
+    if (apiFailed(options)) return;
     const created = await passkeyCeremony('create', options.body);
     if (ceremonyFailed(created)) return;
     const verified = await api('/ui/api/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response: created.credential }) });
-    if (!verified.ok) { if (!verified.lost) showPasskeyError(verified.error); return; }
+    if (apiFailed(verified)) return;
     if (!verified.body.passkey) {
       const asserted = await passkeyCeremony('get', verified.body.options);
       if (ceremonyFailed(asserted)) return;
       const finished = await api('/ui/api/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ response: asserted.credential }) });
-      if (!finished.ok) { if (!finished.lost) showPasskeyError(finished.error); return; }
+      if (apiFailed(finished)) return;
     }
     state.passkeys = undefined;
     toast(`Passkey “${name}” added`);

@@ -123,4 +123,35 @@ describe('settings: passkey enrolment guidance', () => {
     expect(atGet.err.hidden).toBe(true);
     expect([...atCreate.toasts, ...atGet.toasts]).toEqual([]);
   });
+
+  // The three hub steps, each with what reaching it takes and the path that must not follow.
+  const twoPrompt = { '/ui/api/passkeys/register/verify': { ok: true, body: { options: { challenge: 'AQ' } } } };
+  const steps = [
+    { path: '/ui/api/passkeys/register/options', ceremonies: [] as any[], replies: {}, prompts: 0 },
+    { path: '/ui/api/passkeys/register/verify', ceremonies: [{ credential: { id: 'x' } }], replies: {}, prompts: 1 },
+    { path: '/ui/api/passkeys/register/finish', ceremonies: [{ credential: { id: 'x' } }, { credential: { id: 'x' } }], replies: twoPrompt, prompts: 2 },
+  ];
+
+  test('a refusal at each step shows the hub\'s message with a cross and stops there', async () => {
+    for (const step of steps) {
+      const s = setup([...step.ceremonies], { ...step.replies, [step.path]: { ok: false, status: 400, error: `refused at ${step.path}` } });
+      await s.SUBMITS['add-passkey'](form);
+      expect([step.path, s.err.hidden, s.err.textContent]).toEqual([step.path, false, `✗ refused at ${step.path}`]);
+      expect(s.seen[s.seen.length - 1]).toBe(step.path);
+      expect(s.prompts).toHaveLength(step.prompts);
+      expect(s.toasts).toEqual([]);
+      expect(s.renders).toBe(0);
+    }
+  });
+
+  test('a lost session at each step shows nothing under the form and stops there', async () => {
+    for (const step of steps) {
+      const s = setup([...step.ceremonies], { ...step.replies, [step.path]: { ok: false, lost: true, status: 401, error: 'Unauthorized' } });
+      await s.SUBMITS['add-passkey'](form);
+      expect([step.path, s.err.hidden]).toEqual([step.path, true]);
+      expect(s.seen[s.seen.length - 1]).toBe(step.path);
+      expect(s.prompts).toHaveLength(step.prompts);
+      expect(s.toasts).toEqual([]);
+    }
+  });
 });
