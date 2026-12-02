@@ -1,3 +1,4 @@
+import { writeFileSync } from 'fs';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { SoftAuthenticator } from '../helpers/authenticator';
@@ -7,7 +8,7 @@ import { unlockLimiter } from '../../src/daemon/routes-ui';
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies,
 } from '../../src/daemon/passkeys';
-import { loadPasskeys } from '../../src/vault/passkey-store';
+import { loadPasskeys, passkeyStorePath } from '../../src/vault/passkey-store';
 import { loadVault, lockVault, saveVault, isVaultUnlocked } from '../../src/vault/vault';
 import { clearPassphraseCache } from '../../src/vault/passphrase';
 
@@ -73,7 +74,7 @@ async function assertion(auth: SoftAuthenticator, ip?: string) {
   return auth.get(await res.json(), ORIGIN);
 }
 
-const unlockWith = (response: unknown, ip?: string) => post('/ui/api/passkeys/unlock', response, ip);
+const unlockWith = (response: unknown, ip?: string) => post('/ui/api/passkeys/unlock', { response }, ip);
 const cookieOf = (res: Response) => (res.headers.get('set-cookie') ?? '').split(';')[0];
 
 describe('passkey unlock', () => {
@@ -166,7 +167,7 @@ describe('passkey unlock', () => {
     for (let i = 0; i < 2; i++) expect((await unlockWith({ nonsense: true })).status).toBe(401);
     const sixth = await unlockWith({ nonsense: true });
     expect(sixth.status).toBe(429);
-    expect(((await sixth.json()) as any).error.code ?? '').toBeDefined();
+    expect(((await sixth.json()) as any).code).toBe('RATE_LIMITED');
     expect((await post('/ui/api/passkeys/unlock/options', {})).status).toBe(429);
     // Another address is unaffected.
     expect((await post('/ui/api/passkeys/unlock/options', {}, '203.0.113.9')).status).toBe(200);
@@ -192,5 +193,35 @@ describe('passkey unlock', () => {
     }
     // The salt is public by design in the options (the browser needs it); nothing else leaks.
     for (const secret of [PW, prf, stored.wrapped]) expect(optionsText).not.toContain(secret);
+  });
+});
+
+describe('adversarial inputs', () => {
+  test('unlock needs an object `response`; the bare assertion is refused', async () => {
+    const auth = await enrolled();
+    const bodies = [{}, { response: 'x' }, { response: null }, { response: [1] }];
+    for (const [i, body] of bodies.entries()) {
+      const res = await post('/ui/api/passkeys/unlock', body, `192.0.2.${60 + i}`);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+    }
+    // The bare assertion (no wrapper) is not accepted either; its inner `response` is not a ceremony.
+    const bare = await post('/ui/api/passkeys/unlock', await assertion(auth, '192.0.2.50'), '192.0.2.70');
+    expect(bare.status).toBe(401);
+    expect(isVaultUnlocked()).toBe(false);
+  });
+
+  test('a corrupt passkeys.json leaves the probe at 200 without a path, and the passphrase still works', async () => {
+    writeFileSync(passkeyStorePath(), '{ garbage');
+    const probe = await call('/ui/api/session');
+    expect(probe.status).toBe(200);
+    const text = await probe.text();
+    expect(JSON.parse(text)).toEqual({ authenticated: false, locked: true, passkeys: false });
+    expect(text).not.toContain('passkeys.json');
+    expect(text).not.toContain('/');
+    const ok = await post('/ui/api/unlock', { passphrase: PW });
+    expect(ok.status).toBe(200);
+    const session = await call('/ui/api/session', { headers: { cookie: cookieOf(ok) } });
+    expect(await session.json()).toMatchObject({ authenticated: true, locked: false });
   });
 });
