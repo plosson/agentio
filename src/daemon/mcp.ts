@@ -1,4 +1,6 @@
 import { getPluginRegistry } from '../plugins/registry';
+import { json } from './http';
+import { installGuide, requestOrigin } from './install-guide';
 
 /** MCP protocol versions this endpoint speaks, newest first; the first is the fallback. */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'] as const;
@@ -41,4 +43,87 @@ export function negotiateVersion(requested: unknown): string {
   return typeof requested === 'string' && (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
     ? requested
     : MCP_PROTOCOL_VERSIONS[0];
+}
+
+/** A request larger than this is refused unread: every real MCP request is a few hundred bytes. */
+export const MCP_MAX_BODY_BYTES = 65_536;
+
+type RpcId = string | number;
+
+const PARSE_ERROR = -32700;
+const INVALID_REQUEST = -32600;
+const METHOD_NOT_FOUND = -32601;
+const INVALID_PARAMS = -32602;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isId = (value: unknown): value is RpcId =>
+  typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value));
+
+/** The request's id when it is usable in a reply, else null, as JSON-RPC asks. */
+const idOf = (message: unknown): RpcId | null => (isObject(message) && isId(message.id) ? message.id : null);
+
+const result = (id: RpcId, value: unknown): Response => json({ jsonrpc: '2.0', id, result: value });
+
+const failure = (id: RpcId | null, code: number, message: string, status = 200): Response =>
+  json({ jsonrpc: '2.0', id, error: { code, message } }, status);
+
+/** Notifications and client responses are acknowledged with no body. */
+const accepted = (): Response => new Response(null, { status: 202 });
+
+/**
+ * POST /mcp: MCP over Streamable HTTP, stateless, JSON responses only. Public like
+ * /install.md: it holds no secret, and answers while the vault is locked.
+ */
+export async function handleMcp(request: Request, version: string): Promise<Response> {
+  const origin = requestOrigin(request);
+  if (!origin) return new Response('Bad host\n', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  // The spec's guard against DNS rebinding: a browser page elsewhere may not drive this endpoint.
+  const from = request.headers.get('origin');
+  if (from !== null && from !== origin) return json({ error: 'Origin not allowed', code: 'PERMISSION_DENIED' }, 403);
+  if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+
+  if (Number(request.headers.get('content-length') ?? 0) > MCP_MAX_BODY_BYTES) {
+    return failure(null, INVALID_REQUEST, 'Request too large', 413);
+  }
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.byteLength > MCP_MAX_BODY_BYTES) return failure(null, INVALID_REQUEST, 'Request too large', 413);
+
+  let message: unknown;
+  try {
+    message = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return failure(null, PARSE_ERROR, 'Parse error', 400);
+  }
+  if (Array.isArray(message)) return failure(null, INVALID_REQUEST, 'Batches are not supported', 400);
+  if (!isObject(message) || message.jsonrpc !== '2.0') return failure(idOf(message), INVALID_REQUEST, 'Invalid Request', 400);
+  // A response to a request this server never sends: nothing to answer.
+  if (!('method' in message) && ('result' in message || 'error' in message)) return accepted();
+  if (typeof message.method !== 'string' || ('params' in message && !isObject(message.params))) {
+    return failure(idOf(message), INVALID_REQUEST, 'Invalid Request', 400);
+  }
+  if (!('id' in message)) return accepted();
+  if (!isId(message.id)) return failure(null, INVALID_REQUEST, 'Invalid Request', 400);
+
+  const id = message.id;
+  const params = isObject(message.params) ? message.params : {};
+  switch (message.method) {
+    case 'initialize':
+      return result(id, {
+        protocolVersion: negotiateVersion(params.protocolVersion),
+        capabilities: { tools: {} },
+        serverInfo: { name: 'agentio', version },
+        instructions: mcpInstructions(),
+      });
+    case 'ping':
+      return result(id, {});
+    case 'tools/list':
+      return result(id, { tools: [INSTALL_TOOL] });
+    case 'tools/call':
+      if (params.name !== INSTALL_TOOL_NAME) return failure(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
+      return result(id, { content: [{ type: 'text', text: installGuide(origin) }] });
+    default:
+      return failure(id, METHOD_NOT_FOUND, `Method not found: ${message.method}`);
+  }
 }
