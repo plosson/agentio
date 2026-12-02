@@ -30,6 +30,11 @@ export function daemonLog(subsystem: string, fields: Record<string, string | num
   console.log(`${new Date().toISOString()} ${subsystem} ${pairs.join(' ')}`);
 }
 
+/** An error's message for a log line, cut to 200 characters; `fallback` when it is not an Error. */
+export function logReason(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message.slice(0, 200) : fallback;
+}
+
 export function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,

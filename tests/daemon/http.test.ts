@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readJson } from '../../src/daemon/http';
+import { logReason, readJson } from '../../src/daemon/http';
 import { CliError } from '../../src/utils/errors';
 
 const request = (body: string) => new Request('http://hub/x', { method: 'POST', body });
@@ -29,6 +29,17 @@ describe('readJson', () => {
   test('a body that is not JSON, or none at all, is INVALID_PARAMS', async () => {
     for (const body of ['', 'not json', '{', '{"a":}', "{'a':1}", 'undefined', 'NaN']) {
       expect(await codeOf(body)).toBe('INVALID_PARAMS');
+    }
+  });
+});
+
+describe('logReason', () => {
+  test('an Error gives its message cut to 200 characters; anything else gives the fallback', () => {
+    expect(logReason(new Error('short'), 'fb')).toBe('short');
+    expect(logReason(new Error('x'.repeat(500)), 'fb')).toBe('x'.repeat(200));
+    expect(logReason(new Error(''), 'fb')).toBe('');
+    for (const thrown of ['a string', 42, null, undefined, { message: 'not an Error' }]) {
+      expect(logReason(thrown, 'fb')).toBe('fb');
     }
   });
 });

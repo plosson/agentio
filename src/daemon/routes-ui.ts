@@ -30,7 +30,7 @@ import {
 } from './session';
 import { ICON_PNG_PATH, ICON_SVG, INDEX_HTML } from './ui/assets';
 import { approveDeviceAuth, denyDeviceAuth, describeDeviceAuth, listDeviceAuth } from './device-auth';
-import { daemonLog, errorResponse, json, profilePath, readJson } from './http';
+import { daemonLog, errorResponse, json, logReason, profilePath, readJson } from './http';
 import { findServicePlugin, getPluginRegistry } from '../plugins/registry';
 import { profileDetails } from '../plugins/profile-details';
 import { getCredentials } from '../auth/token-store';
@@ -101,6 +101,15 @@ async function signedIn(request: Request): Promise<Response> {
   return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(createSession(), isSecureRequest(request)) });
 }
 
+/** The `response` a WebAuthn ceremony posts, or INVALID_PARAMS. */
+async function ceremonyResponse(request: Request): Promise<object> {
+  const { response } = await readJson<{ response?: unknown }>(request);
+  if (typeof response !== 'object' || response === null || Array.isArray(response)) {
+    throw new CliError('INVALID_PARAMS', 'response is required');
+  }
+  return response;
+}
+
 async function handlePasskeyUnlockOptions(request: Request, ip: string): Promise<Response> {
   unlockLimiter.check(ip);
   await readJson(request);
@@ -114,10 +123,7 @@ async function handlePasskeyUnlockOptions(request: Request, ip: string): Promise
  */
 async function handlePasskeyUnlock(request: Request, ip: string): Promise<Response> {
   unlockLimiter.check(ip);
-  const { response } = await readJson<{ response?: unknown }>(request);
-  if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-    throw new CliError('INVALID_PARAMS', 'response is required');
-  }
+  const response = await ceremonyResponse(request);
   const { passkey, prfOutput } = await verifyAuthentication(relyingPartyOf(request), response);
   const salt = Buffer.from(passkey.prfSalt, 'base64url');
   const passphrase = unwrapPassphrase(passkey.wrapped, prfOutput, salt);
@@ -142,15 +148,6 @@ async function handlePasskeyUnlock(request: Request, ip: string): Promise<Respon
 }
 
 const NAME_MAX = 64;
-
-/** The `response` a WebAuthn ceremony posts, or INVALID_PARAMS. */
-async function ceremonyResponse(request: Request): Promise<object> {
-  const { response } = await readJson<{ response?: unknown }>(request);
-  if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-    throw new CliError('INVALID_PARAMS', 'response is required');
-  }
-  return response;
-}
 
 /** Only what the Settings list shows: never the public key, the salt or the wrapped passphrase. */
 const publicPasskey = ({ id, name, createdAt, lastUsedAt }: StoredPasskey) => ({ id, name, createdAt, lastUsedAt });
@@ -382,7 +379,7 @@ export async function handleUiRequest(request: Request, ip: string, ctx: UiConte
     if (method === 'GET' && pathname === '/ui/api/session') {
       // The passphrase always works: an unreadable passkey file only hides the passkey button.
       const passkeys = await loadPasskeys().then((f) => f.passkeys.length > 0, (err) => {
-        daemonLog('passkeys', { stage: 'probe', reason: err instanceof Error ? err.message.slice(0, 200) : 'unreadable' });
+        daemonLog('passkeys', { stage: 'probe', reason: logReason(err, 'unreadable') });
         return false;
       });
       return json({ authenticated: hasSession(request), locked: !isVaultUnlocked(), passkeys });

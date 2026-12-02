@@ -13,7 +13,7 @@ import type {
 } from '@simplewebauthn/server';
 import { CliError } from '../utils/errors';
 import { requestOrigin } from './install-guide';
-import { daemonLog } from './http';
+import { daemonLog, logReason } from './http';
 import { PagerioClient } from '../plugins/pagerio/client';
 import {
   loadPasskeys,
@@ -106,7 +106,7 @@ const authFailed = (message: string) => new CliError('AUTH_FAILED', message);
 
 /** A fixed message for the caller; the library's own text (origins, challenges) only reaches the log. */
 function verifyFailed(stage: 'registration' | 'sign-in', err?: unknown): CliError {
-  daemonLog('passkeys', { stage, reason: err instanceof Error ? err.message.slice(0, 200) : 'not verified' });
+  daemonLog('passkeys', { stage, reason: logReason(err, 'not verified') });
   return authFailed(`Passkey ${stage} could not be verified`);
 }
 
