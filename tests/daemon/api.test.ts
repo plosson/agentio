@@ -8,6 +8,7 @@ import { getCredentials } from '../../src/auth/token-store';
 import { unlockLimiter } from '../../src/daemon/routes-ui';
 import { deviceLimiter } from '../../src/daemon/routes-v1';
 import { resetDeviceAuth } from '../../src/daemon/device-auth';
+import { mcpInstructions } from '../../src/daemon/mcp';
 
 // Tests inject the client IP via X-Forwarded-For; trust it here as a fronting proxy would.
 process.env.AGENTIO_TRUSTED_IP_HEADER = 'x-forwarded-for';
@@ -549,5 +550,47 @@ describe('/install.md', () => {
     expect((await call('/install.md', { method: 'POST' })).status).toBe(404);
     expect((await call('/install.md/')).status).toBe(404);
     expect((await call('/INSTALL.md')).status).toBe(404);
+  });
+});
+
+describe('/mcp', () => {
+  const ping = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' });
+  const post = (path: string, body = ping) =>
+    call(path, { method: 'POST', body, headers: { 'content-type': 'application/json' } });
+
+  test('is public and answers while the vault is locked', async () => {
+    const res = await post('/mcp');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 1, result: {} });
+  });
+
+  test('a query string is ignored, as an old client config carries one', async () => {
+    const res = await post('/mcp?services=rss');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 1, result: {} });
+  });
+
+  test('initialize names the daemon version, and unlocking the vault changes nothing in it', async () => {
+    // Profile names here (bot, empty) are ordinary words a plugin description may contain,
+    // so the check is that the answer is the same static text locked and unlocked.
+    const initialize = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+    const locked = await (await post('/mcp', initialize)).json() as { result: { serverInfo: { version: string }; instructions: string } };
+    expect(locked.result.serverInfo.version).toBe('test');
+    expect(locked.result.instructions).toBe(mcpInstructions());
+    await unlock();
+    const unlocked = await (await post('/mcp', initialize)).json();
+    expect(unlocked).toEqual(locked);
+  });
+
+  test('only that exact path', async () => {
+    expect((await post('/mcp/')).status).toBe(404);
+    expect((await post('/MCP')).status).toBe(404);
+    expect((await post('/mcp/extra')).status).toBe(404);
+  });
+
+  test('GET is 405, not the admin UI or a 404', async () => {
+    const res = await call('/mcp');
+    expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toBe('POST');
   });
 });
