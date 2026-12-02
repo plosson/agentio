@@ -121,7 +121,11 @@ export async function handleMcp(request: Request, version: string): Promise<Resp
     case 'tools/list':
       return result(id, { tools: [INSTALL_TOOL] });
     case 'tools/call':
-      if (params.name !== INSTALL_TOOL_NAME) return failure(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
+      if (params.name !== INSTALL_TOOL_NAME) {
+        // Only a string is echoed: String() on an arbitrary object can throw.
+        const name = typeof params.name === 'string' ? `: ${params.name}` : '';
+        return failure(id, INVALID_PARAMS, `Unknown tool${name}`);
+      }
       return result(id, { content: [{ type: 'text', text: installGuide(origin) }] });
     default:
       return failure(id, METHOD_NOT_FOUND, `Method not found: ${message.method}`);

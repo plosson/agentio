@@ -238,6 +238,7 @@ describe('handleMcp: requests', () => {
       { params: { name: 'install' } },
       { params: { name: 'INSTALL_AGENTIO' } },
       { params: { name: 42 } },
+      { params: { name: { toString: 1 } } },
       { params: {} },
       {},
     ];
