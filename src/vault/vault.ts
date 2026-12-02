@@ -7,6 +7,7 @@ import type { StoredCredentials } from '../types/tokens';
 import { encryptVault, decryptVault } from './crypto';
 import { assertLocalMode } from '../auth/remote';
 import { readPointer, pointerExists, deletePointer, assertTestWritable } from './pointer';
+import { clearPasskeys } from './passkey-store';
 import { closeUsageStore, usageDbPath } from '../usage/store';
 import {
   getPassphrase,
@@ -284,6 +285,7 @@ export async function resetVault(): Promise<void> {
       await unlink(file).catch(() => {});
     }
   }
+  await clearPasskeys();
   if (await pointerExists()) {
     const path = await readPointer();
     if (path && existsSync(path)) {
