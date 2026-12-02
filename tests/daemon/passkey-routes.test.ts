@@ -235,6 +235,19 @@ describe('adversarial inputs', () => {
     expect(isVaultUnlocked()).toBe(false);
   });
 
+  test('a JSON body that is not an object is 400 on every public route, never a 500', async () => {
+    await enrolled();
+    let n = 0;
+    for (const path of ['/ui/api/unlock', '/ui/api/passkeys/unlock/options', '/ui/api/passkeys/unlock']) {
+      for (const body of ['null', '42', '"x"', '[]', 'true']) {
+        const res = await post(path, body, `192.0.2.${150 + n++}`);
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+      }
+    }
+    expect(isVaultUnlocked()).toBe(false);
+  });
+
   test('a corrupt passkeys.json leaves the probe at 200 without a path, and the passphrase still works', async () => {
     writeFileSync(passkeyStorePath(), '{ garbage');
     const probe = await call('/ui/api/session');
@@ -318,6 +331,28 @@ describe('enrolling and managing passkeys over HTTP', () => {
       const res = await send(cookie, method, path, body);
       expect(res.status).toBe(503);
     }
+  });
+
+  test('on an IP address, enrolment is refused before the passphrase is checked or the limiter counts', async () => {
+    const cookie = await signIn();
+    const fromIp = (base: string, passphrase: string) => handle(new Request(`${base}/ui/api/passkeys/register/options`, {
+      method: 'POST',
+      body: JSON.stringify({ name: NAME, passphrase }),
+      headers: { cookie, 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.1' },
+    }), peer);
+    for (const base of ['http://127.0.0.1:7890', 'http://10.0.0.5', 'http://[::1]:7890']) {
+      for (let i = 0; i < 6; i++) {
+        // A wrong passphrase would be 401 and a right one 200: both must stop at the address.
+        const res = await fromIp(base, i % 2 ? PW : 'nope');
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+      }
+    }
+    // Eighteen refusals later, the same address still has its full allowance of five (signIn used one).
+    for (let i = 0; i < 3; i++) {
+      expect((await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: 'nope' })).status).toBe(401);
+    }
+    expect((await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW })).status).toBe(200);
   });
 
   test('a wrong passphrase is refused and counts toward the shared rate limit', async () => {
@@ -405,6 +440,25 @@ describe('enrolling and managing passkeys over HTTP', () => {
       }
       expect((await send(cookie, 'POST', `/ui/api/passkeys/register/${path}`, 'not json' as any)).status).toBe(400);
     }
+  });
+
+  test('a JSON body that is not an object is 400 on every signed-in passkey route, never a 500', async () => {
+    const cookie = await signIn();
+    let n = 0;
+    const routes: Array<[string, string]> = [
+      ['POST', '/ui/api/passkeys/register/options'],
+      ['POST', '/ui/api/passkeys/register/verify'],
+      ['POST', '/ui/api/passkeys/register/finish'],
+      ['PUT', '/ui/api/passkeys/notify'],
+    ];
+    for (const [method, path] of routes) {
+      for (const body of ['null', '42', '"x"', '[]', 'false', 'not json']) {
+        const res = await authed(cookie, path, { method, body, ip: `192.0.2.${170 + n++}` });
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+      }
+    }
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });
 
   test('delete removes the passkey: it no longer unlocks; unknown id is 404', async () => {

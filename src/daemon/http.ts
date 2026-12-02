@@ -78,11 +78,20 @@ export function profilePath(
   return { service: service as ServiceName, name: decodeURIComponent(parts[1]), action: parts[2] ?? null };
 }
 
-/** Parsed JSON body; a bad or missing body is INVALID_PARAMS like any other bad input. */
+/**
+ * Parsed JSON body. Every route takes an object, so a bad or missing body, or
+ * one that parses to anything else (null, a number, an array), is
+ * INVALID_PARAMS like any other bad input.
+ */
 export async function readJson<T>(request: Request): Promise<T> {
+  let body: unknown;
   try {
-    return (await request.json()) as T;
+    body = await request.json();
   } catch {
     throw new CliError('INVALID_PARAMS', 'Body must be JSON');
   }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new CliError('INVALID_PARAMS', 'Body must be a JSON object');
+  }
+  return body as T;
 }

@@ -155,8 +155,12 @@ async function ceremonyResponse(request: Request): Promise<object> {
 /** Only what the Settings list shows: never the public key, the salt or the wrapped passphrase. */
 const publicPasskey = ({ id, name, createdAt, lastUsedAt }: StoredPasskey) => ({ id, name, createdAt, lastUsedAt });
 
-/** Start of an enrolment: the passphrase is checked against the vault itself, and every try counts on the limiter. */
+/**
+ * Start of an enrolment: the passphrase is checked against the vault itself, and every try counts on the limiter.
+ * An address passkeys cannot work on (an IP) is refused first, so it never costs a try or tests a passphrase.
+ */
 async function handleRegisterOptions(request: Request, ip: string): Promise<Response> {
+  const rp = relyingPartyOf(request);
   unlockLimiter.check(ip);
   const { name, passphrase } = await readJson<{ name?: unknown; passphrase?: unknown }>(request);
   const trimmed = typeof name === 'string' ? name.trim() : '';
@@ -167,7 +171,7 @@ async function handleRegisterOptions(request: Request, ip: string): Promise<Resp
     throw new CliError('INVALID_PARAMS', 'passphrase is required');
   }
   await verifyPassphrase(passphrase);
-  return json(await registrationOptions(relyingPartyOf(request), sessionIdFrom(request)!, trimmed));
+  return json(await registrationOptions(rp, sessionIdFrom(request)!, trimmed));
 }
 
 async function handleRegisterVerify(request: Request): Promise<Response> {

@@ -82,12 +82,21 @@ export function resetCeremonies(): void {
   authentications.clear();
 }
 
+/**
+ * True for an IPv4 or IPv6 literal (bracketed or not): WebAuthn refuses one as
+ * RP ID. The page has its own copy (isIpHost in ui/model.ts, which daemon code
+ * cannot import); tests hold both to one table of cases.
+ */
+export function isIpHost(hostname: string): boolean {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':');
+}
+
 /** The origin and RP ID a request names. WebAuthn forbids IP addresses as RP ID; localhost is fine. */
 export function relyingPartyOf(request: Request): RelyingParty {
   const origin = requestOrigin(request);
   if (!origin) throw new CliError('INVALID_PARAMS', 'Passkeys need a plain host name');
   const rpId = new URL(origin).hostname;
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(rpId) || rpId.includes(':')) {
+  if (isIpHost(rpId)) {
     throw new CliError('INVALID_PARAMS', 'Passkeys do not work on an IP address', 'Open the hub by its host name');
   }
   return { origin, rpId };
@@ -205,6 +214,11 @@ export async function finishRegistration(
   passphrase: string,
 ): Promise<StoredPasskey> {
   const p = take(pending, sessionId, 'registration');
+  // Both halves of an enrolment happen on one hub address.
+  if (p.rp.origin !== rp.origin || p.rp.rpId !== rp.rpId) {
+    daemonLog('passkeys', { stage: 'registration', reason: 'origin or RP ID changed' });
+    throw authFailed('Passkey registration could not be verified');
+  }
   const res = response as AuthenticationResponseJSON;
   let verified;
   try {

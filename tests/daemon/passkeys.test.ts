@@ -3,8 +3,10 @@ import { withTempVault } from '../helpers/vault';
 import { SoftAuthenticator } from '../helpers/authenticator';
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration,
-  authenticationOptions, verifyAuthentication, resetCeremonies, setClock, rewrap, MAX_CHALLENGES,
+  authenticationOptions, verifyAuthentication, resetCeremonies, setClock, rewrap, MAX_CHALLENGES, isIpHost,
 } from '../../src/daemon/passkeys';
+import { CliError } from '../../src/utils/errors';
+import { IP_HOSTS, NAMED_HOSTS } from '../helpers/ip-hosts';
 import { loadPasskeys, unwrapPassphrase, updatePasskeys } from '../../src/vault/passkey-store';
 
 withTempVault('agentio-passkeys-', () => ({ passphrase: 'pw-for-passkeys' }));
@@ -33,9 +35,28 @@ describe('relyingPartyOf', () => {
     expect(relyingPartyOf(new Request('http://localhost:7890/')).rpId).toBe('localhost');
   });
   test('IP literals are refused', () => {
+    const cases = ['http://127.0.0.1:7890/', 'http://10.0.0.5/', 'http://[::1]:7890/', ...IP_HOSTS.map((host) =>
+      `http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}/`)];
+    for (const url of cases) {
+      let err: any;
+      try { relyingPartyOf(new Request(url)); } catch (e) { err = e; }
+      expect(err).toBeInstanceOf(CliError);
+      expect(err.code).toBe('INVALID_PARAMS');
+    }
     expect(() => relyingPartyOf(new Request('http://127.0.0.1:7890/'))).toThrow(/IP/);
-    try { relyingPartyOf(new Request('http://10.0.0.5/')); } catch (e: any) { expect(e.code).toBe('INVALID_PARAMS'); }
-    try { relyingPartyOf(new Request('http://[::1]:7890/')); } catch (e: any) { expect(e.code).toBe('INVALID_PARAMS'); }
+  });
+
+  test('host names are kept as the RP ID', () => {
+    for (const host of NAMED_HOSTS) expect(relyingPartyOf(new Request(`http://${host}:7890/`)).rpId).toBe(host);
+  });
+});
+
+describe('isIpHost', () => {
+  test('IP literals, IPv6 with or without brackets, are IP hosts', () => {
+    for (const host of IP_HOSTS) expect([host, isIpHost(host)]).toEqual([host, true]);
+  });
+  test('host names, including ones that contain an address, are not', () => {
+    for (const host of NAMED_HOSTS) expect([host, isIpHost(host)]).toEqual([host, false]);
   });
 });
 
@@ -232,6 +253,25 @@ describe('registration adversarial', () => {
     const got: any = await auth.get(getOpts, rp.origin);
     got.clientExtensionResults.prf.results.first = Buffer.alloc(16).toString('base64url');
     expect(await code(finishRegistration(rp, 'a', got, PW))).toBe('INVALID_PARAMS');
+    expect((await loadPasskeys()).passkeys).toHaveLength(0);
+  });
+
+  test('finish under another origin or RP ID than verify is refused, burns the pending entry and saves nothing', async () => {
+    const others = [
+      relyingPartyOf(new Request('http://other.example/')), // another host: origin and RP ID differ
+      relyingPartyOf(new Request('http://hub:8080/')), // same RP ID, another origin
+    ];
+    for (const [i, other] of others.entries()) {
+      const session = `rp-${i}`;
+      const auth = new SoftAuthenticator();
+      const opts = await registrationOptions(rp, session, 'Laptop');
+      const getOpts = await verifyRegistration(rp, session, await auth.create(opts, rp.origin));
+      // An assertion that is valid for `other` on its own terms.
+      const got = await auth.get({ ...getOpts, rpId: other.rpId }, other.origin);
+      expect(await code(finishRegistration(other, session, got, PW))).toBe('AUTH_FAILED');
+      // The pending registration is gone: the right origin cannot finish it afterwards either.
+      expect(await code(finishRegistration(rp, session, await auth.get(getOpts, rp.origin), PW))).toBe('AUTH_FAILED');
+    }
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });
 
