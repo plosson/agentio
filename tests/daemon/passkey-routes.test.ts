@@ -2,6 +2,7 @@ import { existsSync, writeFileSync } from 'fs';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { SoftAuthenticator } from '../helpers/authenticator';
+import { startStubPager, type StubPager } from '../helpers/stub-pager';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
 import { unlockLimiter } from '../../src/daemon/routes-ui';
@@ -420,22 +421,12 @@ describe('enrolling and managing passkeys over HTTP', () => {
   });
 
   describe('restart notification target', () => {
-    let pager: ReturnType<typeof Bun.serve>;
-    let hits: Array<{ path: string; body: any }>;
-    let stubStatus = 202;
+    let pager: StubPager;
+    let hits: StubPager['hits'];
 
     beforeEach(async () => {
-      hits = [];
-      stubStatus = 202;
-      pager = Bun.serve({
-        port: 0,
-        async fetch(req) {
-          hits.push({ path: new URL(req.url).pathname, body: await req.json().catch(() => null) });
-          return stubStatus === 202
-            ? Response.json({ id: 'p1', status: 'accepted', view_url: 'http://127.0.0.1/v/p1' }, { status: 202 })
-            : new Response('{}', { status: stubStatus });
-        },
-      });
+      pager = startStubPager();
+      hits = pager.hits;
       const { saveProfile } = await import('../../src/config/profile-store');
       process.env.AGENTIO_PASSPHRASE = PW;
       await saveProfile('pagerio', 'phone', { url: `http://127.0.0.1:${pager.port}/p/${TOKEN}` });
@@ -444,7 +435,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
       lockVault();
     });
 
-    afterEach(() => pager.stop(true));
+    afterEach(() => pager.stop());
 
     test('set to a pagerio profile, list shows { profile } only, null clears', async () => {
       const cookie = await signIn();
@@ -493,7 +484,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
       expect((await send(cookie, 'POST', '/ui/api/passkeys/notify/test', {})).status).toBe(404);
       expect(hits).toHaveLength(0);
       await send(cookie, 'PUT', '/ui/api/passkeys/notify', { profile: 'phone' });
-      stubStatus = 404;
+      pager.status = 404;
       const res = await send(cookie, 'POST', '/ui/api/passkeys/notify/test', {});
       expect(res.ok).toBe(false);
       expect(await res.text()).not.toContain(TOKEN);
