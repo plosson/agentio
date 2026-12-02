@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { ICON_SVG, INDEX_HTML } from '../../../src/daemon/ui/assets';
+import { ICON_SVG, INDEX_HTML, PAGE_SCRIPT } from '../../../src/daemon/ui/assets';
+import { isIpHost } from '../../../src/daemon/passkeys';
+import { IP_HOSTS, NAMED_HOSTS } from '../../helpers/ip-hosts';
 import { escapeHtml, html, raw } from '../../../src/daemon/ui/model';
 
 const FAMILY_CSS = `/* family.css: the same file in every product. */
@@ -951,5 +953,27 @@ describe('final review fixes', () => {
     expect(h).not.toMatch(/main\.focus\(\);/);
     expect(h).toContain('main.scrollTo(0, 0);');
     expect(script).not.toContain('window.scrollTo(');
+  });
+});
+
+describe('isIpHost on the page', () => {
+  // The prelude line is the function's own source; evaluating it alone proves
+  // it references nothing outside itself.
+  const start = PAGE_SCRIPT.indexOf('const isIpHost = ');
+  const definition = start < 0 ? '' : PAGE_SCRIPT.slice(start, start + 'const isIpHost = '.length + isIpHost.toString().length + 1);
+  const pageIsIpHost: (host: string) => boolean = new Function(`${definition}; return isIpHost;`)();
+
+  test('the page script defines it once, from the server function', () => {
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(definition).toBe(`const isIpHost = ${isIpHost.toString()};`);
+    expect(PAGE_SCRIPT.split('isIpHost = ').length - 1).toBe(1);
+  });
+
+  test("answers as the server's does on every case, including odd ones", () => {
+    for (const host of [...IP_HOSTS, ...NAMED_HOSTS, '', '1.2.3', '1234.1.1.1', ' 1.2.3.4', '1.2.3.4\n']) {
+      expect([host, pageIsIpHost(host)]).toEqual([host, isIpHost(host)]);
+    }
+    for (const host of IP_HOSTS) expect(pageIsIpHost(host)).toBe(true);
+    for (const host of NAMED_HOSTS) expect(pageIsIpHost(host)).toBe(false);
   });
 });

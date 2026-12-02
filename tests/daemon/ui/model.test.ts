@@ -2,6 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import { installGuide, INSTALL_COMMAND } from '../../../src/daemon/install-guide';
 import { createRequestHandler } from '../../../src/daemon/api';
 import {
+  toBase64url,
+  fromBase64url,
+  creationOptionsFromJSON,
+  requestOptionsFromJSON,
+  credentialToJSON,
+  passkeyNameGuess,
   accessCell,
   accountShown,
   accessLevel,
@@ -804,5 +810,117 @@ describe('usage', () => {
     ]);
     expect(chartColours(['github'], () => '', 0)).toEqual([{ slot: 0 }]);
     expect(chartColours([], () => '#000000', 6)).toEqual([]);
+  });
+});
+
+describe('passkey helpers', () => {
+  const bytes = (...n: number[]) => new Uint8Array(n);
+
+  test('base64url round-trips empty, short, long and every byte value, with no padding', () => {
+    for (const n of [0, 1, 2, 3, 255]) {
+      const data = Uint8Array.from({ length: n }, (_, i) => (i * 7 + 3) % 256);
+      const text = toBase64url(data);
+      expect(text).toMatch(/^[A-Za-z0-9_-]*$/);
+      expect([...fromBase64url(text)]).toEqual([...data]);
+    }
+    const all = Uint8Array.from({ length: 256 }, (_, i) => i);
+    expect([...fromBase64url(toBase64url(all))]).toEqual([...all]);
+    expect(toBase64url(bytes(251, 255, 254))).toBe('-__-');
+    expect(toBase64url(bytes(1).buffer)).toBe('AQ');
+  });
+
+  test('fromBase64url refuses standard-alphabet characters, padding, spaces and impossible lengths', () => {
+    for (const bad of ['+/+/', 'a+b', 'a/b', 'AQ==', 'AQ=', 'A Q', ' AQ', 'AQ\n', 'A', 'AQEBA', 'é']) {
+      expect(() => fromBase64url(bad)).toThrow();
+    }
+    expect(fromBase64url('').length).toBe(0);
+  });
+
+  test('creationOptionsFromJSON decodes challenge, user.id and excluded ids only', () => {
+    const out: any = creationOptionsFromJSON({
+      rp: { id: 'hub.example', name: 'agentio' },
+      challenge: 'AQID',
+      user: { id: 'BAUG', name: 'owner', displayName: 'agentio owner' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+      excludeCredentials: [{ id: 'Bw', type: 'public-key', transports: ['internal'] }],
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+      extensions: { prf: {} },
+    } as any);
+    expect([...out.challenge]).toEqual([1, 2, 3]);
+    expect([...out.user.id]).toEqual([4, 5, 6]);
+    expect(out.user.name).toBe('owner');
+    expect([...out.excludeCredentials[0].id]).toEqual([7]);
+    expect(out.excludeCredentials[0].transports).toEqual(['internal']);
+    expect(out.rp).toEqual({ id: 'hub.example', name: 'agentio' });
+    expect(out.extensions).toEqual({ prf: {} });
+    expect(creationOptionsFromJSON({ challenge: 'AQ', user: { id: 'AQ' } } as any).excludeCredentials).toBeUndefined();
+  });
+
+  test('requestOptionsFromJSON decodes challenge, ids and every PRF salt, including evalByCredential', () => {
+    const out: any = requestOptionsFromJSON({
+      rpId: 'hub.example',
+      challenge: 'AQID',
+      userVerification: 'required',
+      allowCredentials: [{ id: 'AQ', type: 'public-key' }, { id: 'Ag', type: 'public-key' }],
+      extensions: { prf: { eval: { first: 'Aw' }, evalByCredential: { AQ: { first: 'BA' }, Ag: { first: 'BQ', second: 'Bg' } } } },
+    } as any);
+    expect([...out.challenge]).toEqual([1, 2, 3]);
+    expect(out.allowCredentials.map((c: any) => [...c.id])).toEqual([[1], [2]]);
+    expect([...out.extensions.prf.eval.first]).toEqual([3]);
+    expect([...out.extensions.prf.evalByCredential.AQ.first]).toEqual([4]);
+    expect([...out.extensions.prf.evalByCredential.Ag.second]).toEqual([6]);
+    expect(out.rpId).toBe('hub.example');
+    expect(out.userVerification).toBe('required');
+    expect(requestOptionsFromJSON({ challenge: 'AQ' } as any).allowCredentials).toBeUndefined();
+    expect(() => requestOptionsFromJSON({ challenge: 'A+Q=' } as any)).toThrow();
+  });
+
+  test('credentialToJSON encodes buffers, keeps PRF results as base64url and never emits an ArrayBuffer', () => {
+    const buf = (...n: number[]) => new Uint8Array(n).buffer;
+    const assertion: any = {
+      id: 'AQ', type: 'public-key', rawId: buf(1), authenticatorAttachment: 'platform',
+      response: { clientDataJSON: buf(2), authenticatorData: buf(3), signature: buf(4), userHandle: buf(5) },
+      getClientExtensionResults: () => ({ prf: { results: { first: buf(251, 255, 254) } }, other: buf(9) }),
+    };
+    const json: any = credentialToJSON(assertion);
+    expect(json).toEqual({
+      id: 'AQ', rawId: 'AQ', type: 'public-key', authenticatorAttachment: 'platform',
+      response: { clientDataJSON: 'Ag', authenticatorData: 'Aw', signature: 'BA', userHandle: 'BQ' },
+      clientExtensionResults: { prf: { results: { first: '-__-' } } },
+    });
+    expect(JSON.parse(JSON.stringify(json))).toEqual(json);
+
+    const attestation: any = {
+      id: 'AQ', type: 'public-key', rawId: buf(1),
+      response: { clientDataJSON: buf(2), attestationObject: buf(6), getTransports: () => ['internal', 'hybrid'] },
+      getClientExtensionResults: () => ({ prf: { enabled: true } }),
+    };
+    expect(credentialToJSON(attestation)).toEqual({
+      id: 'AQ', rawId: 'AQ', type: 'public-key',
+      response: { clientDataJSON: 'Ag', attestationObject: 'Bg', transports: ['internal', 'hybrid'] },
+      clientExtensionResults: { prf: { enabled: true } },
+    });
+
+    const bare: any = { id: 'AQ', type: 'public-key', rawId: buf(1), response: { clientDataJSON: buf(2), authenticatorData: buf(3), signature: buf(4), userHandle: null }, getClientExtensionResults: () => ({}) };
+    const out: any = credentialToJSON(bare);
+    expect(out.response.userHandle).toBeUndefined();
+    expect(out.clientExtensionResults).toEqual({});
+  });
+
+  test('passkeyNameGuess names the device and browser, and falls back', () => {
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
+    const win = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+    const edge = win + ' Edg/124.0.0.0';
+    const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0';
+    const macChrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+    expect(passkeyNameGuess(mac)).toBe('Mac · Safari');
+    expect(passkeyNameGuess(iphone)).toBe('iPhone · Safari');
+    expect(passkeyNameGuess(win)).toBe('Windows · Chrome');
+    expect(passkeyNameGuess(macChrome)).toBe('Mac · Chrome');
+    expect(passkeyNameGuess(edge)).toBe('Windows · Edge');
+    expect(passkeyNameGuess(firefox)).toBe('Linux · Firefox');
+    expect(passkeyNameGuess('')).toBe('This device');
+    expect(passkeyNameGuess('curl/8.0')).toBe('This device');
   });
 });

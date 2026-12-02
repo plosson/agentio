@@ -1,3 +1,4 @@
+import { pageIfLocked } from './boot-page';
 import { startApiServer, stopApiServer } from './api';
 import { daemonUrlFor, forgetDaemon, recordDaemon } from './client';
 import { startKeepalive, stopKeepalive } from './keepalive';
@@ -105,6 +106,9 @@ export async function startDaemon(options: { version: string; address: DaemonAdd
     // The daemon still serves; only `daemon status` falls back to the default address.
     console.error(`Could not record the daemon address: ${error instanceof Error ? error.message : String(error)}`);
   }
+
+  // Locked after a restart: tell the owner once. Never awaited, never fatal.
+  void pageIfLocked();
 
   if (options.json) printJson({ event: 'listening', url, locked: !isVaultUnlocked() });
   console.log('Daemon ready');

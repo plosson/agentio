@@ -87,7 +87,7 @@ describe('daemon HTTP surface', () => {
     expect(await page.text()).toContain('<title>agentio</title>');
 
     const probe = await call('/ui/api/session');
-    expect(await probe.json()).toEqual({ authenticated: false, locked: true });
+    expect(await probe.json()).toEqual({ authenticated: false, locked: true, passkeys: false });
   });
 
   test('the page carries the security headers and a nonce-bound CSP', async () => {

@@ -22,6 +22,7 @@ import settings from './app/settings.js' with { type: 'text' };
 import usage from './app/usage.js' with { type: 'text' };
 import main from './app/main.js' with { type: 'text' };
 import { INSTALL_COMMAND } from '../install-guide';
+import { isIpHost } from '../passkeys';
 
 const text = (source: unknown): string => source as string;
 
@@ -43,8 +44,8 @@ const model = new Bun.Transpiler({ loader: 'ts' })
   .transformSync(text(modelSource))
   .replace(/^export (?=(async )?function |const |let |class )/gm, '');
 
-/** Order matters: the screens use the model, the icons and core; main boots last. The gate draws the vault icon inline. */
-const script = [`const VAULT_ICON = ${JSON.stringify(ICON_SVG)};`, `const INSTALL_COMMAND = ${JSON.stringify(INSTALL_COMMAND)};`, ...[model, icons, core, unlock, profiles, machines, connect, overview, authorize, access, settings, usage, main].map(text)].join('\n');
+/** Order matters: the server's isIpHost is handed over as source (one definition); the screens use the model, the icons and core; main boots last. The gate draws the vault icon inline. */
+export const PAGE_SCRIPT = [`const VAULT_ICON = ${JSON.stringify(ICON_SVG)};`, `const INSTALL_COMMAND = ${JSON.stringify(INSTALL_COMMAND)};`, `const isIpHost = ${isIpHost.toString()};`, ...[model, icons, core, unlock, profiles, machines, connect, overview, authorize, access, settings, usage, main].map(text)].join('\n');
 
 /**
  * The admin page with its style and script inlined. Function replacers keep
@@ -53,4 +54,4 @@ const script = [`const VAULT_ICON = ${JSON.stringify(ICON_SVG)};`, `const INSTAL
  */
 export const INDEX_HTML = text(indexHtml)
   .replace('/*__STYLES__*/', () => styles)
-  .replace('//__SCRIPT__', () => script);
+  .replace('//__SCRIPT__', () => PAGE_SCRIPT);

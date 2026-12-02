@@ -14,6 +14,7 @@ import {
   type VaultContents,
 } from '../vault/vault';
 import { setPassphrase, clearPassphraseCache } from '../vault/passphrase';
+import { clearPasskeys } from '../vault/passkey-store';
 import { detectLegacy, readLegacy, archiveLegacy, legacyPaths } from '../vault/migrate';
 import { loadConfig } from '../config/config-manager';
 import { addExamples } from '../utils/command-tree';
@@ -100,21 +101,30 @@ async function storePassphrase(passphrase: string): Promise<void> {
   }
 }
 
-/** Write a brand-new vault holding `contents`, point at it, store the passphrase. */
-async function createVault(inputs: VaultInputs, contents: VaultContents): Promise<void> {
-  const vaultPath = await prepareVaultPath(inputs);
-
+/**
+ * Point at `vaultPath` and write a brand-new vault there. Every new vault is
+ * written here (init, legacy migration, import on a fresh machine). A failed
+ * write rolls the pointer back so the next run starts clean.
+ */
+async function writeNewVault(vaultPath: string, passphrase: string, contents: VaultContents): Promise<void> {
+  // passkeys.json names its vault by path only: a new vault at the same path
+  // must not inherit the old one's passkeys or restart page.
+  await clearPasskeys();
   await writePointer(vaultPath);
-  process.env.AGENTIO_PASSPHRASE = inputs.passphrase;
+  process.env.AGENTIO_PASSPHRASE = passphrase;
 
   try {
     await saveVault(contents);
   } catch (err) {
-    // Roll back the pointer so the next run starts clean.
     await deletePointer().catch(() => {});
     throw err;
   }
+}
 
+/** Write a brand-new vault holding `contents`, point at it, store the passphrase. */
+async function createVault(inputs: VaultInputs, contents: VaultContents): Promise<void> {
+  const vaultPath = await prepareVaultPath(inputs);
+  await writeNewVault(vaultPath, inputs.passphrase, contents);
   await storePassphrase(inputs.passphrase);
   console.log(`Vault created at ${vaultPath}`);
 }
@@ -150,21 +160,13 @@ async function doMigrate(inputs: VaultInputs): Promise<void> {
   // new vault is safely on disk, so a failure here leaves the originals intact.
   const result = await readLegacy();
 
-  await writePointer(vaultPath);
-  process.env.AGENTIO_PASSPHRASE = inputs.passphrase;
-
-  try {
-    await saveVault({
-      version: CURRENT_VAULT_VERSION,
-      config: result.config,
-      credentials: result.credentials,
-    });
-  } catch (err) {
-    // Roll back pointer. Legacy files were never touched, so init can be
-    // re-run (and detection will still find them).
-    await deletePointer().catch(() => {});
-    throw err;
-  }
+  // On failure the pointer is rolled back and the legacy files were never
+  // touched, so init can be re-run (and detection will still find them).
+  await writeNewVault(vaultPath, inputs.passphrase, {
+    version: CURRENT_VAULT_VERSION,
+    config: result.config,
+    credentials: result.credentials,
+  });
 
   await archiveLegacy();
   await storePassphrase(inputs.passphrase);

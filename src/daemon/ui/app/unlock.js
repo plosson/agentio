@@ -30,6 +30,7 @@ function gateMarkup(locked) {
     <div class="stacked">${vaultArt()}<span>agentio</span></div>
     <h1 id="gate-title">${locked ? 'Unlock the vault' : 'Sign in to continue'}</h1>
     <p class="lede">${locked ? "Your agents can't get their keys until you unlock it." : 'The vault is unlocked and your agents keep working.'}</p>
+    <button class="button wide mb-24" id="passkey-btn" data-action="passkey-unlock" hidden>${locked ? 'Unlock with passkey' : 'Sign in with passkey'}</button>
     <form data-submit="unlock" novalidate>
       <label class="form-field"><span class="label">Passphrase</span>
         <input class="input" type="password" id="passphrase" autocomplete="current-password" aria-describedby="unlock-error"></label>
@@ -53,17 +54,28 @@ function showUnlock(locked) {
     $('passphrase').value = typed; // the mode flipped while open: keep what was typed
     if (!dialog.open) dialog.showModal();
     $('passphrase').focus();
+    offerPasskey();
     return;
   }
   showChrome(false);
   main.innerHTML = gateMarkup(locked).__html;
   setTitle();
   $('passphrase').focus();
+  offerPasskey();
+}
+
+/** Shows the passkey button once the hub says a passkey exists and this browser can use one here (not on an IP address). */
+async function offerPasskey() {
+  if (!window.PublicKeyCredential || isIpHost(location.hostname)) return;
+  const probe = await api('/ui/api/session');
+  const button = $('passkey-btn');
+  if (probe.ok && probe.body.passkeys === true && button) button.hidden = false;
 }
 
 /** Sign out or lock on purpose: forget the screen and show the full-page gate. */
 function leaveHub(locked) {
   state.loaded = false;
+  state.passkeys = undefined;
   // The owner chose to leave: a key shown once is forgotten, not kept in memory.
   state.ui.shownKey = null;
   const dialog = $('gate-dialog');
@@ -100,21 +112,64 @@ SUBMITS.unlock = async () => {
       showGateError(res.status === 401 ? 'Wrong passphrase. Try again.' : res.error);
       return;
     }
-    const probe = await api('/ui/api/session');
-    if (!probe.ok || !probe.body.authenticated) {
-      vaultMood('nope');
-      showGateError('Unlocked, but the browser didn’t keep the session cookie. Open the admin at http://127.0.0.1:7890/ui or over HTTPS.');
-      return;
-    }
-    opened = true;
-    button.textContent = 'Opening…';
-    vaultMood('open');
-    await pause(250);
-    await openHub();
+    opened = await enterHub(button);
   } finally {
     if (!opened && $('unlock-btn')) {
       $('unlock-btn').disabled = false;
       $('unlock-btn').textContent = label;
+    }
+  }
+};
+
+/** After the hub accepted the passphrase or the passkey: check the session cookie stuck, play the opening, load the admin. */
+async function enterHub(button) {
+  const probe = await api('/ui/api/session');
+  if (!probe.ok || !probe.body.authenticated) {
+    vaultMood('nope');
+    showGateError('Unlocked, but the browser didn’t keep the session cookie. Open the admin at http://127.0.0.1:7890/ui or over HTTPS.');
+    return false;
+  }
+  button.textContent = 'Opening…';
+  vaultMood('open');
+  await pause(250);
+  await openHub();
+  return true;
+}
+
+/** Unlock or sign in with a passkey: the hub's options, the system sheet, then the hub's verdict. */
+ACTIONS['passkey-unlock'] = async (button) => {
+  const label = button.textContent;
+  $('unlock-error').hidden = true;
+  $('passphrase').removeAttribute('aria-invalid');
+  button.disabled = true;
+  button.textContent = 'Checking…';
+  vaultMood('checking');
+  let opened = false;
+  try {
+    const options = await api('/ui/api/passkeys/unlock/options', { method: 'POST', body: '{}' });
+    if (!options.ok) {
+      vaultMood('nope');
+      showGateError(options.error);
+      return;
+    }
+    const sheet = await passkeyCeremony('get', options.body);
+    if (sheet.cancelled) { vaultMood(null); return; } // back to the form, silently
+    if (sheet.error) {
+      vaultMood('nope');
+      showGateError(`${sheet.error} Use the passphrase instead.`);
+      return;
+    }
+    const res = await api('/ui/api/passkeys/unlock', { method: 'POST', body: JSON.stringify({ response: sheet.credential }) });
+    if (!res.ok) {
+      vaultMood('nope');
+      showGateError(res.suggestion ? `${res.error} ${res.suggestion}` : res.error);
+      return;
+    }
+    opened = await enterHub(button);
+  } finally {
+    if (!opened && $('passkey-btn')) {
+      $('passkey-btn').disabled = false;
+      $('passkey-btn').textContent = label;
     }
   }
 };
