@@ -64,9 +64,13 @@ function showUnlock(locked) {
   offerPasskey();
 }
 
-/** Shows the passkey button once the hub says a passkey exists and this browser can use one here (not on an IP address). */
+/**
+ * Shows the passkey button once the hub says a passkey exists and this page can use one here (not on an
+ * IP address). Inside the AgentIO app the web view cannot: only an app that runs the passkey sheet itself can.
+ */
 async function offerPasskey() {
-  if (!window.PublicKeyCredential || isIpHost(location.hostname)) return;
+  if (isIpHost(location.hostname)) return;
+  if (window.agentioCompanion ? typeof window.agentioCompanion.passkeySignIn !== 'function' : !window.PublicKeyCredential) return;
   const probe = await api('/ui/api/session');
   const button = $('passkey-btn');
   if (probe.ok && probe.body.passkeys === true && button) button.hidden = false;
@@ -84,11 +88,13 @@ function leaveHub(locked) {
   showUnlock(locked);
 }
 
-function showGateError(message) {
+/** A message in the gate's error line, with a ✗ unless `plain`; the passphrase field, when there is one, takes the focus. */
+function showGateError(message, plain = false) {
   const err = $('unlock-error');
   const input = $('passphrase');
-  err.textContent = `✗ ${message}`;
+  err.textContent = plain ? message : `✗ ${message}`;
   err.hidden = false;
+  if (!input) return;
   input.setAttribute('aria-invalid', 'true');
   input.focus();
   input.select();
@@ -136,42 +142,116 @@ async function enterHub(button) {
   return true;
 }
 
-/** Unlock or sign in with a passkey: the hub's options, the system sheet, then the hub's verdict. */
-ACTIONS['passkey-unlock'] = async (button) => {
+/** A refused passkey step: the vault shakes and the gate's error line says why. */
+function passkeyRefused(message) {
+  vaultMood('nope');
+  showGateError(message);
+}
+
+/** The hub's error for a refused call, with its suggestion. */
+const hubRefusal = (res) => (res.suggestion ? `${res.error} ${res.suggestion}` : res.error);
+
+/**
+ * Runs one passkey step from the passkey button: busy while it runs, and as it was again unless
+ * `step` resolved true (it moved on: the hub opened, or the sheet went back to the app).
+ */
+async function passkeyStep(button, step) {
   const label = button.textContent;
   $('unlock-error').hidden = true;
-  $('passphrase').removeAttribute('aria-invalid');
+  $('passphrase')?.removeAttribute('aria-invalid');
   button.disabled = true;
   button.textContent = 'Checking…';
   vaultMood('checking');
-  let opened = false;
+  let moved = false;
   try {
-    const options = await api('/ui/api/passkeys/unlock/options', { method: 'POST', body: '{}' });
-    if (!options.ok) {
-      vaultMood('nope');
-      showGateError(options.error);
-      return;
-    }
-    const sheet = await passkeyCeremony('get', options.body);
-    if (sheet.cancelled) { vaultMood(null); return; } // back to the form, silently
-    if (sheet.error) {
-      vaultMood('nope');
-      showGateError(`${sheet.error} Use the passphrase instead.`);
-      return;
-    }
-    const res = await api('/ui/api/passkeys/unlock', { method: 'POST', body: JSON.stringify({ response: sheet.credential }) });
-    if (!res.ok) {
-      vaultMood('nope');
-      showGateError(res.suggestion ? `${res.error} ${res.suggestion}` : res.error);
-      return;
-    }
-    opened = await enterHub(button);
+    moved = await step();
   } finally {
-    if (!opened && $('passkey-btn')) {
-      $('passkey-btn').disabled = false;
-      $('passkey-btn').textContent = label;
+    const again = $('passkey-btn');
+    if (!moved && again) {
+      again.disabled = false;
+      again.textContent = label;
     }
   }
+}
+
+/**
+ * The hub's options, the system sheet, then the hub's verdict on the assertion (posted with `extra`):
+ * the hub's reply, or null once the gate shows why not (nothing for a closed sheet).
+ */
+async function passkeyAssertion(extra = {}) {
+  const options = await api('/ui/api/passkeys/unlock/options', { method: 'POST', body: '{}' });
+  if (!options.ok) { passkeyRefused(options.error); return null; }
+  const sheet = await passkeyCeremony('get', options.body);
+  if (sheet.cancelled) { vaultMood(null); return null; } // back to the form, silently
+  if (sheet.error) { passkeyRefused(`${sheet.error} Use the passphrase instead.`); return null; }
+  const res = await api('/ui/api/passkeys/unlock', { method: 'POST', body: JSON.stringify({ response: sheet.credential, ...extra }) });
+  if (!res.ok) { passkeyRefused(hubRefusal(res)); return null; }
+  return res;
+}
+
+/**
+ * Inside the AgentIO app: the app runs the passkey sheet (this web view cannot) and brings back a one-time
+ * code with its verifier, which the hub trades for this web view's session. True once signed in.
+ */
+async function appPasskeySignIn() {
+  let reply = null;
+  try {
+    reply = await window.agentioCompanion.passkeySignIn();
+  } catch { /* an older app, or a broken bridge: an error below */ }
+  const result = parseBridgeReply(reply);
+  if ('cancelled' in result) { vaultMood(null); return false; }
+  if ('error' in result) { passkeyRefused(result.error); return false; }
+  const res = await api('/ui/api/passkeys/handoff', { method: 'POST', body: JSON.stringify({ code: result.code, verifier: result.verifier }) });
+  if (!res.ok) { passkeyRefused(hubRefusal(res)); return false; }
+  return true;
+}
+
+/** Unlock or sign in with a passkey: in a browser the system sheet is here; inside the app, the app's. */
+ACTIONS['passkey-unlock'] = (button) => passkeyStep(button, async () => {
+  const signedIn = window.agentioCompanion ? await appPasskeySignIn() : (await passkeyAssertion()) !== null;
+  return signedIn && enterHub(button);
+});
+
+// ---------- The AgentIO app's passkey sheet ----------
+
+/**
+ * The page the app opens in its passkey sheet (`#passkey-handoff?…`), whatever this browser's session:
+ * one button, since WebAuthn needs a click, and a way back to the app.
+ */
+function showHandoff(handoff) {
+  showChrome(false);
+  main.innerHTML = html`<div class="gate">
+    <div class="stacked">${vaultArt()}<span>agentio</span></div>
+    <h1>Sign in to the AgentIO app</h1>
+    <p class="lede">Your passkey unlocks the vault if it is locked, and signs the app in.</p>
+    <button class="button strong wide" id="passkey-btn" data-action="passkey-handoff">Continue with passkey</button>
+    <span id="unlock-error" class="field-error" role="alert" hidden></span>
+    <p class="help center"><a href="${handoffCallback({ error: 'cancelled' }, handoff.state)}" data-action="handoff-cancel">Cancel</a></p>
+  </div>`.__html;
+  setTitle();
+}
+
+/** Continue: the passkey signs in for the app's challenge, and the one-time code goes back to the app. */
+ACTIONS['passkey-handoff'] = (button) => passkeyStep(button, async () => {
+  // Read again: only a hash that still validates is echoed into the callback.
+  const handoff = parseHandoffHash(location.hash);
+  if (!handoff) { passkeyRefused('This sign-in link is not valid. Close this window and try again.'); return false; }
+  const res = await passkeyAssertion({ handoff: { challenge: handoff.challenge } });
+  if (!res) return false;
+  const callback = handoffCallback({ code: res.body && res.body.code }, handoff.state);
+  if (!callback) { passkeyRefused('The hub did not give a sign-in code. Close this window and try again.'); return false; }
+  button.textContent = 'Opening the app…';
+  vaultMood('open');
+  location.href = callback;
+  return true;
+});
+
+ACTIONS['handoff-cancel'] = () => {
+  const handoff = parseHandoffHash(location.hash);
+  const callback = handoff && handoffCallback({ error: 'cancelled' }, handoff.state);
+  if (!callback) return;
+  showGateError('Cancelled — close this window.', true);
+  location.href = callback;
 };
 
 async function openHub() {
