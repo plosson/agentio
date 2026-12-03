@@ -136,6 +136,7 @@ async function handleList(key: ApiKeyView): Promise<Response> {
       name: r.name,
       readOnly: effectiveReadOnly(key, r.readOnly),
       hasCredentials: hasStored(stored, r.service, r.name),
+      ...(r.description ? { description: r.description } : {}),
     }));
   // The key's own managing right rides along so a client can refuse a profile write before any OAuth dance.
   return json({ profiles, canManageProfiles: key.canManageProfiles });

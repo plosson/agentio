@@ -358,6 +358,19 @@ work@example.com - work@example.com
 It exits 0 either way; add `--strict` to exit non-zero (with the first failing
 profile's error code) when any profile failed.
 
+Give a profile a description so an agent can tell which one to use. It ends
+the profile's line in `agentio profile list`, `<service> profile list` and
+`agentio status`, and the hub sends it to remote machines. Only the hub owner
+sets it: from the CLI, or on the profile's page in the admin UI.
+
+```bash
+agentio profile add gmail --profile work --description "Work mail; use for anything about customers"
+agentio gmail profile update --profile work --description "Work mail, read only"
+agentio gmail profile update --profile work --description ""   # remove it
+```
+
+A description is one line of at most 300 characters.
+
 ## Workflow Examples
 
 The [`examples/`](./examples) folder contains ready-to-use workflows. Here's how it works:

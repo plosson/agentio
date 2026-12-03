@@ -5,6 +5,7 @@ import { loadVault, updateVault } from '../vault/vault';
 import { isRemoteMode, remoteProfiles } from '../auth/remote';
 import { configDir } from '../vault/pointer';
 import { ALL_SERVICES } from '../types/config';
+import { CliError } from '../utils/errors';
 import type { Config, ServiceName, ProfileEntry, ProfileValue } from '../types/config';
 
 const CONFIG_DIR = configDir();
@@ -49,11 +50,14 @@ async function profilesOf(service: ServiceName): Promise<ProfileEntry[]> {
   if (isRemoteMode()) {
     return (await remoteProfiles())
       .filter((r) => r.service === service)
-      .map((r) => ({ name: r.name, readOnly: r.readOnly || undefined }));
+      // An older or odd hub may send no description, or not a string: either way, none.
+      .map((r) => ({ name: r.name, readOnly: r.readOnly || undefined, description: textOrUndefined(r.description) }));
   }
   const config = await loadConfig();
   return (config.profiles[service] || []).map(normalizeProfile);
 }
+
+const textOrUndefined = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 
 /** Stable built-in ordering followed by external/stored plugin ids. */
 async function configuredServiceIds(): Promise<ServiceName[]> {
@@ -108,6 +112,27 @@ export async function resolveProfile(
 
 export interface SetProfileOptions {
   readOnly?: boolean;
+  /** Absent leaves an existing description alone; empty clears it. */
+  description?: string;
+}
+
+/** Long enough for a sentence or two, short enough to keep a profile list scannable. */
+export const MAX_DESCRIPTION_LENGTH = 300;
+
+/**
+ * A description as stored: trimmed, and undefined when empty. One line, so
+ * each profile stays one row in a list; checked here for every writer.
+ */
+export function normalizeDescription(description: string): string | undefined {
+  const trimmed = description.trim();
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new CliError('INVALID_PARAMS', 'A profile description must be a single line', 'Remove line breaks and tabs');
+  }
+  if (trimmed.length > MAX_DESCRIPTION_LENGTH) {
+    throw new CliError('INVALID_PARAMS', `A profile description is limited to ${MAX_DESCRIPTION_LENGTH} characters (got ${trimmed.length})`,
+      'Shorten it');
+  }
+  return trimmed || undefined;
 }
 
 /** Index of the profile in its service's list, whatever form the entry takes; -1 when absent. */
@@ -121,12 +146,14 @@ export function hasProfile(config: Config, service: ServiceName, profileName: st
 
 /** The stored shape of a profile entry. The one place it is built. */
 export function profileEntry(name: string, options?: SetProfileOptions): ProfileEntry {
-  return { name, ...(options?.readOnly ? { readOnly: true } : {}) };
+  const description = options?.description === undefined ? undefined : normalizeDescription(options.description);
+  return { name, ...(options?.readOnly ? { readOnly: true } : {}), ...(description ? { description } : {}) };
 }
 
 /** The options an existing entry carries, whatever form it is stored in. */
 export function optionsOf(entry: ProfileValue): SetProfileOptions {
-  return { readOnly: normalizeProfile(entry).readOnly };
+  const { readOnly, description } = normalizeProfile(entry);
+  return { readOnly, description };
 }
 
 /**
@@ -143,9 +170,23 @@ function withReadOnly(entry: ProfileValue, readOnly: boolean): ProfileValue {
 }
 
 /**
+ * `entry` with its description set, or cleared when `description` normalizes
+ * to nothing, changing nothing else. A bare string stays one when there is
+ * nothing to add.
+ */
+function withDescription(entry: ProfileValue, description: string): ProfileValue {
+  const normalized = normalizeDescription(description);
+  if (normalizeProfile(entry).description === normalized) return entry;
+  const changed = { ...normalizeProfile(entry) };
+  if (normalized) changed.description = normalized;
+  else delete changed.description;
+  return changed;
+}
+
+/**
  * Add or replace a profile entry in `config`, in place. A new entry is built
- * afresh; an existing one keeps its stored form, and only its read-only flag
- * follows `options`.
+ * afresh; an existing one keeps its stored form, its read-only flag follows
+ * `options`, and its description changes only when `options` states one.
  */
 export function putProfileEntry(
   config: Config,
@@ -157,7 +198,9 @@ export function putProfileEntry(
   if (existingIndex === -1) (config.profiles[service] ??= []).push(profileEntry(profileName, options));
   else {
     const serviceProfiles = config.profiles[service]!;
-    serviceProfiles[existingIndex] = withReadOnly(serviceProfiles[existingIndex], !!options?.readOnly);
+    let entry = withReadOnly(serviceProfiles[existingIndex], !!options?.readOnly);
+    if (options?.description !== undefined) entry = withDescription(entry, options.description);
+    serviceProfiles[existingIndex] = entry;
   }
 }
 
@@ -175,12 +218,13 @@ export interface ProfileRef {
   service: ServiceName;
   name: string;
   readOnly?: boolean;
+  description?: string;
 }
 
 /** Every configured profile, in ALL_SERVICES order. */
 export async function listProfileRefs(): Promise<ProfileRef[]> {
   return (await listProfiles()).flatMap(({ service, profiles }) =>
-    profiles.map((p) => ({ service, name: p.name, readOnly: p.readOnly })),
+    profiles.map((p) => ({ service, name: p.name, readOnly: p.readOnly, description: p.description })),
   );
 }
 
@@ -203,20 +247,32 @@ export async function isProfileReadOnly(
 }
 
 /**
- * Set the read-only status of a profile
+ * Change what an existing profile's entry says about it, in one vault write:
+ * its read-only flag, its description (an empty string clears it), or both.
+ * Whatever `changes` leaves out stays as it is. False when no such profile
+ * exists. An invalid description is refused before the vault is touched.
  */
-export function setProfileReadOnly(
+export async function updateProfileEntry(
   service: ServiceName,
   profileName: string,
-  readOnly: boolean
+  changes: SetProfileOptions
 ): Promise<boolean> {
+  if (changes.description !== undefined) normalizeDescription(changes.description);
   return updateConfig((config) => {
     const index = findProfileIndex(config, service, profileName);
     if (index === -1) return false;
     const serviceProfiles = config.profiles[service]!;
-    serviceProfiles[index] = withReadOnly(serviceProfiles[index], readOnly);
+    let entry = serviceProfiles[index];
+    if (changes.readOnly !== undefined) entry = withReadOnly(entry, changes.readOnly);
+    if (changes.description !== undefined) entry = withDescription(entry, changes.description);
+    serviceProfiles[index] = entry;
     return true;
   });
+}
+
+/** Set the read-only status of a profile; false when it does not exist. */
+export function setProfileReadOnly(service: ServiceName, profileName: string, readOnly: boolean): Promise<boolean> {
+  return updateProfileEntry(service, profileName, { readOnly });
 }
 
 export { CONFIG_DIR, CONFIG_FILE };

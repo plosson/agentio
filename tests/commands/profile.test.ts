@@ -37,4 +37,12 @@ describe('formatProfileList', () => {
     ]);
     expect(out).toBe('gmail:\n  alice\n  zed');
   });
+
+  test('ends a profile\'s line with its description', () => {
+    const out = formatProfileList([
+      { service: 'gmail', name: 'work', readOnly: true, description: 'Work mail; customer threads' },
+      { service: 'gmail', name: 'home' },
+    ]);
+    expect(out).toBe('gmail:\n  home\n  work [read-only] — Work mail; customer threads');
+  });
 });

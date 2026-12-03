@@ -28,7 +28,7 @@ let savedHome: string | undefined;
 
 const PROFILES = [
   { service: 'gdrive', name: 'docs', readOnly: false, hasCredentials: true },
-  { service: 'gmail', name: 'work', readOnly: true, hasCredentials: true },
+  { service: 'gmail', name: 'work', readOnly: true, hasCredentials: true, description: 'Work mail' },
   { service: 'gmail', name: 'home', readOnly: false, hasCredentials: false },
 ];
 
@@ -148,6 +148,17 @@ describe('remote mode', () => {
     }
   });
 
+  test('a description the hub sends that is not a non-empty string is dropped', async () => {
+    script['GET /v1/profiles'] = { status: 200, body: { profiles: [
+      { service: 'gmail', name: 'a', readOnly: false, hasCredentials: true, description: 42 },
+      { service: 'gmail', name: 'b', readOnly: false, hasCredentials: true, description: '' },
+      { service: 'gmail', name: 'c', readOnly: false, hasCredentials: true, description: { text: 'x' } },
+    ] } };
+    resetRemoteCache();
+    const refs = await listProfileRefs();
+    expect(refs.map((r) => r.description)).toEqual([undefined, undefined, undefined]);
+  });
+
   test('is on exactly when AGENTIO_TOKEN is set', () => {
     expect(isRemoteMode()).toBe(true);
     delete process.env.AGENTIO_TOKEN;
@@ -157,7 +168,7 @@ describe('remote mode', () => {
   test('profile reads come from the hub, once per process, and carry the effective read-only flag', async () => {
     expect(await listProfileRefs()).toEqual([
       { service: 'gdrive', name: 'docs' },
-      { service: 'gmail', name: 'work', readOnly: true },
+      { service: 'gmail', name: 'work', readOnly: true, description: 'Work mail' },
       { service: 'gmail', name: 'home' },
     ]);
     expect(await resolveProfile('gdrive')).toEqual({ profile: 'docs', readOnly: undefined });

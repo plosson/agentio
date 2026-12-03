@@ -11,7 +11,7 @@ import { requestOrigin } from './install-guide';
 import { parsePagerUrl } from '../plugins/pagerio/client';
 import { startKeepalive, stopKeepalive } from './keepalive';
 import { sessionProfileRemoved, sessionProfileRenamed, sessionStatus, startSessions, stopSessions } from './sessions';
-import { listProfileRefs, setProfileReadOnly } from '../config/config-manager';
+import { listProfileRefs, normalizeDescription, updateProfileEntry } from '../config/config-manager';
 import { deleteProfile, renameProfile, writeFailure } from '../config/profile-store';
 import { createApiKey, listApiKeys, revokeApiKey, rotateApiKey, updateApiKey, type ApiKeyInput, validateFlag } from '../auth/api-keys';
 import type { ServiceName } from '../types/config';
@@ -284,9 +284,13 @@ async function handleDeleteProfile(ref: { service: ServiceName; name: string }):
   return new Response(null, { status: 204 });
 }
 
-/** One PATCH for the two things a profile's row can change: its name, or its read-only flag. */
+/**
+ * One PATCH for what a profile's page can change: its name, or else its
+ * read-only flag, its description, or both. The answer echoes what changed,
+ * the description as stored ('' once cleared).
+ */
 async function handlePatchProfile(request: Request, ref: { service: ServiceName; name: string }): Promise<Response> {
-  const body = await readJson<{ readOnly?: unknown; name?: unknown }>(request);
+  const body = await readJson<{ readOnly?: unknown; name?: unknown; description?: unknown }>(request);
   if (body.name !== undefined) {
     if (typeof body.name !== 'string') throw new CliError('INVALID_PARAMS', 'name must be a string');
     const failure = writeFailure(await renameProfile(ref.service, ref.name, body.name), ref.service, ref.name, body.name);
@@ -294,9 +298,19 @@ async function handlePatchProfile(request: Request, ref: { service: ServiceName;
     await sessionProfileRenamed(ref.service, ref.name, body.name);
     return json({ service: ref.service, name: body.name });
   }
-  const readOnly = validateFlag('readOnly', body.readOnly);
-  if (!(await setProfileReadOnly(ref.service, ref.name, readOnly))) throw noProfile(ref);
-  return json({ service: ref.service, name: ref.name, readOnly });
+  if (body.description !== undefined && typeof body.description !== 'string') {
+    throw new CliError('INVALID_PARAMS', 'description must be a string');
+  }
+  const description = body.description;
+  // Without a description the flag is required, as before.
+  const readOnly = description === undefined || body.readOnly !== undefined ? validateFlag('readOnly', body.readOnly) : undefined;
+  if (!(await updateProfileEntry(ref.service, ref.name, { readOnly, description }))) throw noProfile(ref);
+  return json({
+    service: ref.service,
+    name: ref.name,
+    ...(readOnly === undefined ? {} : { readOnly }),
+    ...(description === undefined ? {} : { description: normalizeDescription(description) ?? '' }),
+  });
 }
 
 /** `/ui/api/keys/<id>[/rotate]` → the id and whether the action is rotate, or null. */

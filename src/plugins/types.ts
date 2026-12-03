@@ -6,6 +6,8 @@ import type { PluginStore } from '../daemon/plugin-store';
 export interface ProfileAddOptions {
   profile?: string;
   readOnly?: boolean;
+  /** What the profile is for; only `agentio profile add` offers it. */
+  description?: string;
 }
 
 export interface ProfilePlugin<TCredentials extends object> {

@@ -174,12 +174,13 @@ function pageHead({ path = [], title, count, actions = '', rename = null }) {
   return html`<div class="pane-head">${back}${heading}${actions}</div>`;
 }
 
+/** Starts an inline edit: the H1's rename, or another field (`data-focus` names its input) sharing the same state. */
 ACTIONS['start-rename'] = (el) => {
   state.ui.renaming = el.dataset.key;
   state.ui.renameError = '';
   state.ui.renameDraft = undefined;
   render();
-  const input = $('rename-input');
+  const input = $(el.dataset.focus || 'rename-input');
   if (input) { input.focus(); input.select(); }
 };
 
@@ -296,7 +297,7 @@ async function loadAll() {
   if (status.ok) {
     state.version = status.body.version || '';
     state.rows = Object.entries(status.body.services).flatMap(([service, list]) =>
-      list.map((p) => ({ service, profile: p.profile, readOnly: Boolean(p.readOnly), status: p.status, info: p.info, error: p.error, account: p.account, url: p.url, serviceUrl: p.serviceUrl })));
+      list.map((p) => ({ service, profile: p.profile, readOnly: Boolean(p.readOnly), description: p.description, status: p.status, info: p.info, error: p.error, account: p.account, url: p.url, serviceUrl: p.serviceUrl })));
   }
   if (keys.ok) state.keys = keys.body.keys;
   if (pending.ok) state.pending = pending.body.requests;

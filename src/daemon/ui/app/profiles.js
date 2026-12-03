@@ -38,6 +38,29 @@ LISTS.profiles = (route) => {
       })}</ul>`)}`;
 };
 
+/** What agents read about the profile in every list, editable in place like the name. */
+function descriptionSection(r, ref) {
+  const key = `description:${ref}`;
+  const editing = state.ui.renaming === key;
+  const intro = html`<p class="muted small">Agents see this next to the profile’s name, to choose the right profile.</p>`;
+  if (editing) {
+    return html`<h2>Description</h2>${intro}
+      <form class="inline-edit plain" data-submit="describe-profile" data-key="${key}" novalidate>
+        <label class="sr-only" for="description-input">Description</label>
+        <input class="input" id="description-input" name="description" value="${state.ui.renameDraft ?? r.description ?? ''}" data-input="rename"
+          maxlength="300" placeholder="Work mail; use it for anything about customers" autocomplete="off"
+          ${state.ui.renameError ? raw('aria-invalid="true" aria-describedby="description-error"') : ''}>
+        <button class="button">Save</button>
+        <button type="button" class="button link" data-action="cancel-rename">Cancel</button>
+        ${state.ui.renameError ? html`<span class="field-error" id="description-error" role="alert">✗ ${state.ui.renameError}</span>` : ''}
+      </form>`;
+  }
+  const edit = html`<button type="button" class="button link" data-action="start-rename" data-key="${key}" data-focus="description-input">${r.description ? 'Edit' : 'Add a description'}</button>`;
+  return html`<h2>Description</h2>
+    ${r.description ? html`<p class="description">${r.description}</p>` : intro}
+    <div class="actions">${edit}</div>`;
+}
+
 VIEWS.profile = (route) => {
   const r = rowByRef(route.ref);
   if (!r) return systemPage({ title: 'Not found', why: 'This profile was removed or renamed.', action: html`<a class="button" href="#profiles">Back to profiles</a>` });
@@ -73,6 +96,7 @@ VIEWS.profile = (route) => {
         ${next}
       </section>
       <section>
+        ${descriptionSection(r, ref)}
         <h2>Used by</h2>
         ${users.length
           ? html`<ul class="list">${users.map((u) => {
@@ -190,6 +214,23 @@ SUBMITS['rename-profile'] = async (form) => {
   await loadAll();
   toast(`Renamed to ${name}`);
   go({ view: 'profile', ref: `${r.service}/${name}` });
+};
+
+SUBMITS['describe-profile'] = async (form) => {
+  const ref = form.dataset.key.slice('description:'.length);
+  const r = rowByRef(ref);
+  const description = form.elements.description.value.trim();
+  if (!r || description === (r.description ?? '')) { ACTIONS['cancel-rename'](); return; }
+  state.ui.renameDraft = description;
+  const res = await api(`/ui/api/profiles/${refPath(ref)}`, { method: 'PATCH', body: JSON.stringify({ description }) });
+  if (res.lost) return;
+  if (!res.ok) { state.ui.renameError = res.error; render(); return; }
+  state.ui.renaming = null;
+  state.ui.renameError = '';
+  state.ui.renameDraft = undefined;
+  await loadAll();
+  render();
+  toast(description ? 'Description saved' : 'Description removed');
 };
 
 ACTIONS['delete-profile'] = async (el) => {

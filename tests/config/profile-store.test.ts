@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { loadVault, updateVault } from '../../src/vault/vault';
-import { setProfileReadOnly } from '../../src/config/config-manager';
+import { listProfileRefs, MAX_DESCRIPTION_LENGTH, setProfileReadOnly, updateProfileEntry } from '../../src/config/config-manager';
 import { createApiKey, listApiKeys, revokeApiKey } from '../../src/auth/api-keys';
 import { DAY_MS, queryUsage, recordUsage } from '../../src/usage/store';
 import { chooseProfileName, deleteProfile, deleteProfileForKey, renameProfile, renameProfileForKey, saveProfile, saveProfileForKey } from '../../src/config/profile-store';
@@ -315,5 +315,95 @@ describe('a rename moves the profile\'s usage', () => {
     await use('github', 'hubber');
     expect(await renameProfile('github', 'hubber', 'old-name')).toBe('ok');
     expect(await profiles()).toEqual([['github/old-name', 2, 0]]);
+  });
+});
+
+describe('profile descriptions', () => {
+  const entries = async () => (await loadVault()).config.profiles;
+
+  test('a new profile stores its description, trimmed', async () => {
+    await saveProfile('discourse', 'bot', { botToken: 't' }, { description: '  Team forum bot  ' });
+    expect((await entries()).discourse).toEqual([{ name: 'bot', description: 'Team forum bot' }]);
+  });
+
+  test('an empty description is not stored at all', async () => {
+    await saveProfile('discourse', 'bot', { botToken: 't' }, { description: '   ' });
+    expect((await entries()).discourse).toEqual([{ name: 'bot' }]);
+  });
+
+  test('a description with a line break or over the limit is refused, and nothing is written', async () => {
+    await expect(saveProfile('discourse', 'bot', { botToken: 't' }, { description: 'one\ntwo' }))
+      .rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+    await expect(saveProfile('discourse', 'bot', { botToken: 't' }, { description: 'x'.repeat(MAX_DESCRIPTION_LENGTH + 1) }))
+      .rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+    expect((await entries()).discourse).toBeUndefined();
+    expect((await loadVault()).credentials.discourse).toBeUndefined();
+  });
+
+  test('a description at exactly the limit is accepted', async () => {
+    const text = 'x'.repeat(MAX_DESCRIPTION_LENGTH);
+    await saveProfile('discourse', 'bot', { botToken: 't' }, { description: text });
+    expect((await entries()).discourse).toEqual([{ name: 'bot', description: text }]);
+  });
+
+  test('re-adding with fresh credentials keeps the description', async () => {
+    await saveProfile('discourse', 'bot', { botToken: 't' }, { description: 'Team bot' });
+    await saveProfile('discourse', 'bot', { botToken: 'new' });
+    expect((await entries()).discourse).toEqual([{ name: 'bot', description: 'Team bot' }]);
+  });
+
+  test('re-adding with a new description replaces it', async () => {
+    await saveProfile('discourse', 'bot', { botToken: 't' }, { description: 'Old' });
+    await saveProfile('discourse', 'bot', { botToken: 't' }, { description: 'New' });
+    expect((await entries()).discourse).toEqual([{ name: 'bot', description: 'New' }]);
+  });
+
+  test('a rename and a read-only toggle keep the description', async () => {
+    await saveProfile('discourse', 'bot', { botToken: 't' }, { description: 'Team bot' });
+    expect(await renameProfile('discourse', 'bot', 'forum')).toBe('ok');
+    expect(await setProfileReadOnly('discourse', 'forum', true)).toBe(true);
+    expect(await setProfileReadOnly('discourse', 'forum', false)).toBe(true);
+    expect((await entries()).discourse).toEqual([{ name: 'forum', description: 'Team bot' }]);
+  });
+
+  test('updateProfileEntry sets, replaces and clears, on a bare-string entry too', async () => {
+    expect(await updateProfileEntry('github', 'octocat', { description: ' Personal account ' })).toBe(true);
+    expect((await entries()).github).toEqual([{ name: 'octocat', description: 'Personal account' }]);
+    expect(await updateProfileEntry('github', 'octocat', { description: 'Work' })).toBe(true);
+    expect((await entries()).github).toEqual([{ name: 'octocat', description: 'Work' }]);
+    expect(await updateProfileEntry('github', 'octocat', { description: '' })).toBe(true);
+    expect((await entries()).github).toEqual([{ name: 'octocat' }]);
+  });
+
+  test('updateProfileEntry keeps fields agentio does not model', async () => {
+    await updateVault((vault) => { vault.config.profiles.slack = [{ name: 'obj', readOnly: true, note: 'keep' } as never]; });
+    expect(await updateProfileEntry('slack', 'obj', { description: 'Ops' })).toBe(true);
+    expect((await entries()).slack).toEqual([{ name: 'obj', readOnly: true, note: 'keep', description: 'Ops' }] as never);
+  });
+
+  test('updateProfileEntry changes the flag and the description together, or neither', async () => {
+    await expect(updateProfileEntry('gmail', 'me@example.com', { readOnly: true, description: 'a\nb' }))
+      .rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+    expect((await entries()).gmail).toEqual([{ name: 'me@example.com' }]);
+    expect(await updateProfileEntry('gmail', 'me@example.com', { readOnly: true, description: 'Personal' })).toBe(true);
+    expect((await entries()).gmail).toEqual([{ name: 'me@example.com', readOnly: true, description: 'Personal' }]);
+  });
+
+  test('updateProfileEntry on a missing profile returns false and writes nothing', async () => {
+    expect(await updateProfileEntry('gmail', 'nope', { description: 'x' })).toBe(false);
+    expect((await entries()).gmail).toEqual([{ name: 'me@example.com' }]);
+  });
+
+  test('updateProfileEntry refuses an invalid description before looking for the profile', async () => {
+    await expect(updateProfileEntry('gmail', 'nope', { description: 'a\rb' })).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+    await expect(updateProfileEntry('gmail', 'me@example.com', { description: 'tab\there' })).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+    expect((await entries()).gmail).toEqual([{ name: 'me@example.com' }]);
+  });
+
+  test('listProfileRefs carries the description, and omits it when there is none', async () => {
+    await updateProfileEntry('gmail', 'me@example.com', { description: 'Personal mail' });
+    const refs = await listProfileRefs();
+    expect(refs).toContainEqual({ service: 'gmail', name: 'me@example.com', readOnly: undefined, description: 'Personal mail' });
+    expect(refs.find((r) => r.service === 'github')).toEqual({ service: 'github', name: 'octocat', readOnly: undefined, description: undefined });
   });
 });

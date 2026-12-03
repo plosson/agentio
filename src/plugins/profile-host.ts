@@ -1,4 +1,6 @@
 import { chooseProfileName, saveProfile } from '../config/profile-store';
+import { normalizeDescription } from '../config/config-manager';
+import { assertLocalMode } from '../auth/remote';
 import type { ProfileAddOptions } from './types';
 import { createSetupContext } from './host-context';
 import type { RegisteredServicePlugin } from './types';
@@ -19,10 +21,21 @@ async function persistSetupResult<TCredentials extends object>(
   options: ProfileAddOptions,
 ): Promise<void> {
   const profileName = await newProfileName(service, options, result.suggestedProfileName);
-  await saveProfile(service, profileName, result.credentials, { readOnly: options.readOnly });
+  await saveProfile(service, profileName, result.credentials, { readOnly: options.readOnly, description: options.description });
   console.log(`Profile "${profileName}" configured!`);
   if (result.info) console.log(result.info);
   if (options.readOnly) console.log('Access: read-only');
+}
+
+/**
+ * A description is refused before setup, not after a sign-in it would waste:
+ * when it is invalid, and on an agent machine, since only the hub owner
+ * describes profiles.
+ */
+function checkDescription(options: ProfileAddOptions): void {
+  if (options.description === undefined) return;
+  assertLocalMode('Setting a profile description');
+  normalizeDescription(options.description);
 }
 
 /** Run a plugin's setup in the terminal, then name and save the profile. */
@@ -31,6 +44,7 @@ export async function addProfileWithSetup<TCredentials extends object>(
   setup: (options: ProfileAddOptions, context: SetupContext) => Promise<SetupResult<TCredentials>>,
   options: ProfileAddOptions,
 ): Promise<void> {
+  checkDescription(options);
   await persistSetupResult(service, await setup(options, createSetupContext()), options);
 }
 

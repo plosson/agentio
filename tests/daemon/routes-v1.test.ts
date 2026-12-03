@@ -42,8 +42,8 @@ withTempVault('agentio-v1-test-', () => ({
     passphrase: PASSPHRASE,
     config: {
       profiles: {
-        discourse: [{ name: 'bot' }],
-        gmail: [{ name: 'work', readOnly: true }],
+        discourse: [{ name: 'bot', description: 'Forum bot' }],
+        gmail: [{ name: 'work', readOnly: true, description: 'Work mail' }],
         jira: [{ name: 'fresh' }, { name: 'stale' }],
         revolut: [{ name: 'biz' }],
         slack: [{ name: 'empty' }],
@@ -141,13 +141,22 @@ describe('/v1 credential API', () => {
     expect(scoped.canManageProfiles).toBe(false);
     expect(scoped.profiles).toEqual([
       { service: 'jira', name: 'fresh', readOnly: false, hasCredentials: true },
-      { service: 'discourse', name: 'bot', readOnly: false, hasCredentials: true },
+      { service: 'discourse', name: 'bot', readOnly: false, hasCredentials: true, description: 'Forum bot' },
     ]);
     const all = await (await call('/v1/profiles', { token: allToken })).json();
     expect(all.profiles).toHaveLength(6);
     // The key is read-only, so every profile is, including ones that are not themselves.
     expect(all.profiles.every((p: { readOnly: boolean }) => p.readOnly)).toBe(true);
     expect(all.profiles.find((p: { service: string }) => p.service === 'slack').hasCredentials).toBe(false);
+  });
+
+  test('profiles carries each description, and omits the field for a profile without one', async () => {
+    const all = await (await call('/v1/profiles', { token: allToken })).json();
+    const byRef = (service: string, name: string) =>
+      all.profiles.find((p: { service: string; name: string }) => p.service === service && p.name === name);
+    expect(byRef('gmail', 'work').description).toBe('Work mail');
+    expect(byRef('discourse', 'bot').description).toBe('Forum bot');
+    expect('description' in byRef('jira', 'fresh')).toBe(false);
   });
 
   test('a profile outside the allow-list is 403, an unknown one 404', async () => {

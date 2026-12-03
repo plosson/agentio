@@ -1,6 +1,8 @@
 export interface ProfileEntry {
   name: string;
   readOnly?: boolean;
+  /** What the profile is for, in the owner's words: shown wherever profiles are listed, so an agent can pick one. */
+  description?: string;
 }
 
 // Helper type for backward compatibility during migration

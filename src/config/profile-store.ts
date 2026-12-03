@@ -108,7 +108,10 @@ export function validateProfileName(profileName: string): void {
  */
 function keptOptions(vault: VaultContents, service: ServiceName, index: number, options: SetProfileOptions): SetProfileOptions {
   if (index === -1) return options;
-  return { readOnly: options.readOnly ?? optionsOf(vault.config.profiles[service]![index]).readOnly };
+  return {
+    readOnly: options.readOnly ?? optionsOf(vault.config.profiles[service]![index]).readOnly,
+    description: options.description,
+  };
 }
 
 /** The one place a profile is written: its entry and its credentials, in place. */

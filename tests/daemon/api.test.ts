@@ -238,6 +238,39 @@ describe('daemon HTTP surface', () => {
     expect(missing.status).toBe(404);
   });
 
+  test('the description can be set, shown and cleared from the UI', async () => {
+    const cookie = await cookieFrom(await unlock());
+    const patchBot = (body: unknown) => call('/ui/api/profiles/discourse/bot', { method: 'PATCH', headers: { cookie }, body: JSON.stringify(body) });
+
+    const set = await patchBot({ description: '  Forum alerts bot ' });
+    expect(set.status).toBe(200);
+    expect(await set.json()).toEqual({ service: 'discourse', name: 'bot', description: 'Forum alerts bot' });
+    const status = await (await call('/ui/api/status?test=false', { headers: { cookie } })).json();
+    expect(status.services.discourse[0].description).toBe('Forum alerts bot');
+    // Setting the description leaves the flag as it was.
+    expect((await (await call('/ui/api/profiles', { headers: { cookie } })).json()).profiles.find((p: { service: string }) => p.service === 'discourse'))
+      .toEqual({ service: 'discourse', name: 'bot', readOnly: true, description: 'Forum alerts bot' });
+
+    const cleared = await patchBot({ description: '' });
+    expect(await cleared.json()).toEqual({ service: 'discourse', name: 'bot', description: '' });
+    expect((await (await call('/ui/api/profiles', { headers: { cookie } })).json()).profiles.find((p: { service: string }) => p.service === 'discourse'))
+      .toEqual({ service: 'discourse', name: 'bot', readOnly: true });
+  });
+
+  test('a description the UI sends that is not a single line of text is refused, and nothing changes', async () => {
+    const cookie = await cookieFrom(await unlock());
+    const patchBot = (body: unknown) => call('/ui/api/profiles/discourse/bot', { method: 'PATCH', headers: { cookie }, body: JSON.stringify(body) });
+    expect((await patchBot({ description: 42 })).status).toBe(400);
+    expect((await patchBot({ description: null })).status).toBe(400);
+    expect((await patchBot({ description: 'a\nb', readOnly: false })).status).toBe(400);
+    expect((await patchBot({ description: 'x'.repeat(301) })).status).toBe(400);
+    expect((await patchBot({})).status).toBe(400);
+    expect((await (await call('/ui/api/profiles', { headers: { cookie } })).json()).profiles.find((p: { service: string }) => p.service === 'discourse'))
+      .toEqual({ service: 'discourse', name: 'bot', readOnly: true });
+    const missing = await call('/ui/api/profiles/discourse/nope', { method: 'PATCH', headers: { cookie }, body: JSON.stringify({ description: 'x' }) });
+    expect(missing.status).toBe(404);
+  });
+
   test('delete removes the profile and its credentials', async () => {
     const cookie = await cookieFrom(await unlock());
     const gone = await call('/ui/api/profiles/discourse/bot', { method: 'DELETE', headers: { cookie } });

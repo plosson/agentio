@@ -6,6 +6,7 @@ import { CliError, profileNotFoundError, type ErrorCode } from '../utils/errors'
 import type { ServiceClient, ValidationResult } from '../types/service';
 import type { ServiceName } from '../types/config';
 import { addExamples } from '../utils/command-tree';
+import { descriptionSuffix } from '../utils/profile-commands';
 import { addJsonOption, writeJson } from '../utils/output';
 import { hub, isRemoteMode, remoteCanManageProfiles, remoteProfiles } from '../auth/remote';
 import { findServicePlugin, findSessionPlugin } from '../plugins/registry';
@@ -37,16 +38,17 @@ export interface ProfileStatus {
   service: ServiceName;
   profile: string;
   readOnly?: boolean;
+  description?: string;
   status: 'ok' | 'invalid' | 'no-creds' | 'skipped';
   info?: string;
   error?: string;
 }
 
 /** The reported shape: `profile` is the wire field name in `status --json`. */
-type ProfileRef = Pick<ProfileStatus, 'service' | 'profile' | 'readOnly'>;
+type ProfileRef = Pick<ProfileStatus, 'service' | 'profile' | 'readOnly' | 'description'>;
 
 async function listProfileRefs(): Promise<ProfileRef[]> {
-  return (await listConfiguredProfiles()).map(({ service, name, readOnly }) => ({ service, profile: name, readOnly }));
+  return (await listConfiguredProfiles()).map(({ service, name, readOnly, description }) => ({ service, profile: name, readOnly, description }));
 }
 
 /**
@@ -198,7 +200,7 @@ function createSpinner(): { start: (label: string, index: number, total: number)
   };
 }
 
-function formatStatusLine(s: ProfileStatus, serviceWidth: number, profileWidth: number): string {
+export function formatStatusLine(s: ProfileStatus, serviceWidth: number, profileWidth: number): string {
   const servicePad = s.service.padEnd(serviceWidth);
   const readOnlyIndicator = s.readOnly ? ' [RO]' : '';
   const profileWithRo = s.profile + readOnlyIndicator;
@@ -226,7 +228,7 @@ function formatStatusLine(s: ProfileStatus, serviceWidth: number, profileWidth: 
       break;
   }
 
-  return `${servicePad}  ${profilePad}  ${statusStr.padEnd(3)}  ${details}`.trimEnd();
+  return `${servicePad}  ${profilePad}  ${statusStr.padEnd(3)}  ${details}${descriptionSuffix(s.description)}`.trimEnd();
 }
 
 export function registerStatusCommand(program: Command): void {
