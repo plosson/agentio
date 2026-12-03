@@ -5,6 +5,7 @@ import { MODEL_SCRIPT } from '../../../src/daemon/ui/assets';
 
 // Runs settings.js (as the page gets it) with stubbed browser globals and a scripted core.
 
+const IN_APP = readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/core.js'), 'utf8').match(/function inApp\(\) \{[^}]*\}/)![0];
 const SETTINGS = readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/settings.js'), 'utf8');
 const GUIDANCE = /^Nothing was added\. .*“Use a different passkey”.*turn off its passkey saving for this site\.$/;
 
@@ -17,7 +18,7 @@ function setup(ceremonies: Array<any>, replies: Record<string, any> = {}, window
   const toasts: string[] = [];
   let renders = 0;
   const names = ['document', 'window', 'location', 'navigator', 'state', 'api', 'passkeyCeremony', 'isIpHost', 'currentRoute', 'toast', 'render', 'listItem', 'pageHead'];
-  const factory = new Function(...names, `${MODEL_SCRIPT}\nconst $ = (id) => document.getElementById(id);\nconst VIEWS = {}, ACTIONS = {}, SUBMITS = {}, CHANGES = {};\n${SETTINGS}\nreturn { SUBMITS, passkeysSection };`);
+  const factory = new Function(...names, `${MODEL_SCRIPT}\n${IN_APP}\nconst $ = (id) => document.getElementById(id);\nconst VIEWS = {}, ACTIONS = {}, SUBMITS = {}, CHANGES = {};\n${SETTINGS}\nreturn { SUBMITS, passkeysSection };`);
   const api = async (path: string) => { seen.push(path); return replies[path] ?? { ok: true, body: {} }; };
   const fns = factory(
     { getElementById: (id: string) => els[id] },
@@ -162,7 +163,7 @@ describe('settings: passkeys inside the AgentIO app', () => {
 
   test('the app shows where to add passkeys instead of the form, and keeps the list and Remove', () => {
     for (const window of [{}, { PublicKeyCredential: {} }, { passkeySignIn: async () => '' }]) {
-      const out = setup([], {}, { ...window, agentioCompanion: window }, listed).passkeysSection().__html;
+      const out = setup([], {}, { ...window, agentioCompanion: { ...window, present: true } }, listed).passkeysSection().__html;
       expect(out).toContain(NOTE);
       expect(out).not.toContain('data-submit="add-passkey"');
       expect(out).not.toContain('Add a passkey');

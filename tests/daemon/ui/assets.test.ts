@@ -153,7 +153,7 @@ describe('the assembled admin page', () => {
   });
 
   test('inside AgentIO Companion: the app class, room for the window buttons, no text selected on click', () => {
-    expect(script).toContain("if (window.agentioCompanion?.present === true) document.documentElement.classList.add('app');");
+    expect(script).toContain("if (inApp()) document.documentElement.classList.add('app');");
     expect(style).toMatch(/:root\.app body \{[^}]*user-select: none/);
     expect(style).toMatch(/:root\.app :is\(input, textarea, select, code, \.mono, \.display \.value\) \{[^}]*user-select: text/);
     expect(style).toMatch(/:root\.app \.sidebar \{[^}]*padding-top: 44px/);

@@ -72,7 +72,7 @@ function showUnlock(locked) {
  */
 async function offerPasskey() {
   if (isIpHost(location.hostname)) return;
-  if (window.agentioCompanion ? typeof window.agentioCompanion.passkeySignIn !== 'function' : !window.PublicKeyCredential) return;
+  if (inApp() ? typeof window.agentioCompanion.passkeySignIn !== 'function' : !window.PublicKeyCredential) return;
   const probe = await api('/ui/api/session');
   const button = $('passkey-btn');
   if (probe.ok && probe.body.passkeys === true && button) button.hidden = false;
@@ -211,7 +211,7 @@ async function appPasskeySignIn() {
 
 /** Unlock or sign in with a passkey: in a browser the system sheet is here; inside the app, the app's. */
 ACTIONS['passkey-unlock'] = (button) => passkeyStep(button, async () => {
-  const signedIn = window.agentioCompanion ? await appPasskeySignIn() : (await passkeyAssertion()) !== null;
+  const signedIn = inApp() ? await appPasskeySignIn() : (await passkeyAssertion()) !== null;
   return signedIn && enterHub(button);
 });
 

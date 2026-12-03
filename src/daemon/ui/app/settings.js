@@ -21,7 +21,7 @@ function passkeysSection() {
         <span class="item-meta">added ${shortDate(Date.parse(p.createdAt), now)} · last used ${relativeTime(p.lastUsedAt, now)}</span></span>
       <button class="button danger" data-action="remove-passkey" data-id="${p.id}" data-name="${p.name}">Remove</button></div></li>`)}</ul>` : html`<p class="note">No passkeys yet.</p>`}
     ${isIpHost(location.hostname) ? html`<p class="note">Passkeys need the hub's host name. Open it by name, not by IP address, to add one.</p>`
-      : window.agentioCompanion ? html`<p class="note">Add passkeys in your browser: <a href="${location.origin}/ui" target="_blank" rel="noopener noreferrer">${location.origin}/ui</a></p>`
+      : inApp() ? html`<p class="note">Add passkeys in your browser: <a href="${location.origin}/ui" target="_blank" rel="noopener noreferrer">${location.origin}/ui</a></p>`
       : window.PublicKeyCredential ? html`<form data-submit="add-passkey" novalidate>
       <h3>Add a passkey</h3>
       <label class="form-field"><span class="label">Name</span>

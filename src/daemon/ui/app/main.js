@@ -1,7 +1,7 @@
 // Boot: delegated listeners, routing, and the first session probe.
 
 // Inside AgentIO Companion the app's bridge exists before this script runs: the page leaves room for the window's buttons.
-if (window.agentioCompanion?.present === true) document.documentElement.classList.add('app');
+if (inApp()) document.documentElement.classList.add('app');
 
 // The app's web view ignores app-region: pressing an empty part of the sidebar, a header, or
 // the gate's background asks the app to move its window. Controls keep their clicks.

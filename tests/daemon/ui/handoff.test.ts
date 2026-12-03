@@ -8,6 +8,7 @@ import { MODEL_SCRIPT } from '../../../src/daemon/ui/assets';
 
 const APP = join(import.meta.dir, '../../../src/daemon/ui/app');
 const UNLOCK = readFileSync(join(APP, 'unlock.js'), 'utf8');
+const IN_APP = readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/core.js'), 'utf8').match(/function inApp\(\) \{[^}]*\}/)![0];
 const MAIN = readFileSync(join(APP, 'main.js'), 'utf8');
 
 const CHALLENGE = 'A'.repeat(20) + '-_' + 'z9'.repeat(10) + 'Q';
@@ -63,7 +64,7 @@ function unlockPage(opts: Options = {}) {
   const ceremony = async (kind: string, options: any) => { prompts.push([kind, options]); return opts.ceremony ?? { credential: CREDENTIAL }; };
   const main = { innerHTML: '' };
   const names = ['window', 'document', 'location', 'main', 'state', 'api', 'passkeyCeremony', 'isIpHost', 'showChrome', 'setTitle', 'loadAll', 'render', 'currentRoute', 'formOpen', 'VAULT_ICON'];
-  const factory = new Function(...names, `${MODEL_SCRIPT}\nconst $ = (id) => document.getElementById(id);\nconst ACTIONS = {}, SUBMITS = {};\n${UNLOCK}\nreturn { ACTIONS, showHandoff, offerPasskey, showUnlock };`);
+  const factory = new Function(...names, `${MODEL_SCRIPT}\n${IN_APP}\nconst $ = (id) => document.getElementById(id);\nconst ACTIONS = {}, SUBMITS = {};\n${UNLOCK}\nreturn { ACTIONS, showHandoff, offerPasskey, showUnlock };`);
   const fns = factory(
     window,
     { getElementById: (id: string) => els[id] ?? null },
@@ -207,13 +208,13 @@ describe('the gate inside the AgentIO app', () => {
   };
 
   test('an app without passkeySignIn never shows the passkey button, even with WebAuthn and passkeys', async () => {
-    for (const companion of [{}, { present: true }, { passkeySignIn: 'yes' }, { passkeySignIn: null }]) {
+    for (const companion of [{ present: true }, { present: true, passkeySignIn: 'yes' }, { present: true, passkeySignIn: null }]) {
       expect([companion, await offered({ companion })]).toEqual([companion, false]);
     }
   });
 
   test('an app with passkeySignIn shows it when the hub has passkeys, even without WebAuthn in the web view', async () => {
-    const companion = { passkeySignIn: async () => '' };
+    const companion = { present: true, passkeySignIn: async () => '' };
     expect(await offered({ companion, publicKeyCredential: false })).toBe(true);
     expect(await offered({ companion, replies: { '/ui/api/session': { ok: true, body: { passkeys: false } } } })).toBe(false);
     expect(await offered({ companion, replies: { '/ui/api/session': { ok: false, status: 0, body: null } } })).toBe(false);
@@ -229,7 +230,7 @@ describe('the gate inside the AgentIO app', () => {
 
   const inApp = (reply: unknown, opts: Options = {}) => {
     let calls = 0;
-    const companion = { passkeySignIn: () => { calls++; return typeof reply === 'function' ? reply() : Promise.resolve(reply); } };
+    const companion = { present: true, passkeySignIn: () => { calls++; return typeof reply === 'function' ? reply() : Promise.resolve(reply); } };
     const page = unlockPage({ hash: '', passphrase: true, companion, ...opts });
     return { page, calls: () => calls };
   };
@@ -277,7 +278,7 @@ describe('the gate inside the AgentIO app', () => {
   });
 
   test('an app whose passkeySignIn vanished is an error, not a WebAuthn fallback', async () => {
-    const page = unlockPage({ hash: '', passphrase: true, companion: {} });
+    const page = unlockPage({ hash: '', passphrase: true, companion: { present: true } });
     await click(page, 'passkey-unlock');
     expect(page.posts).toEqual([]);
     expect(page.prompts).toEqual([]);
@@ -318,7 +319,7 @@ describe('boot', () => {
     const handoffs: unknown[] = [];
     const element = () => ({ addEventListener() {}, classList: { add() {} } });
     const names = ['window', 'document', 'location', 'api', 'openHub', 'showUnlock', 'showUnreachable', 'showHandoff'];
-    const run = new Function(...names, `${MODEL_SCRIPT}\nconst $ = (id) => document.getElementById(id);\nconst ACTIONS = {}, CHANGES = {}, INPUTS = {}, SUBMITS = {};\n${MAIN}`);
+    const run = new Function(...names, `${MODEL_SCRIPT}\n${IN_APP}\nconst $ = (id) => document.getElementById(id);\nconst ACTIONS = {}, CHANGES = {}, INPUTS = {}, SUBMITS = {};\n${MAIN}`);
     run(
       { addEventListener() {} },
       { getElementById: element, addEventListener() {}, documentElement: element() },

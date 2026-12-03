@@ -37,6 +37,11 @@ const isSession = (service) => Boolean(PLUGIN_METADATA[service]?.session);
 function addableServices() {
   return Object.entries(PLUGIN_METADATA).filter(([, m]) => m.addable).map(([id]) => id);
 }
+/** True inside AgentIO Companion, whose bridge exists before the page's scripts run. */
+function inApp() {
+  return window.agentioCompanion?.present === true;
+}
+
 /**
  * Inside AgentIO Companion, a service is added by the app, in its terminal sheet. True when the app
  * took it; false when the page should show the command instead.
