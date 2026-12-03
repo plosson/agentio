@@ -9,7 +9,7 @@ const jiraRefresh = mock(async (_refreshToken: string) => {
 const realJira = await import('../../src/plugins/jira/oauth');
 mock.module('../../src/plugins/jira/oauth', () => ({ ...realJira, refreshJiraToken: jiraRefresh }));
 
-const { getProfileStatuses } = await import('../../src/commands/status');
+const { formatStatusLine, getProfileStatuses } = await import('../../src/commands/status');
 
 const HOUR = 60 * 60 * 1000;
 
@@ -19,7 +19,7 @@ withTempVault('agentio-status-test-', () => ({
       // Alphabetical by service in ALL_SERVICES order: the broken one sits in the middle.
       jira: [{ name: 'dead' }],
       discourse: [{ name: 'bot' }],
-      slack: [{ name: 'nocreds' }],
+      slack: [{ name: 'nocreds', description: 'Team workspace' }],
     },
   },
   credentials: {
@@ -76,5 +76,22 @@ describe('getProfileStatuses', () => {
     } finally {
       mock.module('../../src/auth/token-store', () => ({ ...store, getCredentials: original }));
     }
+  });
+});
+
+describe('descriptions in status', () => {
+  test('every row carries its profile\'s description, the rows that failed included', async () => {
+    const statuses = await getProfileStatuses({ test: false });
+    expect(statuses.find((s) => s.profile === 'nocreds')!.description).toBe('Team workspace');
+    expect(statuses.find((s) => s.profile === 'bot')!.description).toBeUndefined();
+  });
+
+  test('a row ends with its description, after the details', () => {
+    expect(formatStatusLine({ service: 'gmail', profile: 'work', readOnly: true, status: 'ok', info: 'w@x', description: 'Work mail' }, 5, 4))
+      .toBe('gmail  work [RO]  ok   w@x — Work mail');
+    expect(formatStatusLine({ service: 'slack', profile: 'team', status: 'no-creds', description: 'Team' }, 5, 4))
+      .toBe('slack  team       ERR  no credentials — Team');
+    expect(formatStatusLine({ service: 'slack', profile: 'team', status: 'skipped' }, 5, 4))
+      .toBe('slack  team       -');
   });
 });

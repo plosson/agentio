@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import type { ServiceName } from '../types/config';
 import { listProfileRefs, resolveProfile, type ProfileRef } from '../config/config-manager';
 import { handleError, CliError, multipleProfilesError } from '../utils/errors';
-import { removeProfileForService, renameProfileForService } from '../utils/profile-commands';
+import { descriptionSuffix, removeProfileForService, renameProfileForService } from '../utils/profile-commands';
 import { reauthProfile } from './reauth';
 import { getPluginRegistry } from '../plugins/registry';
 import { addProfileFromPlugin } from '../plugins/profile-host';
@@ -26,7 +26,7 @@ export function formatProfileList(summaries: ProfileSummary[]): string {
     lines.push(`${svc}:`);
     for (const p of [...profiles].sort((a, b) => a.name.localeCompare(b.name))) {
       const ro = p.readOnly ? ' [read-only]' : '';
-      lines.push(`  ${p.name}${ro}`);
+      lines.push(`  ${p.name}${ro}${descriptionSuffix(p.description)}`);
     }
   }
   return lines.join('\n');
@@ -75,7 +75,8 @@ export function registerProfileCommands(program: Command, registry: PluginRegist
     .description('Add a profile for a service')
     .option('--profile <name>', 'Profile name')
     .option('--read-only', 'Create as read-only profile (blocks write operations)')
-    .action(async (service: string, opts: { profile?: string; readOnly?: boolean }) => {
+    .option('--description <text>', 'What the profile is for, shown in profile lists so an agent can pick the right one')
+    .action(async (service: string, opts: { profile?: string; readOnly?: boolean; description?: string }) => {
       try {
         assertKnownService(service);
         if (hasSession(service)) {

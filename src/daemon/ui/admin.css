@@ -91,6 +91,8 @@ code, pre, .mono { font: var(--size-mono)/1.5 var(--mono); overflow-wrap: anywhe
 .inline-edit { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); min-width: 0; }
 .inline-edit .input { flex: 1 1 14rem; width: auto; font-size: var(--size-section); font-weight: 700; }
 .inline-edit .field-error { flex-basis: 100%; }
+.inline-edit.plain .input { font-size: inherit; font-weight: 400; }
+.description { overflow-wrap: anywhere; unicode-bidi: plaintext; }
 
 .display { margin: 0; padding: 12px var(--s2); border-radius: var(--radius); background: var(--card); color: var(--fg); border: 1px solid var(--line); }
 .display .label { display: block; margin-bottom: 2px; color: var(--muted); font: 600 var(--size-small)/1.4 var(--font); }

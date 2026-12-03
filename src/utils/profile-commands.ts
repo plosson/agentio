@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { listProfiles, setProfileReadOnly } from '../config/config-manager';
+import { listProfiles, normalizeDescription, updateProfileEntry } from '../config/config-manager';
 import { getCredentials } from '../auth/token-store';
 import { deleteProfile, renameProfile, writeFailure } from '../config/profile-store';
 import { handleError, CliError, profileNotFoundError, type ErrorCode } from './errors';
@@ -50,6 +50,7 @@ export interface ProfileCommandsOptions<T> {
 export interface ProfileListing {
   name: string;
   readOnly?: boolean;
+  description?: string;
   info: string;
   error?: { code: ErrorCode; message: string };
 }
@@ -65,8 +66,8 @@ export async function listProfileListings(
   describe?: (name: string) => Promise<string>,
 ): Promise<ProfileListing[]> {
   const sorted = [...profiles].sort((a, b) => a.name.localeCompare(b.name));
-  return Promise.all(sorted.map(async ({ name, readOnly }): Promise<ProfileListing> => {
-    const base = { name, readOnly };
+  return Promise.all(sorted.map(async ({ name, readOnly, description }): Promise<ProfileListing> => {
+    const base = { name, readOnly, description };
     if (!describe) return { ...base, info: '' };
     try {
       return { ...base, info: await describe(name) };
@@ -81,10 +82,41 @@ function listingError(error: unknown): ProfileListing['error'] {
   return { code: 'UNKNOWN_ERROR', message: error instanceof Error ? error.message : String(error) };
 }
 
+/** How a description ends a profile's line, in every list that shows one: last, so it never splits other details. */
+export function descriptionSuffix(description: string | undefined): string {
+  return description ? ` — ${description}` : '';
+}
+
 export function formatProfileListing(listing: ProfileListing): string {
   const readOnly = listing.readOnly ? ' [read-only]' : '';
   const detail = listing.error ? ` - ERROR ${listing.error.code}: ${listing.error.message}` : listing.info;
-  return `${listing.name}${readOnly}${detail}`;
+  return `${listing.name}${readOnly}${detail}${descriptionSuffix(listing.description)}`;
+}
+
+/** What `<service> profile update` may change. */
+export interface ProfileUpdate {
+  readOnly?: boolean;
+  /** Empty clears it. */
+  description?: string;
+}
+
+/**
+ * `<service> profile update`: the read-only flag, the description, or both, in
+ * one vault write. Returns what changed, one line each, for the command to print.
+ */
+export async function updateProfile(service: ServiceName, profileName: string, update: ProfileUpdate): Promise<string[]> {
+  if (update.readOnly === undefined && update.description === undefined) {
+    throw new CliError('INVALID_PARAMS', 'No update specified', 'Use --read-only, --no-read-only or --description');
+  }
+  if (!(await updateProfileEntry(service, profileName, update))) throw profileNotFoundError(service, profileName);
+  const lines: string[] = [];
+  if (update.readOnly !== undefined) {
+    lines.push(update.readOnly ? `Profile "${profileName}" is now read-only` : `Profile "${profileName}" read-only restriction removed`);
+  }
+  if (update.description !== undefined) {
+    lines.push(`Profile "${profileName}" description ${normalizeDescription(update.description) ? 'set' : 'cleared'}`);
+  }
+  return lines;
 }
 
 /** The error `profile list --strict` exits with when any profile failed, carrying the first failure's code; null when none did. */
@@ -140,24 +172,11 @@ export function createProfileCommands<T>(
     .requiredOption('--profile <name>', 'Profile name')
     .option('--read-only', 'Set profile as read-only')
     .option('--no-read-only', 'Remove read-only restriction')
-    .action(async (opts) => {
+    .option('--description <text>', 'What the profile is for, shown in profile lists (empty string clears it)')
+    .action(async (opts: { profile: string; readOnly?: boolean; description?: string }) => {
       try {
-        const profileName = opts.profile;
-
-        // Check if read-only flag is explicitly set or unset
-        if (opts.readOnly === undefined) {
-          throw new CliError('INVALID_PARAMS', 'No update specified', 'Use --read-only or --no-read-only');
-        }
-
-        if (!(await setProfileReadOnly(service, profileName, opts.readOnly))) {
-          throw profileNotFoundError(service, profileName);
-        }
-
-        if (opts.readOnly) {
-          console.log(`Profile "${profileName}" is now read-only`);
-        } else {
-          console.log(`Profile "${profileName}" read-only restriction removed`);
-        }
+        const lines = await updateProfile(service, opts.profile, { readOnly: opts.readOnly, description: opts.description });
+        for (const line of lines) console.log(line);
       } catch (error) {
         handleError(error);
       }
