@@ -154,9 +154,9 @@ document.addEventListener('visibilitychange', () => {
 });
 
 (async () => {
-  // The AgentIO app's passkey sheet: its own screen, whatever this browser's session.
-  const handoff = parseHandoffHash(location.hash);
-  if (handoff) { showHandoff(handoff); return; }
+  // The AgentIO app's passkey sheet: its own screen, whatever this browser's session; a link that
+  // does not validate says so there, rather than showing the sign-in gate.
+  if (location.hash.startsWith('#passkey-handoff')) { showHandoff(parseHandoffHash(location.hash)); return; }
   const res = await api('/ui/api/session');
   if (res.status === 0) showUnreachable();
   else if (res.ok && res.body.authenticated && !res.body.locked) await openHub();

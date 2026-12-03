@@ -20,6 +20,8 @@ const CANCELLED = `agentio-companion://passkey?error=cancelled&state=${STATE}`;
 const OPTIONS = { challenge: 'AQ', allowCredentials: [] };
 const CREDENTIAL = { id: 'cred', response: { clientDataJSON: 'AQ' } };
 const APP_FAILED = '✗ The AgentIO app could not sign in with a passkey.';
+const INVALID = 'This sign-in link is not valid. Close this window and try again.';
+const HEAD = '<div class="stacked"><svg class="vault" id="vault" aria-hidden="true" viewBox="0 0 1 1"></svg><span>agentio</span></div>';
 
 type Reply = { ok: boolean; status?: number; body?: any; error?: string; suggestion?: string; lost?: boolean };
 
@@ -61,7 +63,7 @@ function unlockPage(opts: Options = {}) {
   const ceremony = async (kind: string, options: any) => { prompts.push([kind, options]); return opts.ceremony ?? { credential: CREDENTIAL }; };
   const main = { innerHTML: '' };
   const names = ['window', 'document', 'location', 'main', 'state', 'api', 'passkeyCeremony', 'isIpHost', 'showChrome', 'setTitle', 'loadAll', 'render', 'currentRoute', 'formOpen', 'VAULT_ICON'];
-  const factory = new Function(...names, `${MODEL_SCRIPT}\nconst $ = (id) => document.getElementById(id);\nconst ACTIONS = {}, SUBMITS = {};\n${UNLOCK}\nreturn { ACTIONS, showHandoff, offerPasskey };`);
+  const factory = new Function(...names, `${MODEL_SCRIPT}\nconst $ = (id) => document.getElementById(id);\nconst ACTIONS = {}, SUBMITS = {};\n${UNLOCK}\nreturn { ACTIONS, showHandoff, offerPasskey, showUnlock };`);
   const fns = factory(
     window,
     { getElementById: (id: string) => els[id] ?? null },
@@ -97,6 +99,28 @@ describe('the passkey screen in the AgentIO app\'s sheet', () => {
     expect(out).toContain('id="unlock-error"');
     expect(out).not.toContain('passphrase');
     expect(out).not.toContain(CHALLENGE);
+    expect(out).toContain('Continue only if the AgentIO app opened this window.');
+  });
+
+  test('the handoff screen and the gate share one header, drawn by one function', () => {
+    const page = unlockPage({ passphrase: true });
+    page.showHandoff({ challenge: CHALLENGE, state: STATE });
+    expect(page.main.innerHTML).toContain(`<div class="gate">${HEAD}`);
+    page.showUnlock(true);
+    expect(page.main.innerHTML).toContain(`<div class="gate">${HEAD}`);
+    expect(UNLOCK.split('class="stacked"').length - 1).toBe(1);
+  });
+
+  test('a link that does not validate gets a screen with no button, no form and no way back to the app', () => {
+    const page = unlockPage();
+    page.showHandoff(null);
+    const out = page.main.innerHTML;
+    expect(page.chrome).toEqual([false]);
+    expect(out).toContain(`<div class="gate">${HEAD}`);
+    expect(out).toContain(INVALID);
+    for (const absent of ['<button', '<form', '<input', 'data-action', 'agentio-companion', 'href=', 'passphrase', 'Continue']) {
+      expect([absent, out.includes(absent)]).toEqual([absent, false]);
+    }
   });
 
   test('Continue: the unlock options, one get prompt, the assertion with the challenge, then the callback', async () => {
@@ -123,7 +147,7 @@ describe('the passkey screen in the AgentIO app\'s sheet', () => {
 
   test('a failed sheet, refused options or a refused assertion show inline and never call back', async () => {
     const cases: Array<[Options, string]> = [
-      [{ ceremony: { error: 'The passkey could not be used here.' } }, '✗ The passkey could not be used here. Use the passphrase instead.'],
+      [{ ceremony: { error: 'The passkey could not be used here.' } }, '✗ The passkey could not be used here. Close this window and use the passphrase in the AgentIO app.'],
       [{ replies: { '/ui/api/passkeys/unlock/options': { ok: false, status: 429, error: 'Too many tries' } } }, '✗ Too many tries'],
       [{ replies: { '/ui/api/passkeys/unlock': { ok: false, status: 401, error: 'Passkey is not registered', suggestion: 'Use another.' } } }, '✗ Passkey is not registered Use another.'],
     ];
@@ -153,6 +177,7 @@ describe('the passkey screen in the AgentIO app\'s sheet', () => {
       expect(page.posts).toEqual([]);
       expect(page.prompts).toEqual([]);
       expect(page.location.href).toBeUndefined();
+      expect(page.els['unlock-error']).toMatchObject({ hidden: false, textContent: `✗ ${INVALID}` });
     }
   });
 
@@ -164,10 +189,13 @@ describe('the passkey screen in the AgentIO app\'s sheet', () => {
     expect(page.posts).toEqual([]);
   });
 
-  test('Cancel with a hash that no longer validates goes nowhere', () => {
-    const page = unlockPage({ hash: `#passkey-handoff?challenge=${CHALLENGE}&state=${STATE.slice(1)}+` });
-    page.ACTIONS['handoff-cancel']();
-    expect(page.location.href).toBeUndefined();
+  test('Cancel with a hash that no longer validates goes nowhere and says the link is not valid', () => {
+    for (const hash of [`#passkey-handoff?challenge=${CHALLENGE}&state=${STATE.slice(1)}+`, '#settings', '']) {
+      const page = unlockPage({ hash });
+      page.ACTIONS['handoff-cancel']();
+      expect([hash, page.location.href]).toEqual([hash, undefined]);
+      expect(page.els['unlock-error']).toMatchObject({ hidden: false, textContent: `✗ ${INVALID}` });
+    }
   });
 });
 
@@ -266,6 +294,12 @@ describe('the gate inside the AgentIO app', () => {
     expect(page.els['passkey-btn'].disabled).toBe(false);
   });
 
+  test('a failed sheet on the browser\'s gate still points to the passphrase on this page', async () => {
+    const page = unlockPage({ hash: '', passphrase: true, ceremony: { error: 'The passkey could not be used here.' } });
+    await click(page, 'passkey-unlock');
+    expect(page.els['unlock-error'].textContent).toBe('✗ The passkey could not be used here. Use the passphrase instead.');
+  });
+
   test('a browser\'s passkey button is unchanged: WebAuthn, then the assertion with no handoff', async () => {
     const page = unlockPage({ hash: '', passphrase: true });
     await click(page, 'passkey-unlock');
@@ -306,8 +340,17 @@ describe('boot', () => {
     expect(b.calls).toEqual([]);
   });
 
-  test('a malformed handoff hash boots as usual', async () => {
-    for (const hash of [`#passkey-handoff?challenge=${CHALLENGE}`, `${HASH}&x=1`, `#passkey-handoff?challenge=${CHALLENGE.slice(1)}=&state=${STATE}`, '#settings']) {
+  test('a handoff hash that does not validate shows the not-valid screen, not the gate, and loads nothing', async () => {
+    for (const hash of [`#passkey-handoff?challenge=${CHALLENGE}`, `${HASH}&x=1`, `#passkey-handoff?challenge=${CHALLENGE.slice(1)}=&state=${STATE}`, '#passkey-handoff', '#passkey-handoff?']) {
+      const b = boot(hash);
+      await settle();
+      expect([hash, b.handoffs]).toEqual([hash, [null]]);
+      expect(b.calls).toEqual([]);
+    }
+  });
+
+  test('any other hash boots as usual', async () => {
+    for (const hash of ['#settings', '', '#profiles', `#x${HASH}`, `#settings${HASH}`]) {
       const b = boot(hash);
       await settle();
       expect([hash, b.handoffs]).toEqual([hash, []]);
