@@ -4,8 +4,9 @@ import { SoftAuthenticator } from '../helpers/authenticator';
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration,
   authenticationOptions, verifyAuthentication, resetCeremonies, setClock, rewrap, MAX_CHALLENGES, isIpHost,
-  ceremonyCounts,
+  ceremonyCounts, mintHandoff, redeemHandoff,
 } from '../../src/daemon/passkeys';
+import { pkce } from '../helpers/pkce';
 import { CliError } from '../../src/utils/errors';
 import { IP_HOSTS, NAMED_HOSTS } from '../helpers/ip-hosts';
 import { loadPasskeys, unwrapPassphrase, updatePasskeys } from '../../src/vault/passkey-store';
@@ -342,18 +343,18 @@ describe('one prompt: PRF output at creation', () => {
 
   test('a one-prompt save leaves nothing pending and spends the registration challenge', async () => {
     const { res } = await created();
-    expect(ceremonyCounts()).toEqual({ registrations: 1, pending: 0, authentications: 0 });
+    expect(ceremonyCounts()).toEqual({ registrations: 1, pending: 0, authentications: 0, handoffs: 0 });
     expect('passkey' in await verify('a', res)).toBe(true);
-    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 0, authentications: 0 });
+    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 0, authentications: 0, handoffs: 0 });
   });
 
   test('the fallback, by contrast, holds exactly one pending entry until finish', async () => {
     const auth = new SoftAuthenticator();
     const opts = await registrationOptions(rp, 'a', 'Laptop');
     const getOpts = await secondPrompt('a', await auth.create(opts, rp.origin));
-    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 1, authentications: 0 });
+    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 1, authentications: 0, handoffs: 0 });
     await finishRegistration(rp, 'a', await auth.get(getOpts, rp.origin), PW);
-    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 0, authentications: 0 });
+    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 0, authentications: 0, handoffs: 0 });
   });
 
   test('finish after a one-prompt save is refused', async () => {
@@ -571,5 +572,130 @@ describe('serialised store writes', () => {
     const parts = (await loadPasskeys()).userHandle.split('|');
     expect(parts[0]).toBe('start');
     expect(parts.slice(1).sort()).toEqual(Array.from({ length: 10 }, (_, i) => `m${i}`).sort());
+  });
+});
+
+describe('handoff codes', () => {
+  /** The thrown error, or null when it did not throw. */
+  const thrown = (fn: () => unknown): any => {
+    try { fn(); } catch (e) { return e; }
+    return null;
+  };
+  const NOT_VALID = 'This sign-in code is not valid';
+
+  test('a code is 32 random bytes of unpadded base64url, a new one each time, held once each', () => {
+    const { challenge } = pkce();
+    const a = mintHandoff(challenge);
+    const b = mintHandoff(challenge);
+    for (const c of [a, b]) {
+      expect(c).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(Buffer.from(c, 'base64url')).toHaveLength(32);
+    }
+    expect(a).not.toBe(b);
+    expect(a).not.toBe(challenge);
+    expect(ceremonyCounts()).toEqual({ registrations: 0, pending: 0, authentications: 0, handoffs: 2 });
+  });
+
+  test('the right verifier redeems once; the code is then gone', () => {
+    const { verifier, challenge } = pkce();
+    const c = mintHandoff(challenge);
+    expect(thrown(() => redeemHandoff(c, verifier))).toBeNull();
+    expect(ceremonyCounts().handoffs).toBe(0);
+    const again = thrown(() => redeemHandoff(c, verifier));
+    expect([again?.code, again?.message]).toEqual(['AUTH_FAILED', NOT_VALID]);
+  });
+
+  test('a wrong verifier fails and spends the code: the right one cannot follow', () => {
+    const { verifier, challenge } = pkce();
+    const other = pkce();
+    const wrong = [other.verifier, challenge, verifier + 'x', verifier.slice(0, -1), verifier.toUpperCase(), '', ' ' + verifier];
+    for (const bad of wrong) {
+      const c = mintHandoff(challenge);
+      const err = thrown(() => redeemHandoff(c, bad));
+      expect([bad, err?.code, err?.message]).toEqual([bad, 'AUTH_FAILED', NOT_VALID]);
+      const after = thrown(() => redeemHandoff(c, verifier));
+      expect([bad, after?.code]).toEqual([bad, 'AUTH_FAILED']);
+    }
+    expect(ceremonyCounts().handoffs).toBe(0);
+  });
+
+  test('a code is bound to its own challenge, not to any challenge the hub holds', () => {
+    const one = pkce();
+    const two = pkce();
+    const c1 = mintHandoff(one.challenge);
+    const c2 = mintHandoff(two.challenge);
+    expect(thrown(() => redeemHandoff(c1, two.verifier))?.code).toBe('AUTH_FAILED');
+    expect(thrown(() => redeemHandoff(c2, two.verifier))).toBeNull();
+  });
+
+  test('a code lasts 60 seconds', () => {
+    let t = 1_000_000;
+    setClock(() => t);
+    const { verifier, challenge } = pkce();
+    const early = mintHandoff(challenge);
+    t += 60_000 - 1;
+    expect(thrown(() => redeemHandoff(early, verifier))).toBeNull();
+    const late = mintHandoff(challenge);
+    t += 60_000;
+    const err = thrown(() => redeemHandoff(late, verifier));
+    expect([err?.code, err?.message]).toEqual(['AUTH_FAILED', NOT_VALID]);
+    // An expired code is gone, even if the clock moves back.
+    t -= 60_000;
+    expect(thrown(() => redeemHandoff(late, verifier))?.code).toBe('AUTH_FAILED');
+  });
+
+  test('unknown codes fail like any other', () => {
+    const { verifier } = pkce();
+    for (const c of ['', 'x', Buffer.alloc(32, 1).toString('base64url'), '__proto__', 'constructor']) {
+      const err = thrown(() => redeemHandoff(c, verifier));
+      expect([c, err?.code, err?.message]).toEqual([c, 'AUTH_FAILED', NOT_VALID]);
+    }
+  });
+
+  test('a code or verifier that is not a string is INVALID_PARAMS', () => {
+    const { verifier, challenge } = pkce();
+    const c = mintHandoff(challenge);
+    for (const bad of [undefined, null, 42, true, [c], { c }]) {
+      expect(thrown(() => redeemHandoff(bad, verifier))?.code).toBe('INVALID_PARAMS');
+      expect(thrown(() => redeemHandoff(c, bad))?.code).toBe('INVALID_PARAMS');
+    }
+  });
+
+  test('a challenge that is not 43 characters of base64url is INVALID_PARAMS and holds nothing', () => {
+    const good = pkce().challenge;
+    const bad: unknown[] = [
+      '', good.slice(0, 42), good + 'A', `${good.slice(0, 42)}=`, `${good.slice(0, 42)}+`, `${good.slice(0, 42)}/`,
+      ` ${good.slice(1)}`, `${good.slice(0, 42)}\n`, Buffer.alloc(32, 0xff).toString('base64'), 42, null, undefined, [good], { good },
+    ];
+    for (const challenge of bad) {
+      const err = thrown(() => mintHandoff(challenge as string));
+      expect([challenge, err?.code]).toEqual([challenge, 'INVALID_PARAMS']);
+    }
+    expect(ceremonyCounts().handoffs).toBe(0);
+  });
+
+  test('errors never echo the code or the verifier', () => {
+    const { verifier, challenge } = pkce();
+    const c = mintHandoff(challenge);
+    const err = thrown(() => redeemHandoff(c, pkce().verifier));
+    const text = JSON.stringify({ message: err.message, suggestion: err.suggestion });
+    for (const secret of [c, verifier, challenge]) expect(text).not.toContain(secret);
+  });
+
+  test('codes are capped like the challenge maps: the oldest is evicted', () => {
+    const { verifier, challenge } = pkce();
+    const first = mintHandoff(challenge);
+    let last = first;
+    for (let i = 0; i < MAX_CHALLENGES + 2; i++) last = mintHandoff(challenge);
+    expect(ceremonyCounts().handoffs).toBe(MAX_CHALLENGES);
+    expect(thrown(() => redeemHandoff(first, verifier))?.code).toBe('AUTH_FAILED');
+    expect(thrown(() => redeemHandoff(last, verifier))).toBeNull();
+  });
+
+  test('resetCeremonies forgets every code', () => {
+    const { verifier, challenge } = pkce();
+    const c = mintHandoff(challenge);
+    resetCeremonies();
+    expect(thrown(() => redeemHandoff(c, verifier))?.code).toBe('AUTH_FAILED');
   });
 });

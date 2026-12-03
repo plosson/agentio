@@ -4,8 +4,8 @@ import { isVaultUnlocked, lockVault, unlockVault, verifyPassphrase } from '../va
 import { residentPassphrase } from '../vault/passphrase';
 import { loadPasskeys, unwrapPassphrase, updatePasskeys, type StoredPasskey } from '../vault/passkey-store';
 import {
-  authenticationOptions, finishRegistration, pageOwner, registrationOptions, relyingPartyOf, rewrap,
-  verifyAuthentication, verifyRegistration,
+  authenticationOptions, finishRegistration, handoffChallenge, mintHandoff, pageOwner, redeemHandoff, registrationOptions,
+  relyingPartyOf, rewrap, verifyAuthentication, verifyRegistration,
 } from './passkeys';
 import { requestOrigin } from './install-guide';
 import { parsePagerUrl } from '../plugins/pagerio/client';
@@ -99,21 +99,27 @@ async function handleUnlock(request: Request, ip: string): Promise<Response> {
   return signedIn(request);
 }
 
-/** Starts what an unlocked vault needs and gives this browser a session. */
-async function signedIn(request: Request): Promise<Response> {
+/** Starts what an unlocked vault needs. */
+async function startUnlocked(): Promise<void> {
   // Tokens are reachable again, so the keepalive starts here and passes at once.
   startKeepalive();
   await startSessions();
+}
+
+/** Starts what an unlocked vault needs and gives this browser a session. */
+async function signedIn(request: Request): Promise<Response> {
+  await startUnlocked();
   return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(createSession(), isSecureRequest(request)) });
 }
 
-/** The `response` a WebAuthn ceremony posts, or INVALID_PARAMS. */
-async function ceremonyResponse(request: Request): Promise<object> {
-  const { response } = await readJson<{ response?: unknown }>(request);
+/** The body a WebAuthn ceremony posts, whose `response` must be an object, or INVALID_PARAMS. */
+async function ceremonyBody<T extends object = object>(request: Request): Promise<T & { response: object }> {
+  const body = await readJson<T & { response?: unknown }>(request);
+  const { response } = body;
   if (typeof response !== 'object' || response === null || Array.isArray(response)) {
     throw new CliError('INVALID_PARAMS', 'response is required');
   }
-  return response;
+  return body as T & { response: object };
 }
 
 async function handlePasskeyUnlockOptions(request: Request, ip: string): Promise<Response> {
@@ -125,11 +131,14 @@ async function handlePasskeyUnlockOptions(request: Request, ip: string): Promise
 /**
  * Unlocks (or just signs in to) the hub with a passkey. The passkey's wrapped
  * passphrase opens a locked vault; on an unlocked one it is refreshed when the
- * passphrase has changed since the passkey was set up.
+ * passphrase has changed since the passkey was set up. With `handoff`, the sign-in
+ * is for the AgentIO app: the reply is a one-time code for its challenge, not a cookie.
  */
 async function handlePasskeyUnlock(request: Request, ip: string): Promise<Response> {
   unlockLimiter.check(ip);
-  const response = await ceremonyResponse(request);
+  const { response, handoff } = await ceremonyBody<{ handoff?: unknown }>(request);
+  // Checked before the assertion is, so a malformed handoff never spends the owner's challenge.
+  const challenge = handoff === undefined ? null : handoffChallenge((handoff as { challenge?: unknown } | null)?.challenge);
   const { passkey, prfOutput } = await verifyAuthentication(relyingPartyOf(request), response);
   const salt = Buffer.from(passkey.prfSalt, 'base64url');
   const passphrase = unwrapPassphrase(passkey.wrapped, prfOutput, salt);
@@ -150,6 +159,17 @@ async function handlePasskeyUnlock(request: Request, ip: string): Promise<Respon
   } else if (passphrase !== resident) {
     await rewrap(passkey.id, resident, prfOutput);
   }
+  if (challenge === null) return signedIn(request);
+  await startUnlocked();
+  return json({ code: mintHandoff(challenge) });
+}
+
+/** The AgentIO app's web view trades the code its passkey sheet got, with the PKCE verifier, for a session. */
+async function handlePasskeyHandoff(request: Request, ip: string): Promise<Response> {
+  unlockLimiter.check(ip);
+  const { code, verifier } = await readJson<{ code?: unknown; verifier?: unknown }>(request);
+  redeemHandoff(code, verifier);
+  if (!isVaultUnlocked()) throw new CliError('VAULT_LOCKED', 'Vault is locked');
   return signedIn(request);
 }
 
@@ -182,14 +202,14 @@ async function handleRegisterOptions(request: Request, ip: string): Promise<Resp
  * `{ options }` when the page must run the get prompt and call register/finish.
  */
 async function handleRegisterVerify(request: Request): Promise<Response> {
-  const response = await ceremonyResponse(request);
+  const { response } = await ceremonyBody(request);
   // The vault is unlocked here, so the resident passphrase is the one enrolment verified.
   const step = await verifyRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response, residentPassphrase()!);
   return json('passkey' in step ? { passkey: publicPasskey(step.passkey) } : step);
 }
 
 async function handleRegisterFinish(request: Request): Promise<Response> {
-  const response = await ceremonyResponse(request);
+  const { response } = await ceremonyBody(request);
   const passkey = await finishRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response, residentPassphrase()!);
   return json({ passkey: publicPasskey(passkey) });
 }
@@ -397,6 +417,7 @@ export async function handleUiRequest(request: Request, ip: string, ctx: UiConte
     if (method === 'POST' && pathname === '/ui/api/unlock') return await handleUnlock(request, ip);
     if (method === 'POST' && pathname === '/ui/api/passkeys/unlock/options') return await handlePasskeyUnlockOptions(request, ip);
     if (method === 'POST' && pathname === '/ui/api/passkeys/unlock') return await handlePasskeyUnlock(request, ip);
+    if (method === 'POST' && pathname === '/ui/api/passkeys/handoff') return await handlePasskeyHandoff(request, ip);
 
     if (!hasSession(request)) throw new CliError('AUTH_FAILED', 'Unauthorized');
 
