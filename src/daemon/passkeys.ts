@@ -396,12 +396,11 @@ export function mintHandoff(challenge: string): string {
   return code;
 }
 
-/** Spends the code, whatever the outcome, and passes only when the verifier hashes to its challenge. */
+/** Spends the code, whatever the outcome (a bad verifier too), and passes only when the verifier hashes to its challenge. */
 export function redeemHandoff(code: unknown, verifier: unknown): void {
-  if (typeof code !== 'string' || typeof verifier !== 'string') {
-    throw new CliError('INVALID_PARAMS', 'code and verifier are required');
-  }
+  if (typeof code !== 'string') throw new CliError('INVALID_PARAMS', 'code and verifier are required');
   const { challenge } = take(handoffs, code, BAD_HANDOFF);
+  if (typeof verifier !== 'string') throw new CliError('INVALID_PARAMS', 'code and verifier are required');
   const hashed = createHash('sha256').update(verifier).digest();
   if (!timingSafeEqual(hashed, Buffer.from(challenge, 'base64url'))) throw authFailed(BAD_HANDOFF);
 }

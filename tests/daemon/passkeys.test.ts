@@ -652,13 +652,24 @@ describe('handoff codes', () => {
     }
   });
 
-  test('a code or verifier that is not a string is INVALID_PARAMS', () => {
+  test('a code that is not a string is INVALID_PARAMS and spends nothing', () => {
     const { verifier, challenge } = pkce();
     const c = mintHandoff(challenge);
     for (const bad of [undefined, null, 42, true, [c], { c }]) {
-      expect(thrown(() => redeemHandoff(bad, verifier))?.code).toBe('INVALID_PARAMS');
-      expect(thrown(() => redeemHandoff(c, bad))?.code).toBe('INVALID_PARAMS');
+      expect([bad, thrown(() => redeemHandoff(bad, verifier))?.code]).toEqual([bad, 'INVALID_PARAMS']);
     }
+    expect(thrown(() => redeemHandoff(c, verifier))).toBeNull();
+  });
+
+  test('a verifier that is not a string is INVALID_PARAMS and still spends the code', () => {
+    const { verifier, challenge } = pkce();
+    for (const bad of [undefined, null, 42, true, [verifier], { verifier }]) {
+      const c = mintHandoff(challenge);
+      expect([bad, thrown(() => redeemHandoff(c, bad))?.code]).toEqual([bad, 'INVALID_PARAMS']);
+      const after = thrown(() => redeemHandoff(c, verifier));
+      expect([bad, after?.code, after?.message]).toEqual([bad, 'AUTH_FAILED', NOT_VALID]);
+    }
+    expect(ceremonyCounts().handoffs).toBe(0);
   });
 
   test('a challenge that is not 43 characters of base64url is INVALID_PARAMS and holds nothing', () => {

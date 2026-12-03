@@ -323,6 +323,19 @@ describe('passkey handoff to the AgentIO app', () => {
     }
   });
 
+  test('a verifier that is not a string is 400 and spends the code', async () => {
+    const auth = await enrolled();
+    const { verifier, challenge } = pkce();
+    const code = await minted(auth, challenge);
+    const bad = await redeem({ code, verifier: null }, '192.0.2.100');
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as any).code).toBe('INVALID_PARAMS');
+    expect(cookieOf(bad)).toBe('');
+    const after = await redeem({ code, verifier }, '192.0.2.101');
+    expect(after.status).toBe(401);
+    expect(cookieOf(after)).toBe('');
+  });
+
   test('an expired code is refused', async () => {
     const auth = await enrolled();
     let t = Date.now();
@@ -335,7 +348,7 @@ describe('passkey handoff to the AgentIO app', () => {
     expect(cookieOf(res)).toBe('');
   });
 
-  test('an unknown code is 401; a code or verifier that is not a string is 400', async () => {
+  test('an unknown code is 401, whatever the verifier; a code that is not a string is 400', async () => {
     await enrolled();
     process.env.AGENTIO_PASSPHRASE = PW;
     const { verifier } = pkce();
@@ -343,7 +356,10 @@ describe('passkey handoff to the AgentIO app', () => {
     for (const code of ['', 'nope', Buffer.alloc(32, 1).toString('base64url')]) {
       expect((await redeem({ code, verifier }, `192.0.2.${110 + n++}`)).status).toBe(401);
     }
-    for (const body of [{}, { code: 'x' }, { verifier }, { code: 1, verifier }, { code: 'x', verifier: null }, { code: ['x'], verifier: [verifier] }]) {
+    for (const body of [{ code: 'x' }, { code: 'x', verifier: null }]) {
+      expect((await redeem(body, `192.0.2.${110 + n++}`)).status).toBe(401);
+    }
+    for (const body of [{}, { verifier }, { code: 1, verifier }, { code: null, verifier }, { code: ['x'], verifier: [verifier] }]) {
       const res = await redeem(body, `192.0.2.${110 + n++}`);
       expect(res.status).toBe(400);
       expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
