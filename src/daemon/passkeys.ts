@@ -11,6 +11,7 @@ import type {
   RegistrationResponseJSON,
   WebAuthnCredential,
 } from '@simplewebauthn/server';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { CliError } from '../utils/errors';
 import { requestOrigin } from './install-guide';
 import { daemonLog, logReason } from './http';
@@ -31,8 +32,13 @@ export interface RelyingParty {
 
 const REGISTRATION_TTL_MS = 5 * 60_000;
 const AUTHENTICATION_TTL_MS = 2 * 60_000;
+const HANDOFF_TTL_MS = 60_000;
 const RP_NAME = 'agentio';
 const NO_PRF = "This passkey can't unlock the vault: its password manager does not support the PRF extension.";
+const BAD_HANDOFF = 'This sign-in code is not valid';
+
+/** 32 bytes as unpadded base64url, and nothing else (Buffer alone would also take '+', '/', '=' and junk). */
+const BASE64URL_32 = /^[A-Za-z0-9_-]{43}$/;
 
 let now: () => number = Date.now;
 
@@ -67,6 +73,8 @@ export type RegistrationStep = { passkey: StoredPasskey } | { options: PublicKey
 const registrations = new Map<string, RegistrationChallenge>();
 const pending = new Map<string, PendingRegistration>();
 const authentications = new Map<string, { expires: number }>();
+// A code the AgentIO app redeems for a session, keyed by the code, bound to the app's PKCE challenge.
+const handoffs = new Map<string, { challenge: string; expires: number }>();
 
 /** Above this many entries in a challenge map, the oldest is dropped on insert. */
 export const MAX_CHALLENGES = 1000;
@@ -85,11 +93,17 @@ export function resetCeremonies(): void {
   registrations.clear();
   pending.clear();
   authentications.clear();
+  handoffs.clear();
 }
 
 /** Tests: how many entries each challenge map holds, to prove what a step left behind. */
-export function ceremonyCounts(): { registrations: number; pending: number; authentications: number } {
-  return { registrations: registrations.size, pending: pending.size, authentications: authentications.size };
+export function ceremonyCounts(): { registrations: number; pending: number; authentications: number; handoffs: number } {
+  return {
+    registrations: registrations.size,
+    pending: pending.size,
+    authentications: authentications.size,
+    handoffs: handoffs.size,
+  };
 }
 
 /**
@@ -120,11 +134,11 @@ function verifyFailed(stage: 'registration' | 'sign-in', err?: unknown): CliErro
   return authFailed(`Passkey ${stage} could not be verified`);
 }
 
-/** Takes an entry out of a challenge map; fails when absent or expired. */
-function take<T extends { expires: number }>(map: Map<string, T>, key: string, what: string): T {
+/** Takes an entry out of a challenge map; fails with `message` when absent or expired. */
+function take<T extends { expires: number }>(map: Map<string, T>, key: string, message: string): T {
   const entry = map.get(key);
   map.delete(key);
-  if (!entry || entry.expires <= now()) throw authFailed(`Passkey ${what} expired or unknown`);
+  if (!entry || entry.expires <= now()) throw authFailed(message);
   return entry;
 }
 
@@ -140,7 +154,7 @@ function parseChallenge(response: any): string {
 /** The 32-byte PRF output, from unpadded base64url only (Buffer alone would also take '+', '/', '=' and junk). */
 function prfFirst(response: any): Buffer {
   const first = response?.clientExtensionResults?.prf?.results?.first;
-  if (typeof first !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(first)) throw new CliError('INVALID_PARAMS', NO_PRF);
+  if (typeof first !== 'string' || !BASE64URL_32.test(first)) throw new CliError('INVALID_PARAMS', NO_PRF);
   const bytes = Buffer.from(first, 'base64url');
   if (bytes.length !== 32) throw new CliError('INVALID_PARAMS', NO_PRF);
   return bytes;
@@ -226,7 +240,7 @@ export async function verifyRegistration(
   response: unknown,
   passphrase: string,
 ): Promise<RegistrationStep> {
-  const entry = take(registrations, sessionId, 'registration');
+  const entry = take(registrations, sessionId, 'Passkey registration expired or unknown');
   const res = response as RegistrationResponseJSON;
   if ((res as any)?.clientExtensionResults?.prf?.enabled === false) throw new CliError('INVALID_PARAMS', NO_PRF);
   let verified;
@@ -269,7 +283,7 @@ export async function finishRegistration(
   response: unknown,
   passphrase: string,
 ): Promise<StoredPasskey> {
-  const p = take(pending, sessionId, 'registration');
+  const p = take(pending, sessionId, 'Passkey registration expired or unknown');
   // Both halves of an enrolment happen on one hub address.
   if (p.rp.origin !== rp.origin || p.rp.rpId !== rp.rpId) {
     daemonLog('passkeys', { stage: 'registration', reason: 'origin or RP ID changed' });
@@ -316,7 +330,7 @@ export async function verifyAuthentication(
 ): Promise<{ passkey: StoredPasskey; prfOutput: Uint8Array }> {
   const res = response as AuthenticationResponseJSON;
   const challenge = parseChallenge(res);
-  take(authentications, challenge, 'challenge');
+  take(authentications, challenge, 'Passkey challenge expired or unknown');
   const file = await loadPasskeys();
   const passkey = file.passkeys.find((p) => p.id === res.id);
   if (!passkey) throw authFailed('Passkey is not registered');
@@ -362,6 +376,33 @@ export async function rewrap(passkeyId: string, passphrase: string, prfOutput: U
     if (!passkey) throw new CliError('NOT_FOUND', 'Passkey not found');
     passkey.wrapped = wrapPassphrase(passphrase, prfOutput, Buffer.from(passkey.prfSalt, 'base64url'));
   });
+}
+
+/**
+ * The AgentIO app's PKCE challenge (the SHA-256 of its verifier, base64url), or INVALID_PARAMS. The unlock
+ * route checks it before verifying the assertion, so a malformed one never spends the owner's challenge.
+ */
+export function handoffChallenge(challenge: unknown): string {
+  if (typeof challenge !== 'string' || !BASE64URL_32.test(challenge)) {
+    throw new CliError('INVALID_PARAMS', 'handoff.challenge must be 43 characters of base64url');
+  }
+  return challenge;
+}
+
+/** A one-time code for the AgentIO app, after a verified passkey sign-in; only the challenge's verifier redeems it. */
+export function mintHandoff(challenge: string): string {
+  const code = randomBytes(32).toString('base64url');
+  insert(handoffs, code, { challenge: handoffChallenge(challenge), expires: now() + HANDOFF_TTL_MS });
+  return code;
+}
+
+/** Spends the code, whatever the outcome (a bad verifier too), and passes only when the verifier hashes to its challenge. */
+export function redeemHandoff(code: unknown, verifier: unknown): void {
+  if (typeof code !== 'string') throw new CliError('INVALID_PARAMS', 'code and verifier are required');
+  const { challenge } = take(handoffs, code, BAD_HANDOFF);
+  if (typeof verifier !== 'string') throw new CliError('INVALID_PARAMS', 'code and verifier are required');
+  const hashed = createHash('sha256').update(verifier).digest();
+  if (!timingSafeEqual(hashed, Buffer.from(challenge, 'base64url'))) throw authFailed(BAD_HANDOFF);
 }
 
 /** Sends one page through the stored copy of the owner's pager URL; the link opens the hub's admin. */

@@ -5,10 +5,11 @@ import { MODEL_SCRIPT } from '../../../src/daemon/ui/assets';
 
 // Runs settings.js (as the page gets it) with stubbed browser globals and a scripted core.
 
+const IN_APP = readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/core.js'), 'utf8').match(/function inApp\(\) \{[^}]*\}/)![0];
 const SETTINGS = readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/settings.js'), 'utf8');
 const GUIDANCE = /^Nothing was added\. .*“Use a different passkey”.*turn off its passkey saving for this site\.$/;
 
-function setup(ceremonies: Array<any>, replies: Record<string, any> = {}) {
+function setup(ceremonies: Array<any>, replies: Record<string, any> = {}, window: Record<string, unknown> = { PublicKeyCredential: {} }, passkeys: Array<any> = []) {
   const err = { textContent: '', hidden: true };
   const button = { textContent: 'Add a passkey', disabled: false };
   const els: Record<string, any> = { 'passkey-error': err, 'passkey-add': button };
@@ -17,14 +18,14 @@ function setup(ceremonies: Array<any>, replies: Record<string, any> = {}) {
   const toasts: string[] = [];
   let renders = 0;
   const names = ['document', 'window', 'location', 'navigator', 'state', 'api', 'passkeyCeremony', 'isIpHost', 'currentRoute', 'toast', 'render', 'listItem', 'pageHead'];
-  const factory = new Function(...names, `${MODEL_SCRIPT}\nconst $ = (id) => document.getElementById(id);\nconst VIEWS = {}, ACTIONS = {}, SUBMITS = {}, CHANGES = {};\n${SETTINGS}\nreturn { SUBMITS, passkeysSection };`);
+  const factory = new Function(...names, `${MODEL_SCRIPT}\n${IN_APP}\nconst $ = (id) => document.getElementById(id);\nconst VIEWS = {}, ACTIONS = {}, SUBMITS = {}, CHANGES = {};\n${SETTINGS}\nreturn { SUBMITS, passkeysSection };`);
   const api = async (path: string) => { seen.push(path); return replies[path] ?? { ok: true, body: {} }; };
   const fns = factory(
     { getElementById: (id: string) => els[id] },
-    { PublicKeyCredential: {} },
-    { hostname: 'hub.test' },
+    window,
+    { hostname: 'hub.test', origin: 'https://hub.test' },
     { userAgent: '' },
-    { passkeys: { passkeys: [], notify: null }, rows: [] },
+    { passkeys: { passkeys, notify: null }, rows: [] },
     api,
     async (kind: string, options: any) => { prompts.push([kind, options]); return ceremonies.shift(); },
     () => false,
@@ -153,5 +154,29 @@ describe('settings: passkey enrolment guidance', () => {
       expect(s.prompts).toHaveLength(step.prompts);
       expect(s.toasts).toEqual([]);
     }
+  });
+});
+
+describe('settings: passkeys inside the AgentIO app', () => {
+  const NOTE = 'Add passkeys in your browser: <a href="https://hub.test/ui" target="_blank" rel="noopener noreferrer">https://hub.test/ui</a>';
+  const listed = [{ id: 'pk1', name: 'Mac · Safari', createdAt: '2026-11-01T10:00:00Z', lastUsedAt: null }];
+
+  test('the app shows where to add passkeys instead of the form, and keeps the list and Remove', () => {
+    for (const window of [{}, { PublicKeyCredential: {} }, { passkeySignIn: async () => '' }]) {
+      const out = setup([], {}, { ...window, agentioCompanion: { ...window, present: true } }, listed).passkeysSection().__html;
+      expect(out).toContain(NOTE);
+      expect(out).not.toContain('data-submit="add-passkey"');
+      expect(out).not.toContain('Add a passkey');
+      expect(out).not.toContain("This browser can't make passkeys.");
+      expect(out).toContain('Mac · Safari');
+      expect(out).toContain('data-action="remove-passkey" data-id="pk1"');
+    }
+  });
+
+  test('a browser keeps the form and shows no note', () => {
+    const out = setup([], {}, { PublicKeyCredential: {} }, listed).passkeysSection().__html;
+    expect(out).toContain('data-submit="add-passkey"');
+    expect(out).not.toContain('Add passkeys in your browser');
+    expect(out).toContain('data-action="remove-passkey" data-id="pk1"');
   });
 });

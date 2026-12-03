@@ -65,6 +65,7 @@ docker logs -f agentio
 
 In the UI, Settings → Passkeys → Add asks for the passphrase once and registers a passkey. From then on the unlock page, or a sign-in to the UI, takes Face ID, Touch ID, a password manager or a security key. The authenticator must support the WebAuthn PRF extension (iCloud Keychain on Safari 18+, Chrome with Google Password Manager, 1Password, recent security keys); a passkey without PRF is refused when added.
 
+- **In the AgentIO macOS app.** "Unlock with passkey" (or "Sign in with passkey") opens a browser sheet (Touch ID there) and signs the app in. Add passkeys in a browser; the app's Settings links there.
 - **Per hub.** A passkey is tied to the hub's domain. `localhost` works for development; an IP address does not.
 - **When the hub restarts locked.** Pick a Pocket Pager profile in Settings. When the daemon starts locked it sends one page linking to `/ui`. The hub keeps a copy of that pager URL outside the vault; if it leaks, the worst case is that someone can page you.
 - **Stop keeping the passphrase on the host.** `AGENTIO_PASSPHRASE` works as before: set, the hub restarts unlocked and sends no page. Unset it and redeploy, and each restart needs one tap.

@@ -8,8 +8,9 @@ import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
 import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui';
 import {
-  relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies, ceremonyCounts,
+  relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies, ceremonyCounts, setClock,
 } from '../../src/daemon/passkeys';
+import { pkce } from '../helpers/pkce';
 import { loadPasskeys, passkeyStorePath, unwrapPassphrase } from '../../src/vault/passkey-store';
 import { loadVault, lockVault, saveVault, isVaultUnlocked, CURRENT_VAULT_VERSION } from '../../src/vault/vault';
 import { clearPassphraseCache } from '../../src/vault/passphrase';
@@ -51,6 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setClock(null);
   clearSessions();
   resetCeremonies();
 });
@@ -251,6 +253,222 @@ describe('passkey unlock', () => {
   });
 });
 
+describe('passkey handoff to the AgentIO app', () => {
+  const mint = (response: unknown, handoff: unknown, ip?: string) => post('/ui/api/passkeys/unlock', { response, handoff }, ip);
+  const redeem = (body: unknown, ip?: string) => post('/ui/api/passkeys/handoff', body, ip);
+
+  /** A passkey unlock with a handoff challenge: the code, after checking the reply carries nothing else. */
+  async function minted(auth: SoftAuthenticator, challenge: string, ip?: string): Promise<string> {
+    const res = await mint(await assertion(auth, ip), { challenge }, ip);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    const body: any = await res.json();
+    expect(Object.keys(body)).toEqual(['code']);
+    return body.code;
+  }
+
+  test('a verified assertion with a handoff unlocks the vault and answers a code, with no cookie', async () => {
+    const auth = await enrolled();
+    const { challenge } = pkce();
+    expect(isVaultUnlocked()).toBe(false);
+    const code = await minted(auth, challenge);
+    expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(code).not.toBe(challenge);
+    expect(isVaultUnlocked()).toBe(true);
+    expect(ceremonyCounts().handoffs).toBe(1);
+    // Minting is not a sign-in: no session exists yet.
+    expect(await (await call('/ui/api/session')).json()).toMatchObject({ authenticated: false, locked: false });
+  });
+
+  test('the right verifier redeems the code for a session, once', async () => {
+    const auth = await enrolled();
+    const { verifier, challenge } = pkce();
+    const code = await minted(auth, challenge);
+    const res = await redeem({ code, verifier });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    const cookie = cookieOf(res);
+    expect(cookie).not.toBe('');
+    expect(await (await call('/ui/api/session', { headers: { cookie } })).json()).toMatchObject({ authenticated: true, locked: false });
+    expect(ceremonyCounts().handoffs).toBe(0);
+
+    const again = await redeem({ code, verifier });
+    expect(again.status).toBe(401);
+    expect(cookieOf(again)).toBe('');
+  });
+
+  test('on an already unlocked vault, a handoff still answers a code and no cookie', async () => {
+    const auth = await enrolled();
+    process.env.AGENTIO_PASSPHRASE = PW;
+    const { verifier, challenge } = pkce();
+    const code = await minted(auth, challenge);
+    expect((await redeem({ code, verifier })).status).toBe(200);
+  });
+
+  test('a wrong verifier is refused and spends the code: the right one cannot follow', async () => {
+    const auth = await enrolled();
+    const { verifier, challenge } = pkce();
+    const code = await minted(auth, challenge, '192.0.2.90');
+    // The challenge itself is not the verifier: a code caught with its challenge is useless.
+    for (const [i, wrong] of [challenge, pkce().verifier].entries()) {
+      const c = i === 0 ? code : await minted(auth, challenge, '192.0.2.91');
+      const res = await redeem({ code: c, verifier: wrong }, `192.0.2.${92 + i}`);
+      expect(res.status).toBe(401);
+      expect(cookieOf(res)).toBe('');
+      const body: any = await res.json();
+      expect(body).toMatchObject({ code: 'AUTH_FAILED', error: 'This sign-in code is not valid' });
+      const after = await redeem({ code: c, verifier }, `192.0.2.${94 + i}`);
+      expect(after.status).toBe(401);
+      expect(cookieOf(after)).toBe('');
+    }
+  });
+
+  test('a verifier that is not a string is 400 and spends the code', async () => {
+    const auth = await enrolled();
+    const { verifier, challenge } = pkce();
+    const code = await minted(auth, challenge);
+    const bad = await redeem({ code, verifier: null }, '192.0.2.100');
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as any).code).toBe('INVALID_PARAMS');
+    expect(cookieOf(bad)).toBe('');
+    const after = await redeem({ code, verifier }, '192.0.2.101');
+    expect(after.status).toBe(401);
+    expect(cookieOf(after)).toBe('');
+  });
+
+  test('an expired code is refused', async () => {
+    const auth = await enrolled();
+    let t = Date.now();
+    setClock(() => t);
+    const { verifier, challenge } = pkce();
+    const code = await minted(auth, challenge);
+    t += 60_000 + 1;
+    const res = await redeem({ code, verifier });
+    expect(res.status).toBe(401);
+    expect(cookieOf(res)).toBe('');
+  });
+
+  test('an unknown code is 401, whatever the verifier; a code that is not a string is 400', async () => {
+    await enrolled();
+    process.env.AGENTIO_PASSPHRASE = PW;
+    const { verifier } = pkce();
+    let n = 0;
+    for (const code of ['', 'nope', Buffer.alloc(32, 1).toString('base64url')]) {
+      expect((await redeem({ code, verifier }, `192.0.2.${110 + n++}`)).status).toBe(401);
+    }
+    for (const body of [{ code: 'x' }, { code: 'x', verifier: null }]) {
+      expect((await redeem(body, `192.0.2.${110 + n++}`)).status).toBe(401);
+    }
+    for (const body of [{}, { verifier }, { code: 1, verifier }, { code: null, verifier }, { code: ['x'], verifier: [verifier] }]) {
+      const res = await redeem(body, `192.0.2.${110 + n++}`);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+      expect(cookieOf(res)).toBe('');
+    }
+  });
+
+  test('a vault locked between mint and redeem is 503, and the code is spent', async () => {
+    const auth = await enrolled();
+    const { verifier, challenge } = pkce();
+    const code = await minted(auth, challenge);
+    lockVault();
+    const locked = await redeem({ code, verifier });
+    expect(locked.status).toBe(503);
+    expect(((await locked.json()) as any).code).toBe('VAULT_LOCKED');
+    expect(cookieOf(locked)).toBe('');
+    expect((await post('/ui/api/unlock', { passphrase: PW }, '192.0.2.120')).status).toBe(200);
+    expect((await redeem({ code, verifier }, '192.0.2.121')).status).toBe(401);
+  });
+
+  test('redeeming counts on the unlock limiter: shared with passphrase and passkey unlock', async () => {
+    await enrolled();
+    const { verifier } = pkce();
+    for (let i = 0; i < 3; i++) expect((await post('/ui/api/unlock', { passphrase: 'wrong' })).status).toBe(401);
+    for (let i = 0; i < 2; i++) expect((await redeem({ code: 'guess', verifier })).status).toBe(401);
+    const sixth = await redeem({ code: 'guess', verifier });
+    expect(sixth.status).toBe(429);
+    expect(((await sixth.json()) as any).code).toBe('RATE_LIMITED');
+    expect((await post('/ui/api/passkeys/unlock', { response: { nonsense: true } })).status).toBe(429);
+    // Another address is unaffected.
+    expect((await redeem({ code: 'guess', verifier }, '203.0.113.9')).status).toBe(401);
+  });
+
+  test('a malformed handoff is 400 before verification: no code, vault locked, the assertion still good', async () => {
+    const auth = await enrolled();
+    const good = pkce().challenge;
+    const bad: unknown[] = [
+      null, 'x', 42, true, [good], {}, { challenge: null }, { challenge: 42 }, { challenge: [good] },
+      { challenge: '' }, { challenge: good.slice(0, 42) }, { challenge: good + 'A' }, { challenge: `${good.slice(0, 42)}=` },
+      { challenge: `${good.slice(0, 42)}+` }, { challenge: `${good.slice(0, 42)}/` }, { challenge: ` ${good.slice(1)}` },
+    ];
+    const response = await assertion(auth);
+    for (const [i, handoff] of bad.entries()) {
+      const res = await mint(response, handoff, `192.0.2.${130 + i}`);
+      expect([handoff, res.status]).toEqual([handoff, 400]);
+      const text = await res.text();
+      expect(JSON.parse(text).code).toBe('INVALID_PARAMS');
+      expect(res.headers.get('set-cookie')).toBeNull();
+    }
+    expect(ceremonyCounts()).toMatchObject({ authentications: 1, handoffs: 0 });
+    expect(isVaultUnlocked()).toBe(false);
+    // The owner's challenge was never consumed: the same assertion still unlocks.
+    expect((await unlockWith(response, '192.0.2.160')).status).toBe(200);
+  });
+
+  test('no code without a verified assertion', async () => {
+    const auth = await enrolled();
+    const { challenge } = pkce();
+    const options = await post('/ui/api/passkeys/unlock/options', {}, '192.0.2.170');
+    const foreign = await auth.get(await options.json(), 'http://evil');
+    const noUv = await auth.get(await (await post('/ui/api/passkeys/unlock/options', {}, '192.0.2.171')).json(), ORIGIN, { uv: false });
+    const replayed = await assertion(auth, '192.0.2.172');
+    expect((await unlockWith(replayed, '192.0.2.173')).status).toBe(200);
+    lockVault();
+    clearSessions();
+    for (const [i, response] of [{ nonsense: true }, foreign, noUv, replayed].entries()) {
+      const res = await mint(response, { challenge }, `192.0.2.${174 + i}`);
+      expect(res.status).toBe(401);
+      // An error body's `code` is the error code, never a handoff code.
+      expect(((await res.json()) as any).code).toBe('AUTH_FAILED');
+      expect(res.headers.get('set-cookie')).toBeNull();
+    }
+    expect(ceremonyCounts().handoffs).toBe(0);
+    expect(isVaultUnlocked()).toBe(false);
+  });
+
+  test('a stale passkey with a handoff gets the stale message and no code', async () => {
+    const auth = await enrolled();
+    process.env.AGENTIO_PASSPHRASE = PW;
+    const contents = await loadVault();
+    process.env.AGENTIO_PASSPHRASE = 'brand-new-passphrase-456';
+    clearPassphraseCache();
+    await saveVault(contents);
+    delete process.env.AGENTIO_PASSPHRASE;
+    lockVault();
+    const res = await mint(await assertion(auth), { challenge: pkce().challenge });
+    expect(res.status).toBe(401);
+    expect(JSON.stringify(await res.json())).toContain('This passkey was set up before the passphrase changed.');
+    expect(ceremonyCounts().handoffs).toBe(0);
+  });
+
+  test('no response carries the verifier, and failures do not echo the code', async () => {
+    const auth = await enrolled();
+    const { verifier, challenge } = pkce();
+    const minting = await mint(await assertion(auth), { challenge });
+    const mintText = await minting.text();
+    const code = JSON.parse(mintText).code;
+    const wrong = await redeem({ code, verifier: pkce().verifier }, '192.0.2.180');
+    const ok = await (async () => {
+      const c = await minted(auth, challenge, '192.0.2.181');
+      return redeem({ code: c, verifier }, '192.0.2.182');
+    })();
+    const texts = [mintText, JSON.stringify([...minting.headers])];
+    for (const res of [wrong, ok]) texts.push(await res.text(), JSON.stringify([...res.headers]));
+    for (const t of texts) expect(t).not.toContain(verifier);
+    for (const t of texts.slice(2)) expect(t).not.toContain(code);
+  });
+});
+
 describe('adversarial inputs', () => {
   test('unlock needs an object `response`; the bare assertion is refused', async () => {
     const auth = await enrolled();
@@ -269,7 +487,7 @@ describe('adversarial inputs', () => {
   test('a JSON body that is not an object is 400 on every public route, never a 500', async () => {
     await enrolled();
     let n = 0;
-    for (const path of ['/ui/api/unlock', '/ui/api/passkeys/unlock/options', '/ui/api/passkeys/unlock']) {
+    for (const path of ['/ui/api/unlock', '/ui/api/passkeys/unlock/options', '/ui/api/passkeys/unlock', '/ui/api/passkeys/handoff']) {
       for (const body of ['null', '42', '"x"', '[]', 'true']) {
         const res = await post(path, body, `192.0.2.${150 + n++}`);
         expect(res.status).toBe(400);

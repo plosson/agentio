@@ -8,6 +8,9 @@ import {
   requestOptionsFromJSON,
   credentialToJSON,
   passkeyNameGuess,
+  parseHandoffHash,
+  handoffCallback,
+  parseBridgeReply,
   accessCell,
   accountShown,
   accessLevel,
@@ -938,5 +941,138 @@ describe('passkey helpers', () => {
     expect(passkeyNameGuess(firefox)).toBe('Linux · Firefox');
     expect(passkeyNameGuess('')).toBe('This device');
     expect(passkeyNameGuess('curl/8.0')).toBe('This device');
+  });
+});
+
+describe('passkey sign-in for the AgentIO app', () => {
+  const CHALLENGE = 'A'.repeat(20) + '-_' + 'z9'.repeat(10) + 'Q';
+  const STATE = 'abcdefghij_-0123456789';
+  const CODE = 'c'.repeat(42) + '_';
+  const VERIFIER = 'v'.repeat(41) + '-0';
+  const hash = (c: string = CHALLENGE, s: string = STATE) => `#passkey-handoff?challenge=${c}&state=${s}`;
+  const FAILED = { error: 'The AgentIO app could not sign in with a passkey.' };
+
+  test('the fixtures have the lengths the app uses', () => {
+    expect([CHALLENGE.length, STATE.length, CODE.length, VERIFIER.length]).toEqual([43, 22, 43, 43]);
+  });
+
+  test('parseHandoffHash takes exactly the hash the app opens', () => {
+    expect(parseHandoffHash(hash())).toEqual({ challenge: CHALLENGE, state: STATE });
+  });
+
+  test('parseHandoffHash refuses wrong lengths, the standard alphabet, padding and escapes', () => {
+    const c = CHALLENGE;
+    const s = STATE;
+    const bad = [
+      hash(c.slice(1)), hash(c + 'A'), hash(c, s.slice(1)), hash(c, s + 'A'), hash('', s), hash(c, ''),
+      hash(c.slice(1) + '+'), hash(c.slice(1) + '/'), hash(c.slice(1) + '='), hash(c, s.slice(1) + '+'),
+      hash(c, s.slice(1) + '/'), hash(c, s.slice(1) + '='), hash(c.slice(3) + '%41'), hash(c, s.slice(3) + '%41'),
+      hash(c.slice(1) + ' '), hash(c, s.slice(1) + '.'), hash(c.slice(1) + 'é'),
+    ];
+    for (const h of bad) expect([h, parseHandoffHash(h)]).toEqual([h, null]);
+  });
+
+  test('parseHandoffHash refuses missing, extra, duplicated and reordered parameters', () => {
+    const bad = [
+      `#passkey-handoff?challenge=${CHALLENGE}`,
+      `#passkey-handoff?state=${STATE}`,
+      '#passkey-handoff',
+      '#passkey-handoff?',
+      `${hash()}&x=1`,
+      `${hash()}&`,
+      `${hash()}&state=${STATE}`,
+      `#passkey-handoff?challenge=${CHALLENGE}&challenge=${CHALLENGE}&state=${STATE}`,
+      `#passkey-handoff?state=${STATE}&challenge=${CHALLENGE}`,
+      `#passkey-handoff?x=1&challenge=${CHALLENGE}&state=${STATE}`,
+      `#passkey-handoff?challenge=${CHALLENGE}&&state=${STATE}`,
+      `#passkey-handoff?Challenge=${CHALLENGE}&state=${STATE}`,
+      `#passkey-handoff?challenge=${CHALLENGE};state=${STATE}`,
+      `${hash()}#more`,
+    ];
+    for (const h of bad) expect([h, parseHandoffHash(h)]).toEqual([h, null]);
+  });
+
+  test('parseHandoffHash refuses anything that is not that hash', () => {
+    const bad: unknown[] = [
+      hash().slice(1), `/ui${hash()}`, `#/passkey-handoff?challenge=${CHALLENGE}&state=${STATE}`,
+      `#passkey-handoffx?challenge=${CHALLENGE}&state=${STATE}`, `#passkey-handoff&challenge=${CHALLENGE}&state=${STATE}`,
+      `##passkey-handoff?challenge=${CHALLENGE}&state=${STATE}`, ` ${hash()}`, `${hash()} `, `${hash()}\n`,
+      '#settings', '', null, undefined, 42, { toString: () => hash() }, [hash()],
+    ];
+    for (const h of bad) expect([h, parseHandoffHash(h as string)]).toEqual([h, null]);
+  });
+
+  test('handoffCallback builds exactly the two URLs the app accepts', () => {
+    expect(handoffCallback({ code: CODE }, STATE)).toBe(`agentio-companion://passkey?code=${CODE}&state=${STATE}`);
+    expect(handoffCallback({ error: 'cancelled' }, STATE)).toBe(`agentio-companion://passkey?error=cancelled&state=${STATE}`);
+    const url = new URL(handoffCallback({ code: CODE }, STATE)!);
+    expect([url.protocol, url.host, url.hash, [...url.searchParams.keys()]]).toEqual(['agentio-companion:', 'passkey', '', ['code', 'state']]);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ code: CODE, state: STATE });
+  });
+
+  test('handoffCallback gives no URL for a state that is not 22 characters of base64url', () => {
+    const bad: unknown[] = [STATE.slice(1), STATE + 'A', '', STATE.slice(1) + '+', STATE.slice(1) + '=', STATE.slice(1) + '#',
+      `${STATE}&code=${CODE}`, `${STATE.slice(2)}%26`, null, undefined, 22, [STATE], { toString: () => STATE }];
+    for (const state of bad) {
+      expect([state, handoffCallback({ code: CODE }, state as string)]).toEqual([state, null]);
+      expect([state, handoffCallback({ error: 'cancelled' }, state as string)]).toEqual([state, null]);
+    }
+  });
+
+  test('handoffCallback gives no URL for a code that is not 43 characters of base64url', () => {
+    const bad: unknown[] = [CODE.slice(1), CODE + 'A', '', CODE.slice(1) + '+', CODE.slice(1) + '/', CODE.slice(1) + '=',
+      `${CODE.slice(13)}&state=${STATE.slice(0, 3)}`, CODE.slice(1) + '#', CODE.slice(1) + '\n', null, undefined, 43, [CODE]];
+    for (const code of bad) expect([code, handoffCallback({ code } as any, STATE)]).toEqual([code, null]);
+  });
+
+  test('handoffCallback gives no URL for any error but cancelled, a mix of both, or no result', () => {
+    const bad: unknown[] = [
+      { error: 'Cancelled' }, { error: 'cancelled&code=x' }, { error: '' }, { error: 'denied' }, { error: true },
+      { code: CODE, error: 'cancelled' }, { code: CODE, extra: 1 }, { error: 'cancelled', state: STATE }, {}, null, undefined, CODE,
+    ];
+    for (const result of bad) expect([result, handoffCallback(result as any, STATE)]).toEqual([result, null]);
+  });
+
+  test('handoffCallback never emits anything but the two shapes, whatever it is given', () => {
+    const pieces = ['', 'A', '+', '/', '=', '&', '?', '#', '%', 'code=', 'state=', 'error=cancelled', CODE, STATE, 'cancelled'];
+    const shapes = [/^agentio-companion:\/\/passkey\?code=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{22}$/, /^agentio-companion:\/\/passkey\?error=cancelled&state=[A-Za-z0-9_-]{22}$/];
+    let urls = 0;
+    for (const a of pieces) for (const b of pieces) for (const c of pieces) {
+      for (const result of [{ code: a + b }, { error: b + c }, { code: a, error: c }]) {
+        const out = handoffCallback(result as any, b + c);
+        if (out === null) continue;
+        urls++;
+        expect(shapes.some((shape) => shape.test(out))).toBe(true);
+      }
+    }
+    expect(urls).toBeGreaterThan(0);
+  });
+
+  test('parseBridgeReply reads the three replies the app sends', () => {
+    expect(parseBridgeReply(JSON.stringify({ code: CODE, verifier: VERIFIER }))).toEqual({ code: CODE, verifier: VERIFIER });
+    expect(parseBridgeReply('{"cancelled":true}')).toEqual({ cancelled: true });
+    expect(parseBridgeReply('{"error":"Another passkey sign-in is already open."}')).toEqual({ error: 'Another passkey sign-in is already open.' });
+  });
+
+  test('parseBridgeReply treats anything that is not a JSON string as an error, never a success', () => {
+    const bad: unknown[] = [{ code: CODE, verifier: VERIFIER }, null, undefined, 42, true, [JSON.stringify({ code: CODE, verifier: VERIFIER })],
+      '', 'not json', '{', 'null', '[]', '42', '"text"', 'true'];
+    for (const reply of bad) expect([reply, parseBridgeReply(reply)]).toEqual([reply, FAILED]);
+  });
+
+  test('parseBridgeReply refuses a code or verifier of the wrong shape and any mixed or extra field', () => {
+    const bad = [
+      {}, { code: CODE }, { verifier: VERIFIER }, { code: CODE.slice(1), verifier: VERIFIER }, { code: CODE, verifier: VERIFIER + 'A' },
+      { code: CODE.slice(1) + '+', verifier: VERIFIER }, { code: CODE, verifier: VERIFIER.slice(1) + '=' }, { code: 43, verifier: VERIFIER },
+      { code: CODE, verifier: VERIFIER, cancelled: true }, { code: CODE, verifier: VERIFIER, extra: 1 }, { code: CODE, verifier: VERIFIER, error: 'x' },
+      { cancelled: 'true' }, { cancelled: false }, { cancelled: 1 }, { cancelled: true, error: 'x' }, { cancelled: true, code: CODE },
+      { error: '' }, { error: '   ' }, { error: 42 }, { error: null }, { error: 'x'.repeat(201) }, { error: 'x', code: CODE },
+    ];
+    for (const body of bad) expect([body, parseBridgeReply(JSON.stringify(body))]).toEqual([body, FAILED]);
+  });
+
+  test('parseBridgeReply keeps a short error of the app, trimmed', () => {
+    expect(parseBridgeReply(JSON.stringify({ error: '  The sheet failed.  ' }))).toEqual({ error: 'The sheet failed.' });
+    expect(parseBridgeReply(JSON.stringify({ error: 'x'.repeat(200) }))).toEqual({ error: 'x'.repeat(200) });
   });
 });

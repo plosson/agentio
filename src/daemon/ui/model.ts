@@ -802,3 +802,61 @@ export function passkeyNameGuess(userAgent: string): string {
   if (system && browser) return `${system} · ${browser}`;
   return system || 'This device';
 }
+
+// ---------- Passkey sign-in for the AgentIO app ----------
+// The app's web view cannot use passkeys: it opens this page in a system sheet on
+// `#passkey-handoff?challenge=…&state=…`, the sheet signs in and calls the app back
+// with a one-time code, and the app hands the page that code with its PKCE verifier.
+
+/** 32 bytes as unpadded base64url: the app's challenge and verifier, and the hub's one-time code. */
+const BASE64URL_32 = /^[A-Za-z0-9_-]{43}$/;
+/** 16 bytes as unpadded base64url: the app's state. */
+const BASE64URL_16 = /^[A-Za-z0-9_-]{22}$/;
+const HANDOFF_HASH = /^#passkey-handoff\?challenge=([A-Za-z0-9_-]{43})&state=([A-Za-z0-9_-]{22})$/;
+const HANDOFF_CALLBACK = 'agentio-companion://passkey';
+const APP_SIGN_IN_FAILED = 'The AgentIO app could not sign in with a passkey.';
+const APP_ERROR_MAX = 200;
+
+/** The app's challenge and state from exactly `#passkey-handoff?challenge=<43>&state=<22>`; anything else is null. */
+export function parseHandoffHash(hash: string): { challenge: string; state: string } | null {
+  const match = typeof hash === 'string' ? HANDOFF_HASH.exec(hash) : null;
+  return match ? { challenge: match[1], state: match[2] } : null;
+}
+
+/**
+ * The URL that ends the app's sheet: `agentio-companion://passkey?code=<43>&state=<22>`, or
+ * `…?error=cancelled&state=<22>`. Any other input gives null, never another URL.
+ */
+export function handoffCallback(result: { code: string } | { error: 'cancelled' }, state: string): string | null {
+  if (!result || typeof result !== 'object' || typeof state !== 'string' || !BASE64URL_16.test(state)) return null;
+  const keys = Object.keys(result);
+  if (keys.length !== 1) return null;
+  const { code, error } = result as { code?: unknown; error?: unknown };
+  if (keys[0] === 'code' && typeof code === 'string' && BASE64URL_32.test(code)) return `${HANDOFF_CALLBACK}?code=${code}&state=${state}`;
+  if (keys[0] === 'error' && error === 'cancelled') return `${HANDOFF_CALLBACK}?error=cancelled&state=${state}`;
+  return null;
+}
+
+/**
+ * The app's answer to `passkeySignIn()`, a JSON string: `{ code, verifier }`, `{ cancelled: true }` or
+ * `{ error }` (a short text of the app's). Anything else, of any shape, is an error and never a success.
+ */
+export function parseBridgeReply(reply: unknown): { code: string; verifier: string } | { cancelled: true } | { error: string } {
+  const failed = { error: APP_SIGN_IN_FAILED };
+  if (typeof reply !== 'string') return failed;
+  let body: unknown;
+  try {
+    body = JSON.parse(reply);
+  } catch {
+    return failed;
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return failed;
+  const keys = Object.keys(body).sort().join(',');
+  const { code, verifier, cancelled, error } = body as Record<string, unknown>;
+  if (keys === 'code,verifier' && typeof code === 'string' && BASE64URL_32.test(code) && typeof verifier === 'string' && BASE64URL_32.test(verifier)) {
+    return { code, verifier };
+  }
+  if (keys === 'cancelled' && cancelled === true) return { cancelled: true };
+  if (keys === 'error' && typeof error === 'string' && error.trim() && error.trim().length <= APP_ERROR_MAX) return { error: error.trim() };
+  return failed;
+}

@@ -175,7 +175,7 @@ describe('page script: api()', () => {
   });
 
   test('401 on the PUBLIC_401 routes never probes', async () => {
-    for (const path of ['/ui/api/unlock', '/ui/api/passkeys/unlock']) {
+    for (const path of ['/ui/api/unlock', '/ui/api/passkeys/unlock', '/ui/api/passkeys/handoff']) {
       const s = sandbox({ replies: {
         [path]: { status: 401, json: { error: 'Wrong passphrase', suggestion: 'Retry' } },
         '/ui/api/session': { json: { authenticated: false, locked: true } },
@@ -185,6 +185,13 @@ describe('page script: api()', () => {
       expect(probeCalls(s)).toHaveLength(0);
       expect(s.unlocks).toEqual([]);
     }
+  });
+
+  test('503 on the handoff route is inline: a locked vault is the code\'s answer, not a lost session', async () => {
+    const s = sandbox({ replies: { '/ui/api/passkeys/handoff': { status: 503, json: { error: 'Vault is locked' } } } });
+    const r = await s.api('/ui/api/passkeys/handoff', { method: 'POST' });
+    expect(r).toMatchObject({ lost: false, status: 503, error: 'Vault is locked' });
+    expect(s.unlocks).toEqual([]);
   });
 
   test('a path that merely starts like a public route is not public', async () => {

@@ -37,6 +37,11 @@ const isSession = (service) => Boolean(PLUGIN_METADATA[service]?.session);
 function addableServices() {
   return Object.entries(PLUGIN_METADATA).filter(([, m]) => m.addable).map(([id]) => id);
 }
+/** True inside AgentIO Companion, whose bridge exists before the page's scripts run. */
+function inApp() {
+  return window.agentioCompanion?.present === true;
+}
+
 /**
  * Inside AgentIO Companion, a service is added by the app, in its terminal sheet. True when the app
  * took it; false when the page should show the command instead.
@@ -231,9 +236,10 @@ function systemPage({ title, why, action, details = '' }) {
  * check still lands right. Any other 401 is the call's own answer (a wrong
  * passphrase, a passkey that did not verify) and comes back for the caller to
  * show inline. The public routes in PUBLIC_401 never count as `lost`: they
- * need no session, so the probe would say nothing about their 401.
+ * need no session, so the probe would say nothing about their 401 (for the
+ * handoff, a code that is not valid).
  */
-const PUBLIC_401 = ['/ui/api/unlock', '/ui/api/passkeys/unlock'];
+const PUBLIC_401 = ['/ui/api/unlock', '/ui/api/passkeys/unlock', '/ui/api/passkeys/handoff'];
 
 async function api(path, options = {}) {
   let res;
