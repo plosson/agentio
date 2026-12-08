@@ -19,6 +19,7 @@ const SERVICE_ORDER = [
   'confluence',
   'discourse',
   'dropbox',
+  'elastic',
   'falco',
   'gcal',
   'gchat',

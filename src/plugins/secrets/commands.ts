@@ -4,6 +4,7 @@ import { requireProfile } from '../../utils/client-factory';
 import { CliError, handleError } from '../../utils/errors';
 import { addExamples } from '../../utils/command-tree';
 import { addJsonOption } from '../../utils/output';
+import { runAttached } from '../../utils/external-cli';
 import { createProfileCommands } from '../../utils/profile-commands';
 import { enforceWriteAccess } from '../../utils/read-only';
 import { promptHidden, readStdinRaw } from '../../utils/stdin';
@@ -11,7 +12,6 @@ import { addProfileWithSetup } from '../profile-host';
 import type { SetupContext, SetupResult } from '../../plugin-sdk';
 import type { ProfileAddOptions } from '../types';
 import { parseDotenv } from './dotenv';
-import { runWithSecrets } from './exec';
 import { printSecrets } from './output';
 import { loadSecrets, missingKeyError, SERVICE, updateSecrets, validateKey } from './store';
 import type { SecretsCredentials } from './types';
@@ -184,7 +184,7 @@ export function registerSecretsCommands(program: Command): Command {
             throw new CliError('INVALID_PARAMS', 'No command to run', 'Usage: agentio secrets exec --profile <name> -- <command> [args...]');
           }
           const profile = await requireProfile(SERVICE, options.profile);
-          process.exit(await runWithSecrets(command, await loadSecrets(profile)));
+          process.exit(await runAttached(command, await loadSecrets(profile)));
         } catch (error) {
           handleError(error);
         }
