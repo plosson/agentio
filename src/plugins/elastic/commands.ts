@@ -46,18 +46,36 @@ export interface ElasticProfileAddOptions extends ProfileAddOptions {
   cloudApiKey?: string;
 }
 
+/** Asked first in a terminal, so only the questions for what is chosen follow. */
+export const CONNECTION_INPUT: InputSpec = {
+  label: 'What do you want to connect?', kind: 'choice', default: 'elasticsearch',
+  choices: [
+    { value: 'elasticsearch', label: 'Elasticsearch: search and documents, on Elastic Cloud or your own server' },
+    { value: 'cloud', label: 'Elastic Cloud API: your deployments and projects' },
+    { value: 'kibana', label: 'Kibana: its API' },
+    { value: 'several', label: 'Several of these, in one profile' },
+  ],
+};
+
+/** How an endpoint's questions are asked: not at all, with an empty answer skipping it, or required. */
+type Ask = 'skip' | 'optional' | 'required';
+
+/** The question as asked for `ask`: a required one says nothing about skipping. */
+function asked(spec: InputSpec, ask: Ask, requiredHelp: string): InputSpec {
+  return ask === 'required' ? { ...spec, required: true, help: requiredHelp } : spec;
+}
+
 /**
- * One endpoint, from its flags or its questions. Once any connection flag is given, the questions of
- * the endpoints left out are skipped, so a script is never stopped by one; a key is still asked for
- * when only its URL is given, so it can stay out of shell history.
+ * One endpoint, from its flags or its questions. A key is still asked for when only its URL is given,
+ * so it can stay out of shell history.
  */
 async function endpoint(
   context: SetupContext,
   specs: { url: InputSpec; key: InputSpec },
   given: { url?: string; key?: string },
-  flagsGiven: boolean,
+  ask: Ask,
 ): Promise<ElasticEndpoint | undefined> {
-  const url = given.url !== undefined || !flagsGiven ? await answerOrAsk(context, specs.url, given.url) : '';
+  const url = given.url !== undefined || ask !== 'skip' ? await answerOrAsk(context, specs.url, given.url) : '';
   if (!url) {
     if (given.key !== undefined) throw new CliError('INVALID_PARAMS', `${specs.key.label} given without ${specs.url.label}`, `Add the ${specs.url.label}`);
     return undefined;
@@ -68,10 +86,23 @@ async function endpoint(
 export async function elasticProfileAdd(options: ElasticProfileAddOptions, context: SetupContext): Promise<SetupResult<ElasticCredentials>> {
   const flagsGiven = [options.esUrl, options.esApiKey, options.kibanaUrl, options.kibanaApiKey, options.cloudUrl, options.cloudApiKey]
     .some((value) => value !== undefined);
-  const elasticsearch = await endpoint(context, { url: ES_URL_INPUT, key: ES_KEY_INPUT }, { url: options.esUrl, key: options.esApiKey }, flagsGiven);
-  const kibana = await endpoint(context, { url: KIBANA_URL_INPUT, key: KIBANA_KEY_INPUT }, { url: options.kibanaUrl, key: options.kibanaApiKey }, flagsGiven);
+  // Once any connection flag is given nothing else is asked, so a script is never stopped by a question.
+  const choice = flagsGiven ? undefined : await context.ask(CONNECTION_INPUT);
+  const askFor = (name: EndpointName): Ask => (choice === 'several' ? 'optional' : choice === name ? 'required' : 'skip');
 
-  const cloudKey = options.cloudApiKey !== undefined || !flagsGiven ? await answerOrAsk(context, CLOUD_KEY_INPUT, options.cloudApiKey) : '';
+  const esAsk = askFor('elasticsearch');
+  const elasticsearch = await endpoint(context,
+    { url: asked(ES_URL_INPUT, esAsk, 'For example https://my-cluster.es.eu-west-1.aws.elastic.cloud'), key: ES_KEY_INPUT },
+    { url: options.esUrl, key: options.esApiKey }, esAsk);
+  const kibanaAsk = askFor('kibana');
+  const kibana = await endpoint(context,
+    { url: asked(KIBANA_URL_INPUT, kibanaAsk, 'For example https://my-cluster.kb.eu-west-1.aws.elastic.cloud'), key: KIBANA_KEY_INPUT },
+    { url: options.kibanaUrl, key: options.kibanaApiKey }, kibanaAsk);
+
+  const cloudAsk = askFor('cloud');
+  const cloudKey = options.cloudApiKey !== undefined || cloudAsk !== 'skip'
+    ? await answerOrAsk(context, asked(CLOUD_KEY_INPUT, cloudAsk, 'Create one in Elastic Cloud: Organization, then API keys'), options.cloudApiKey)
+    : '';
   if (!cloudKey && options.cloudUrl !== undefined) {
     throw new CliError('INVALID_PARAMS', 'Elastic Cloud API URL given without an Elastic Cloud API key', 'Add --cloud-api-key');
   }
