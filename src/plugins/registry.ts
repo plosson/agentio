@@ -4,6 +4,7 @@ import claude from './claude';
 import confluence from './confluence';
 import discourse from './discourse';
 import dropbox from './dropbox';
+import elastic from './elastic';
 import falco from './falco';
 import gcal from './google/gcal';
 import gchat from './google/gchat';
@@ -42,6 +43,7 @@ export const SERVICE_PLUGINS = [
   confluence,
   discourse,
   dropbox,
+  elastic,
   falco,
   gcal,
   gchat,

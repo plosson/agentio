@@ -84,6 +84,7 @@ const SERVICE_USE = {
   sql: 'A database', secrets: 'API keys and tokens', rss: 'Feeds', gscript: 'Scripts', falco: 'Accounting and invoices',
   kite: 'Pages you share', pagerio: 'Alerts on your iPhone and Mac', picsi: 'Face swaps on images',
   jev: 'Yes/no answers for scripts', memory: 'Facts from your documents', claude: 'Ask Claude', chatgpt: 'Ask ChatGPT',
+  elastic: 'Search, Kibana and Elastic Cloud',
 };
 
 /** An empty vault: a welcome, the services to start with, then connecting a machine. */

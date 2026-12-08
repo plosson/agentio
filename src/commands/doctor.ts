@@ -9,7 +9,7 @@ import { addExamples } from '../utils/command-tree';
 import { hub, isRemoteMode, remoteCanManageProfiles, remoteProfiles } from '../auth/remote';
 import { getCredentials } from '../auth/token-store';
 import { listProfileRefs, type ProfileRef } from '../config/config-manager';
-import { CLAUDE_CLI, CODEX_CLI, whichOnPath, type CliTool } from '../utils/external-cli';
+import { CLAUDE_CLI, CODEX_CLI, ELASTIC_CLI, whichOnPath, type CliTool } from '../utils/external-cli';
 import { authExpiryStatus, authExpiresAt, type SpotifyCredentials } from '../plugins/spotify/types';
 
 export interface Check {
@@ -140,7 +140,7 @@ export async function checkCli(tool: CliTool, service: string, services: Set<str
 /** The CLI checks, for the services `profiles` holds. */
 export async function cliChecks(profiles: ProfileRef[]): Promise<Check[]> {
   const services = new Set(profiles.map((r) => r.service));
-  const found = await Promise.all([checkCli(CLAUDE_CLI, 'claude', services), checkCli(CODEX_CLI, 'chatgpt', services)]);
+  const found = await Promise.all([checkCli(CLAUDE_CLI, 'claude', services), checkCli(CODEX_CLI, 'chatgpt', services), checkCli(ELASTIC_CLI, 'elastic', services)]);
   return found.filter((c): c is Check => c !== null);
 }
 

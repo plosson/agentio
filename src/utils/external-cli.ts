@@ -1,9 +1,9 @@
 import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
+import { constants, tmpdir } from 'os';
 import { join } from 'path';
 import { CliError } from './errors';
 
-/** A vendor CLI agentio runs prompts through; never installed by agentio. */
+/** A vendor CLI agentio runs with a profile's credentials; never installed by agentio. */
 export interface CliTool {
   command: string;
   displayName: string;
@@ -12,6 +12,7 @@ export interface CliTool {
 
 export const CLAUDE_CLI: CliTool = { command: 'claude', displayName: 'Claude Code', install: 'curl -fsSL https://claude.ai/install.sh | bash' };
 export const CODEX_CLI: CliTool = { command: 'codex', displayName: 'Codex', install: 'npm i -g @openai/codex' };
+export const ELASTIC_CLI: CliTool = { command: 'elastic', displayName: 'Elastic CLI', install: 'npm i -g @elastic/cli' };
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
@@ -19,7 +20,7 @@ const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 export function missingCliError(tool: CliTool): CliError {
   return new CliError(
     'CONFIG_ERROR',
-    `The ${tool.command} CLI (${tool.displayName}) is not installed on this machine; agentio runs prompts through it`,
+    `The ${tool.command} CLI (${tool.displayName}) is not installed on this machine; agentio runs it with the profile's credentials`,
     `Install it with \`${tool.install}\`, check with \`${tool.command} --version\`, then run the same agentio command again`,
   );
 }
@@ -94,4 +95,28 @@ export async function runExternalCli(tool: CliTool, options: RunExternalCliOptio
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Run `command` with this process's environment plus `values` (which win),
+ * sharing stdin, stdout and stderr. Returns the exit code to end with: the
+ * child's own, or 128 + the signal number when a signal killed it, as a shell does.
+ */
+export async function runAttached(command: string[], values: Map<string, string>): Promise<number> {
+  let child: ReturnType<typeof Bun.spawn>;
+  try {
+    child = Bun.spawn(command, {
+      stdio: ['inherit', 'inherit', 'inherit'],
+      env: { ...process.env, ...Object.fromEntries(values) },
+    });
+  } catch (error) {
+    throw new CliError(
+      'NOT_FOUND',
+      `Cannot run ${command[0]}: ${error instanceof Error ? error.message : String(error)}`,
+      'Check the command name and PATH',
+    );
+  }
+  const code = await child.exited;
+  if (child.signalCode) return 128 + (constants.signals[child.signalCode as keyof typeof constants.signals] ?? 0);
+  return code;
 }

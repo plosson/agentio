@@ -2,7 +2,7 @@
 
 For each plugin: how it signs in, whose app or key it uses, what the vault stores, and what's needed before wide or commercial use.
 
-**Last reviewed:** 2026-11-27. Update this file whenever a plugin's authentication changes, or a plugin is added or removed.
+**Last reviewed:** 2026-12-08. Update this file whenever a plugin's authentication changes, or a plugin is added or removed.
 
 ## Summary
 
@@ -26,6 +26,7 @@ For each plugin: how it signs in, whose app or key it uses, what the vault store
 | pagerio | The user's secret pager URL; posting to it sends the page | **The user's own Pocket Pager account**, no app | No | Anyone with the URL can page its owner |
 | claude | A `claude setup-token` token or an Anthropic API key, given only to the user's own `claude` CLI | **The user's own subscription or key** | No | Needs the `claude` CLI where the command runs |
 | chatgpt | OAuth 2.0 with PKCE, browser, `localhost:1455/auth/callback`, with **OpenAI's Codex client**; or an OpenAI API key. Prompts run through the user's own `codex` CLI | **OpenAI's public Codex client** for the sign-in; the user's own account or key | No | Uses Codex's OAuth client outside codex. Needs the `codex` CLI where the command runs |
+| elastic | API keys for Elasticsearch, Kibana and Elastic Cloud, each with its URL, given only to the user's own `elastic` CLI | **Created by the user in Kibana or Elastic Cloud** | No | Needs the `elastic` CLI where the command runs. It is a technical preview |
 | jev | TypeSafe API key, sent as a Bearer token | **Created by the user at console.typesafe.ai** | No | None |
 | falco | The user's own Horus email and password, plus optional 2FA; the vault keeps only the refresh token | **The user's own account**, no app | No | Check that Horus's terms allow a third-party tool |
 | sql | Database connection URL (PostgreSQL, MySQL, SQLite) | **The user's own database** | No | None |
@@ -671,6 +672,34 @@ Asks ChatGPT a prompt by running the user's own `codex` CLI. agentio never insta
 **Remote mode:** agents receive the credential without the refresh token, so they cannot rotate the chain. The `codex` CLI must be installed on the agent's machine. `agentio doctor` warns when it is not.
 
 **What's needed:** the `codex` CLI (`npm i -g @openai/codex`), and a ChatGPT account or an OpenAI API key.
+
+---
+
+## Elastic
+
+**Code:** `src/plugins/elastic/`
+
+Runs the user's own `elastic` CLI ([`@elastic/cli`](https://github.com/elastic/cli)) with a connection from the vault: `agentio elastic <args>` runs `elastic <args>`. agentio never installs it and never calls Elastic itself.
+
+**Sign-in:** API keys, given to `agentio elastic profile add`. A profile holds one or more of these connections:
+- Elasticsearch: a URL and an API key (`--es-url`, `--es-api-key`).
+- Kibana: a URL and an API key (`--kibana-url`, `--kibana-api-key`).
+- Elastic Cloud: an API key (`--cloud-api-key`), for the public API at `https://api.elastic-cloud.com` unless `--cloud-url` names another.
+- In a terminal, each connection is asked for, and an empty URL skips it. Once any flag is given, nothing else is asked, except the API key of a URL given without one, so the key can stay out of shell history.
+- Keys are not checked until the first command. Username and password sign-in is not offered.
+
+**How the CLI runs:**
+- agentio writes a configuration file with one context, `agentio`, into a temporary directory, readable only by the user and removed afterwards. `ELASTIC_CLI_CONFIG_FILE` points `elastic` to it, so `~/.elasticrc*` is not read.
+- The file holds the URLs and only names the keys, as `$(env:AGENTIO_ELASTIC_ES_API_KEY)`, `$(env:AGENTIO_ELASTIC_KIBANA_API_KEY)` and `$(env:AGENTIO_ELASTIC_CLOUD_API_KEY)`. The keys reach `elastic` as these environment variables, so no key is written to disk.
+- The context sets `allow_context_override: false`. agentio also refuses `elastic config`, `--config-file`, `--use-context` and `--show-credentials` before anything runs: they would bypass the profile or print its keys.
+- `elastic` shares the terminal: its output, its exit code and its questions are unchanged.
+- agentio cannot tell `elastic`'s reads from its writes, so a read-only profile runs no command.
+
+**What the vault stores:** for each connection, its URL and API key.
+
+**Remote mode:** agents with a key that covers the profile receive the whole credential, keys included. The `elastic` CLI must be installed on the agent's machine. `agentio doctor` warns when it is not.
+
+**What's needed:** the `elastic` CLI (`npm i -g @elastic/cli`), and an API key for each connection. Give the key the least access the agent needs.
 
 ---
 
