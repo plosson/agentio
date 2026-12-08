@@ -685,7 +685,8 @@ Calls the Elasticsearch, Kibana and Elastic Cloud REST APIs over HTTP. Nothing e
 - Elasticsearch: a URL and an API key (`--es-url`, `--es-api-key`).
 - Kibana: a URL and an API key (`--kibana-url`, `--kibana-api-key`).
 - Elastic Cloud: an API key (`--cloud-api-key`), for the public API at `https://api.elastic-cloud.com` unless `--cloud-url` names another.
-- In a terminal, each connection is asked for, and an empty URL skips it. Once any flag is given, nothing else is asked, except the API key of a URL given without one, so the key can stay out of shell history.
+- In a terminal, the first question is what to connect: Elasticsearch (search and documents, on Elastic Cloud or a server of the user's), the Elastic Cloud API (deployments and projects), Kibana, or several of these. Only the questions for that choice follow. With several, an empty URL or key skips that connection.
+- Once any flag is given, nothing else is asked, except the API key of a URL given without one, so the key can stay out of shell history.
 - Before saving, each connection is checked with one read: `GET /` for Elasticsearch, `GET /api/status` for Kibana, `GET /api/v1/deployments` for Cloud. Nothing is saved unless all of them answer and accept their key.
 - Username and password sign-in is not offered.
 
