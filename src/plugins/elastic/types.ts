@@ -1,7 +1,7 @@
-/** One endpoint of the elastic CLI's context: where it is and the API key it takes. */
+/** One Elastic API: where it answers and the API key it takes. */
 export interface ElasticEndpoint {
   url: string;
-  /** Only `elastic` ever receives it, through an environment variable. */
+  /** Sent as `Authorization: ApiKey <key>`, only to `url`. */
   apiKey: string;
 }
 

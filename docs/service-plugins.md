@@ -57,7 +57,7 @@ src/plugins/
 ├── confluence/          # OAuth lifecycle owned by the service folder
 ├── discourse/
 ├── dropbox/
-├── elastic/          # runs the elastic CLI; URLs and API keys
+├── elastic/          # Elasticsearch, Kibana and Elastic Cloud APIs; URLs and API keys
 ├── falco/            # password + 2FA login, owned by the service folder
 ├── github/
 ├── jev/              # typed answers (yes/no, choice, score); API key

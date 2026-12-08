@@ -7,7 +7,7 @@ export default defineServicePlugin<ElasticCredentials>()({
   apiVersion: 1,
   id: 'elastic',
   displayName: 'Elastic',
-  description: 'Use when an agent needs Elasticsearch, Kibana or Elastic Cloud: runs the elastic CLI with a URL and API key from the agentio vault.',
+  description: 'Use when an agent needs to search or manage Elasticsearch, or call the Kibana or Elastic Cloud APIs, with API keys from the agentio vault.',
   brand: { url: 'https://cloud.elastic.co' },
   registerCommands: registerElasticCommands,
   profile: {
