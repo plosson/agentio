@@ -95,9 +95,13 @@ export class ElasticClient implements ServiceClient {
     }
   }
 
-  /** One cheap read that proves the URL answers and accepts the key. */
+  /**
+   * One cheap read that proves the URL answers and accepts the key. For Elasticsearch it is
+   * `_security/_authenticate`, which every valid key may call: `GET /` needs the cluster `monitor`
+   * privilege, which a key limited to some indices does not have.
+   */
   async check(name: EndpointName): Promise<void> {
-    const path = { elasticsearch: '/', kibana: '/api/status', cloud: '/api/v1/deployments' }[name];
+    const path = { elasticsearch: '/_security/_authenticate', kibana: '/api/status', cloud: '/api/v1/deployments' }[name];
     await this.request(name, 'GET', path);
   }
 
