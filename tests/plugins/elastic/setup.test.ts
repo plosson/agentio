@@ -60,7 +60,7 @@ test('every connection is checked with its own key before anything is saved', as
   const context = fakeSetupContext({ [CONNECTION]: 'several', 'Elasticsearch URL': fake.url('es'), 'Elasticsearch API key': 'ES-SECRET', 'Kibana URL': fake.url('kb'), 'Kibana API key': 'KB-SECRET', 'Elastic Cloud API key': '' });
   const result = await elasticProfileAdd({}, context);
   expect(fake.seen.map((r) => [r.method, r.url, r.authorization])).toEqual([
-    ['GET', '/es/', 'ApiKey ES-SECRET'],
+    ['GET', '/es/_security/_authenticate', 'ApiKey ES-SECRET'],
     ['GET', '/kb/api/status', 'ApiKey KB-SECRET'],
   ]);
   expect(result.info ?? '').not.toMatch(/SECRET/);
@@ -127,4 +127,14 @@ test('an empty cloud key is refused when the Elastic Cloud API was chosen', asyn
 test('an answer that is not one of the choices is refused', async () => {
   await refusal(elasticProfileAdd({}, fakeSetupContext({ [CONNECTION]: 'everything' })));
   expect(fake.seen).toEqual([]);
+});
+
+test('a key without the cluster monitor privilege is accepted: only the key itself is checked', async () => {
+  // As Elasticsearch answers a key limited to some indices: GET / is refused, _authenticate is not.
+  fake.respond((r) => (r.url === '/es/_security/_authenticate'
+    ? Response.json({ username: 'u', authentication_type: 'api_key' })
+    : Response.json({ error: { type: 'security_exception', reason: 'action [cluster:monitor/main] is unauthorized' } }, { status: 403 })));
+  const result = await elasticProfileAdd({ esUrl: fake.url('es'), esApiKey: KEY }, fakeSetupContext({}));
+  expect(result.credentials.elasticsearch).toEqual({ url: fake.url('es'), apiKey: KEY });
+  expect(fake.seen.map((r) => r.url)).toEqual(['/es/_security/_authenticate']);
 });
