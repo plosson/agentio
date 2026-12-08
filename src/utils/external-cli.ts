@@ -12,7 +12,6 @@ export interface CliTool {
 
 export const CLAUDE_CLI: CliTool = { command: 'claude', displayName: 'Claude Code', install: 'curl -fsSL https://claude.ai/install.sh | bash' };
 export const CODEX_CLI: CliTool = { command: 'codex', displayName: 'Codex', install: 'npm i -g @openai/codex' };
-export const ELASTIC_CLI: CliTool = { command: 'elastic', displayName: 'Elastic CLI', install: 'npm i -g @elastic/cli' };
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
