@@ -3,8 +3,16 @@ import { CliError, httpStatusToErrorCode } from '../../utils/errors';
 import {
   API_URL,
   BILLING_API_URL,
+  type BillingCustomer,
+  type BillingCustomerPage,
+  type BillingOrganization,
+  type CustomerFields,
+  type VatLookup,
   type BillingDocument,
+  type BillingDocumentDetails,
   type BinaryPayload,
+  type SendBillingDocumentParameters,
+  type SendBillingDocumentResult,
   type FalcoCredentials,
   type FalcoUserMe,
   type Invoice,
@@ -27,6 +35,9 @@ const PEPPOL_LIST_DEFAULTS = {
 
 /** Both list endpoints are cursor-paginated; stop long before an infinite walk. */
 const MAX_PAGES = 500;
+
+/** The billing host serves customers 50 at a time. */
+const CUSTOMER_PAGE_SIZE = 50;
 
 export type PageProgress = (page: number, newItems: number, totalSoFar: number) => void;
 
@@ -301,13 +312,142 @@ export class FalcoClient implements ServiceClient {
 
   // --- Billing (outbound sales documents, a separate host) ------------------
 
-  private async billing(method: 'GET' | 'POST', path: string, body: unknown, what: string): Promise<Response> {
+  private async billing(
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    path: string,
+    body: unknown,
+    what: string,
+  ): Promise<Response> {
     const headers = this.headers(body !== undefined ? { 'Content-Type': 'application/json' } : {});
     return this.send(
       BILLING_API_URL + path,
       { method, headers, body: body === undefined ? undefined : JSON.stringify(body) },
       what,
     );
+  }
+
+  /** A billing call whose answer is JSON; an empty body reads as null. */
+  private async billingJson<T>(
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    path: string,
+    body: unknown,
+    what: string,
+  ): Promise<T> {
+    const response = await this.billing(method, path, body, what);
+    const text = await response.text();
+    if (!response.ok) this.fail(response.status, text, what);
+    return this.parseJson<T>(text, what);
+  }
+
+  /** JSON from a response body; an empty body reads as null. */
+  private parseJson<T>(text: string, what: string): T {
+    if (!text.trim()) return null as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new CliError('API_ERROR', `Falco returned malformed JSON while ${what}: ${text.slice(0, 200)}`);
+    }
+  }
+
+  private get orgPath(): string {
+    return encodeURIComponent(this.organizationId);
+  }
+
+  /** The organization's billing settings: sender details, bank account, numbering. */
+  async getBillingOrganization(): Promise<BillingOrganization> {
+    const org = await this.billingJson<BillingOrganization | null>(
+      'GET',
+      `/api.billing/organizations/${this.orgPath}/detail`,
+      undefined,
+      'reading the billing organization',
+    );
+    if (!org) throw new CliError('NOT_FOUND', `No billing settings for organization ${this.organizationId}`);
+    return org;
+  }
+
+  // --- Customers ------------------------------------------------------------
+
+  /** One page of the customer list. `page` counts pages, not rows, from 0. */
+  async listCustomersPage(page: number, filter?: string): Promise<BillingCustomerPage> {
+    const result = await this.billingJson<BillingCustomerPage>(
+      'POST',
+      `/api.billing/customers/${this.orgPath}/page`,
+      { FilterGlobal: filter ?? null, Offset: page },
+      'listing customers',
+    );
+    return result ?? { Customers: [] };
+  }
+
+  /** Every customer, walking pages until one comes back short. */
+  async listAllCustomers(filter?: string): Promise<BillingCustomer[]> {
+    const all: BillingCustomer[] = [];
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const { Customers } = await this.listCustomersPage(page, filter);
+      all.push(...Customers);
+      if (Customers.length < CUSTOMER_PAGE_SIZE) return all;
+    }
+    throw new CliError('API_ERROR', `Stopped listing customers after ${MAX_PAGES} pages`);
+  }
+
+  /** Company details registered for a VAT number, as the app uses to prefill a customer. */
+  async checkVatNumber(vatNumber: string): Promise<VatLookup | null> {
+    const what = `looking up VAT number ${vatNumber}`;
+    const response = await this.billing(
+      'POST',
+      '/api.billing/customers/check-vat-number',
+      { VatNumber: vatNumber },
+      what,
+    );
+    const text = await response.text();
+    // An unknown number answers 400 "No result provided for vat", not 404.
+    if (response.status === 400 && text.includes('No result provided')) return null;
+    if (!response.ok) this.fail(response.status, text, what);
+    return this.parseJson<VatLookup | null>(text, what);
+  }
+
+  async createCustomer(fields: CustomerFields): Promise<BillingCustomer> {
+    const customer = await this.billingJson<BillingCustomer | null>(
+      'POST',
+      `/api.billing/customers/${this.orgPath}`,
+      { ...fields, OrganizationId: this.organizationId, UpdatePeppolIdentifier: true },
+      'creating a customer',
+    );
+    if (!customer?.Id) throw new CliError('API_ERROR', 'Falco did not return the new customer');
+    return customer;
+  }
+
+  /**
+   * Replace a customer's fields. The endpoint overwrites every field it is
+   * sent, as the app's editor does, so the caller passes the full record.
+   */
+  async updateCustomer(customerId: string, fields: CustomerFields): Promise<void> {
+    await this.billingJson<unknown>(
+      'PUT',
+      `/api.billing/customers/update/${encodeURIComponent(customerId)}`,
+      { ...fields, UpdatePeppolIdentifier: true },
+      `updating customer ${customerId}`,
+    );
+  }
+
+  async searchCustomers(filters: { name?: string; vat?: string }): Promise<BillingCustomer[]> {
+    const result = await this.billingJson<{ Customers?: BillingCustomer[] }>(
+      'POST',
+      '/api.billing/customers/search/',
+      { VatFilter: filters.vat ?? null, NameFilter: filters.name ?? null, OrganizationId: this.organizationId },
+      'searching customers',
+    );
+    return result?.Customers ?? [];
+  }
+
+  async getCustomer(customerId: string): Promise<BillingCustomer> {
+    const customer = await this.billingJson<BillingCustomer | null>(
+      'GET',
+      `/api.billing/customers/customer/${encodeURIComponent(customerId)}`,
+      undefined,
+      `reading customer ${customerId}`,
+    );
+    if (!customer) throw new CliError('NOT_FOUND', `No customer with ID ${customerId}`);
+    return customer;
   }
 
   async listBillingDocuments(
@@ -334,19 +474,77 @@ export class FalcoClient implements ServiceClient {
       body.EndDateYear = filters.EndDate.getUTCFullYear();
     }
 
-    const response = await this.billing(
+    const result = await this.billingJson<{ BillingDocuments?: BillingDocument[] } | null>(
       'POST',
-      `/api.billing/billing-documents/period/${encodeURIComponent(this.organizationId)}`,
+      `/api.billing/billing-documents/period/${this.orgPath}`,
       body,
       what,
     );
-    const text = await response.text();
-    if (!response.ok) this.fail(response.status, text, what);
-    try {
-      return (JSON.parse(text) as { BillingDocuments?: BillingDocument[] }).BillingDocuments ?? [];
-    } catch {
-      throw new CliError('API_ERROR', `Falco returned malformed JSON while ${what}: ${text.slice(0, 200)}`);
+    return result?.BillingDocuments ?? [];
+  }
+
+  /** The number the next document of this kind would get, for the month of `date`. */
+  async getNextDocumentNumber(kind: 'invoice' | 'credit-note', date: Date): Promise<number> {
+    const query = `year=${date.getUTCFullYear()}&month=${date.getUTCMonth() + 1}`;
+    const info = await this.billingJson<{ NextNumber?: number; NoNumberLeft?: boolean } | null>(
+      'GET',
+      `/api.billing/billing-documents/new-${kind}-info/${this.orgPath}?${query}`,
+      undefined,
+      `reading the next ${kind} number`,
+    );
+    if (info?.NoNumberLeft) {
+      throw new CliError('API_ERROR', `Falco has no ${kind} number left for ${date.toISOString().slice(0, 7)}`);
     }
+    if (typeof info?.NextNumber !== 'number') {
+      throw new CliError('API_ERROR', `Falco did not return the next ${kind} number`);
+    }
+    return info.NextNumber;
+  }
+
+  /** Create a sales document; drafts are what agentio creates. */
+  async createBillingDocument(payload: Record<string, unknown>): Promise<BillingDocumentDetails> {
+    const created = await this.billingJson<BillingDocumentDetails | null>(
+      'POST',
+      '/api.billing/billing-documents',
+      payload,
+      'creating a billing document',
+    );
+    if (!created?.Id) throw new CliError('API_ERROR', 'Falco did not return the new document');
+    return created;
+  }
+
+  async getBillingDocument(documentId: string): Promise<BillingDocumentDetails> {
+    const document = await this.billingJson<BillingDocumentDetails | null>(
+      'GET',
+      `/api.billing/billing-documents/${encodeURIComponent(documentId)}/details`,
+      undefined,
+      `reading billing document ${documentId}`,
+    );
+    if (!document?.Id) throw new CliError('NOT_FOUND', `No billing document with ID ${documentId}`);
+    return document;
+  }
+
+  async deleteBillingDocument(documentId: string): Promise<void> {
+    await this.billingJson<unknown>(
+      'DELETE',
+      `/api.billing/billing-documents/${encodeURIComponent(documentId)}`,
+      undefined,
+      `deleting billing document ${documentId}`,
+    );
+  }
+
+  /**
+   * Finalize a draft: give it its number and reference, lock it, and optionally
+   * email it or send it over Peppol. There is no undo.
+   */
+  async sendBillingDocument(parameters: SendBillingDocumentParameters): Promise<SendBillingDocumentResult> {
+    const result = await this.billingJson<SendBillingDocumentResult | null>(
+      'POST',
+      '/api.billing/billing-documents/send',
+      { ...parameters, OrganizationId: this.organizationId },
+      `sending billing document ${parameters.BillingDocumentId}`,
+    );
+    return result ?? {};
   }
 
   async downloadBillingDocumentPdf(documentId: string): Promise<BinaryPayload> {

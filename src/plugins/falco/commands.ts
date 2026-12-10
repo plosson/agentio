@@ -24,17 +24,19 @@ import {
   printSyncSummary,
   type SyncTally,
 } from './output';
+import { registerCustomerCommands } from './customer-commands';
+import { registerInvoiceCommands } from './invoice-commands';
 import { FALCO_EMAIL_INPUT, FALCO_PASSWORD_INPUT } from './setup-questions';
 import { extractEmbeddedPdf } from './ubl';
 import { renderUblXmlToPdf } from './ubl-render';
 import type { BillingDocument, FalcoCredentials, Invoice, InvoicePaymentStatus, PeppolDocument } from './types';
 
-const getFalcoClient = createClientGetter<FalcoCredentials, FalcoClient>({
+export const getFalcoClient = createClientGetter<FalcoCredentials, FalcoClient>({
   service: 'falco',
   createClient: (credentials) => new FalcoClient(credentials),
 });
 
-const PROFILE_OPTION = 'Profile name (optional if only one profile exists)';
+export const PROFILE_OPTION = 'Profile name (optional if only one profile exists)';
 const DEFAULT_BILLING_TYPES = 'Invoice,CreditNote';
 
 // --- Shared helpers ---------------------------------------------------------
@@ -447,6 +449,8 @@ export function registerFalcoCommands(program: Command): void {
   agentio falco peppol import DT20261730 --dry-run`,
   );
 
+  registerCustomerCommands(falco);
+
   const invoices = falco.command('invoices').description('Outbound billing documents');
 
   addExamples(
@@ -477,6 +481,8 @@ export function registerFalcoCommands(program: Command): void {
   # one customer
   agentio falco invoices sync --output ./sales --customer "Acme"`,
   );
+
+  registerInvoiceCommands(invoices);
 
   const profile = createProfileCommands<FalcoCredentials>(falco, {
     service: 'falco',
