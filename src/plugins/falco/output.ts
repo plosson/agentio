@@ -1,4 +1,4 @@
-import type { BillingDocument, Invoice, PeppolDocument } from './types';
+import type { BillingCustomer, BillingDocument, Invoice, PeppolDocument } from './types';
 
 const DASH = '—';
 
@@ -70,6 +70,57 @@ export function printPaymentStatusChange(label: string, from: string | null, to:
 
 export function printFileWritten(path: string, bytes: number, note?: string): void {
   console.error(`wrote ${path} (${bytes} bytes${note ? `, ${note}` : ''})`);
+}
+
+export function printCustomers(customers: BillingCustomer[]): void {
+  if (customers.length === 0) {
+    console.log('No customers match.');
+    return;
+  }
+  const header = pad('NAME', 36) + pad('VAT', 16) + pad('CITY', 20) + pad('EMAIL', 30) + 'ID';
+  console.log(header);
+  console.log('-'.repeat(header.length));
+  for (const customer of customers) {
+    console.log(
+      pad(String(customer.Name ?? DASH), 36) +
+        pad(String(customer.VatNumber ?? DASH), 16) +
+        pad(String(customer.Locality ?? DASH), 20) +
+        pad(String(customer.EmailAddress ?? DASH), 30) +
+        customer.Id,
+    );
+  }
+  console.log(`\n${customers.length} customer(s)`);
+}
+
+/** Label: value lines for one record, skipping empty fields. */
+export function printFields(fields: Array<[string, unknown]>): void {
+  const width = Math.max(...fields.map(([label]) => label.length)) + 2;
+  for (const [label, value] of fields) {
+    if (value === null || value === undefined || value === '') continue;
+    console.log(pad(`${label}:`, width) + String(value));
+  }
+}
+
+export function printCustomer(customer: BillingCustomer): void {
+  printFields([
+    ['ID', customer.Id],
+    ['Name', customer.Name],
+    ['Name 2', customer.Name2],
+    ['Contact', customer.ContactName],
+    ['Address', customer.Address1],
+    ['Address 2', customer.Address2],
+    ['Zip', customer.ZipCode],
+    ['City', customer.Locality],
+    ['Country', customer.CountryCode],
+    ['VAT', customer.VatNumber],
+    ['VAT liable', customer.IsVatLiable],
+    ['Email', customer.EmailAddress],
+    ['Other emails', customer.AdditionalEmails],
+    ['Phone', customer.PhoneNumber],
+    ['Language', customer.LanguageCode],
+    ['Peppol', customer.IsPeppolRecipient ? (customer.PeppolIdentifier ?? 'yes') : null],
+    ['Memo', customer.Memo],
+  ]);
 }
 
 export function describeBillingDocument(document: BillingDocument): string {

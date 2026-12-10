@@ -126,6 +126,122 @@ export interface BillingDocument {
   HasPdfError: boolean;
 }
 
+/** The organization's billing settings; only the fields agentio reads are typed. */
+export interface BillingOrganization {
+  id: string;
+  name: string;
+  vatNumber: string | null;
+  address1: string | null;
+  address2: string | null;
+  zipCode: string | null;
+  locality: string | null;
+  phone: string | null;
+  email: string | null;
+  replyToEmail: string | null;
+  establishmentNumber: string | null;
+  iban: string | null;
+  bic: string | null;
+  bankLabel: string | null;
+  currencyCode: string | null;
+  defaultLanguageCode: string | null;
+  isVatIncluded: boolean;
+  [field: string]: unknown;
+}
+
+/** A customer on the billing host. Fields are the server's, unrenamed. */
+export interface BillingCustomer {
+  Id: string;
+  Name: string | null;
+  [field: string]: unknown;
+}
+
+export interface BillingCustomerPage {
+  Customers: BillingCustomer[];
+  [field: string]: unknown;
+}
+
+/** The writable customer fields, as the create and update endpoints name them. */
+export interface CustomerFields {
+  Name: string;
+  Name2?: string | null;
+  ContactName?: string | null;
+  Address1?: string | null;
+  Address2?: string | null;
+  ZipCode?: string | null;
+  Locality?: string | null;
+  CountryCode?: string | null;
+  VatNumber?: string | null;
+  IsVatLiable?: boolean;
+  IsReducedVat?: boolean;
+  EmailAddress?: string | null;
+  /** Semicolon-separated. */
+  AdditionalEmails?: string | null;
+  PhoneNumber?: string | null;
+  /** fr, nl, en or de. */
+  LanguageCode?: string | null;
+  Memo?: string | null;
+  IsPeppolRecipient?: boolean;
+  PeppolIdentifier?: string | null;
+  [field: string]: unknown;
+}
+
+export interface VatLookup {
+  Name: string | null;
+  Address1: string | null;
+  Address2: string | null;
+  CountryCode: string | null;
+  VatNumber: string | null;
+  ZipCode: string | null;
+  Locality: string | null;
+  [field: string]: unknown;
+}
+
+/** One sales document with its lines, as /details returns it. */
+export interface BillingDocumentDetails {
+  Id: string;
+  Type: BillingDocumentType;
+  Status: string | null;
+  DocumentNumber: number | null;
+  CustomerId: string | null;
+  CustomerName: string | null;
+  CreationDate: string | null;
+  DueDate: string | null;
+  IntermediateAmount: string | null;
+  TotalTax: string | null;
+  FinalAmount: string | null;
+  CurrencyCode: string | null;
+  Communication: string | null;
+  PaymentStatus: string | null;
+  PeppolStatus: string | null;
+  ReceiverEmailAddress: string | null;
+  IsVatIncluded: boolean;
+  InvoiceRows?: Array<Record<string, unknown>>;
+  VatRows?: Array<Record<string, unknown>>;
+  [field: string]: unknown;
+}
+
+/** The body of /billing-documents/send, less the organization the client adds. */
+export interface SendBillingDocumentParameters {
+  BillingDocumentId: string;
+  DocumentNumber: number;
+  Communication: string;
+  SendByEmail: boolean;
+  SendByPeppol: boolean;
+  ReceiverEmail: string;
+  SenderEmail: string;
+  AdditionalEmails: string;
+  EmailContent: string;
+  PaymentStatus: string | null;
+  UsePeppolTestServer: boolean;
+}
+
+export interface SendBillingDocumentResult {
+  HasError?: boolean;
+  HasEmailError?: boolean;
+  HasPeppolError?: boolean;
+  [field: string]: unknown;
+}
+
 export interface ListBillingDocumentsFilters {
   Invoices?: boolean;
   CreditNotes?: boolean;
