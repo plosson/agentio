@@ -33,6 +33,7 @@ For each plugin: how it signs in, whose app or key it uses, what the vault store
 | sql | Database connection URL (PostgreSQL, MySQL, SQLite) | **The user's own database** | No | None |
 | secrets | None: the user types or imports the values | **The user's own values** | No | Anyone with a hub key that covers the profile receives every value in it |
 | rss | None (public feed URL) | — | No | None |
+| MCP servers (`agentio mcp add <cmd> <url>`) | OAuth 2.1 with PKCE S256 (discovered from the server's 401), a static bearer token, custom headers, or none | **The server's own authorization server**: a pre-registered client (`--client-id`), else Dynamic Client Registration; Client ID Metadata Documents are wired but off until `AGENTIO_MCP_CLIENT_METADATA_URL` is set | No | Remote (hub) mode cannot add MCP servers or run their commands yet |
 
 A plugin that uses **agentio's shared app** depends on agentio's standing with the provider: its secret, its quota, its user limits and its approval. A plugin that uses **the user's own app or key** has none of these dependencies.
 
@@ -790,6 +791,18 @@ Stores named secrets, such as passwords and API keys, in the vault, grouped by p
 **What's needed:** nothing.
 
 ---
+
+## MCP servers
+
+`agentio mcp add <cmd> <url>` turns a remote MCP server (Streamable HTTP) into an agentio command: each tool becomes `agentio <cmd> <tool-name>`, with one flag per input property (kebab-case; enums, numbers, booleans and arrays are checked; objects take JSON or `@file`). Every tool command also takes `--input-json <json|@file>`, `--json` (structured result) and `--raw` (the whole MCP result). `agentio <cmd> tools` lists tools and their access, `agentio <cmd> call <tool> --input-json ...` calls one by its exact name, and `agentio <cmd> refresh [--accept-changes]` fetches the tool list again. `agentio mcp list` and `agentio mcp remove <cmd>` manage the commands; `agentio <cmd> profile add|list|remove|reauth` manage profiles, so one command can hold several accounts on the same server.
+
+- **Protocol:** MCP 2026-07-28 first (`server/discover`, stateless, `_meta` protocol fields and the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers); a server that refuses it gets 2025-11-25 (`initialize`, `Mcp-Session-Id`, DELETE on close). The era is stored per command.
+- **OAuth:** a 401's `WWW-Authenticate` leads to the protected resource metadata (RFC 9728: the challenge's `resource_metadata`, then the path-aware and root well-known URLs), then the authorization server metadata (RFC 8414 and OpenID discovery, in the MCP spec's order; PKCE S256 support is required). The client is the one passed with `--client-id`/`--client-secret`, else the one stored for that issuer, else a Client ID Metadata Document when `AGENTIO_MCP_CLIENT_METADATA_URL` is set and the server supports it, else Dynamic Client Registration (`application_type` native, public client). The browser flow uses a `localhost` callback, PKCE S256, `state`, the RFC 8707 `resource` parameter on the authorize, token and refresh requests, and checks the RFC 9207 `iss` parameter. Discovered URLs must be https and may not point at private addresses unless the server itself is local. Tokens live in the vault and are refreshed automatically.
+- **Other auth:** `--bearer <token>` for a static token, `--header "Name: value"` (repeatable) for API keys, nothing for public servers.
+- **Storage:** the URL, protocol era and tool catalog are public config (`config.mcp.<cmd>`); tokens, client secrets and headers are per-profile secrets.
+- **Read-only:** a `--read-only` profile runs only tools that declare `readOnlyHint: true`, plus those named with `--allow-tool`. Unannotated tools count as writes. After `refresh`, a tool that newly claims to be read-only stays held (treated as a write) until `refresh --accept-changes`.
+- **Names:** a command name may not take a built-in command (`gmail`, `mcp`, `vault`, ...). Tool names that clash with `tools`, `call`, `refresh`, `profile` or `help` get a `-tool` suffix; schema properties that clash with `--profile`, `--json`, `--input-json`, `--raw`, `--help`, `--version` or `--timeout` become `--arg-<name>`.
+- **Limits:** remote (hub) mode does not load MCP commands; servers are added and used where the vault is local. The deprecated HTTP+SSE transport and stdio servers are not supported. A `--no-browser` paste sign-in is not offered for MCP yet.
 
 ## Related
 

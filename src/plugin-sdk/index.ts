@@ -75,6 +75,8 @@ export interface OAuthSetupResult {
   code: string;
   state?: string;
   redirectUri: string;
+  /** RFC 9207 issuer, when the authorization server sent one. */
+  iss?: string;
 }
 
 export interface SetupContext {
