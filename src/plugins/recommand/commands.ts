@@ -610,6 +610,9 @@ function sendFlags(command: Command): Command {
     .option('--email-to <address>', 'Email the document to this address; repeat for several', collect)
     .option('--email-when <when>', 'always, or on_peppol_failure (the default with --to)')
     .option('--email-subject <text>', 'Email subject')
+    .option('--email-html-body <html>', 'HTML body of the email (default: generated from the document type)')
+    .option('--email-html-body-file <path>', 'Read the HTML body from a UTF-8 file, or from stdin with - (preferred for agents; avoids shell quoting)')
+    .option('--email-reply-to <address>', "Address a reply to the email goes to (default: the issuer's email in the document)")
     .option('--pdf <when>', 'Generate a PDF and embed it: always or never')
     .option('--doctype-id <id>', 'Document type identifier, skipping the recipient lookup (with --process-id)')
     .option('--process-id <id>', 'Process identifier (with --doctype-id)')
@@ -619,8 +622,33 @@ function sendFlags(command: Command): Command {
 }
 
 /** Delivery options shared by every send. */
-export function envelope(options: Record<string, any>): ApiObject {
+/** The email HTML body: inline, or from --email-html-body-file (or - for stdin), never both, as gmail treats --body and --body-file. */
+/** Stdin can be read once: the email HTML and the document cannot both come from it. */
+function checkStdinSharing(options: Record<string, any>): void {
+  if (options.emailHtmlBodyFile === '-') {
+    for (const [flag, value] of [['--document', options.document], ['--body', options.body]] as const) {
+      if (value === '-') throw new CliError('INVALID_PARAMS', `--email-html-body-file - and ${flag} - cannot both read stdin`);
+    }
+  }
+}
+
+async function emailHtmlBody(options: Record<string, any>): Promise<string | undefined> {
+  if (options.emailHtmlBody !== undefined && options.emailHtmlBodyFile !== undefined) {
+    throw new CliError('INVALID_PARAMS', 'Cannot use both --email-html-body and --email-html-body-file',
+      'Prefer --email-html-body-file (or --email-html-body-file - for stdin) instead of shell-quoting the HTML.');
+  }
+  if (options.emailHtmlBodyFile === undefined) return options.emailHtmlBody;
+  checkStdinSharing(options);
+  let html = await readInput(options.emailHtmlBodyFile, '--email-html-body-file');
+  // Drop a single trailing newline that editors commonly append.
+  if (html.endsWith('\r\n')) html = html.slice(0, -2);
+  else if (html.endsWith('\n')) html = html.slice(0, -1);
+  return html;
+}
+
+export async function envelope(options: Record<string, any>): Promise<ApiObject> {
   const body: ApiObject = {};
+  const htmlBody = await emailHtmlBody(options);
   if (options.emailOnly && options.to) throw new CliError('INVALID_PARAMS', '--email-only and --to cannot be combined');
   if (options.emailOnly) body.recipient = null;
   else if (options.to !== undefined) body.recipient = checkPeppolAddress(options.to, '--to');
@@ -630,9 +658,11 @@ export function envelope(options: Record<string, any>): ApiObject {
       to: options.emailTo.map((address: string) => checkAnswer({ label: '--email-to', kind: 'email' }, address)),
       ...(when ? { when } : options.emailOnly ? {} : { when: 'on_peppol_failure' }),
       ...(options.emailSubject ? { subject: options.emailSubject } : {}),
+      ...(htmlBody !== undefined ? { htmlBody } : {}),
+      ...(options.emailReplyTo !== undefined ? { replyTo: checkAnswer({ label: '--email-reply-to', kind: 'email' }, options.emailReplyTo) } : {}),
     };
-  } else if (options.emailWhen !== undefined || options.emailSubject !== undefined) {
-    throw new CliError('INVALID_PARAMS', '--email-when and --email-subject need --email-to');
+  } else if (options.emailWhen !== undefined || options.emailSubject !== undefined || htmlBody !== undefined || options.emailReplyTo !== undefined) {
+    throw new CliError('INVALID_PARAMS', '--email-when, --email-subject, --email-html-body, --email-html-body-file and --email-reply-to need --email-to');
   }
   if (options.emailOnly && !body.email) throw new CliError('INVALID_PARAMS', '--email-only needs --email-to');
   if (options.pdf !== undefined) body.pdfGeneration = { enabled: choice(options.pdf, ['always', 'never'] as const, '--pdf') === 'always' };
@@ -727,6 +757,7 @@ function registerSendCommands(recommand: Command): void {
       .option('--attach <file>', 'Attach a file (pdf, png, jpg, csv, xlsx, ods); repeat for several', collect);
     if (kind === 'creditNote') command = command.option('--invoice-ref <number[@date]>', 'The invoice this credits; repeat for several', collect);
     addExamples(command.action(run(async (_a, options) => {
+      checkStdinSharing(options);
       const base = await readJsonInput(options.document, '--document');
       const attachments = await readAttachments(options.attach);
       const client = options.dryRun ? (await getRecommandClient(options.profile)).client : await getWritableClient(options.profile, `send ${name} ${options.number}`);
@@ -736,7 +767,7 @@ function registerSendCommands(recommand: Command): void {
         customer = (await client.request('GET', client.collection('customers', options.customer))).customer as ApiObject;
       }
       const document = buildDocument(kind, base, options as DocumentFlags, attachments, customer ? customerAsBuyer(customer) : undefined);
-      const body: ApiObject = { ...envelope(options), documentType: kind, document };
+      const body: ApiObject = { ...(await envelope(options)), documentType: kind, document };
       if (body.recipient === undefined && customer && Array.isArray(customer.peppolAddresses) && customer.peppolAddresses.length) {
         body.recipient = checkPeppolAddress(String(customer.peppolAddresses[0]), 'The customer\'s Peppol address');
       }
@@ -762,11 +793,12 @@ On a live team a send needs --yes: a document on Peppol cannot be recalled.` : `
     .action(run(async (_a, options) => {
       const types = ['invoice', 'creditNote', 'selfBillingInvoice', 'selfBillingCreditNote', 'messageLevelResponse', 'invoiceResponse', 'xml'] as const;
       const documentType = choice(options.type, types, '--type')!;
+      checkStdinSharing(options);
       const text = await readInput(options.body, '--body');
       const document = documentType === 'xml' ? text : parseJsonObject(text, '--body');
       const client = options.dryRun ? (await getRecommandClient(options.profile)).client : await getWritableClient(options.profile, `send a ${documentType}`);
       const companyId = await resolveCompany(client, options.company);
-      const body: ApiObject = { ...envelope(options), documentType, document };
+      const body: ApiObject = { ...(await envelope(options)), documentType, document };
       const number = typeof document === 'object'
         ? ['invoiceNumber', 'creditNoteNumber', 'id'].map((k) => document[k]).find((v): v is string => typeof v === 'string')
         : undefined;
