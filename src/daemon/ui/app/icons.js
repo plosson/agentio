@@ -49,3 +49,5 @@ const ICONS = {
 };
 // Kite has no icon of its own yet: a plain kite shape in its brand colour stands in.
 ICONS.kite = ['Kite', '#0EA5E9', 'M12 1 21 10 12 23 3 10Z'];
+// Recommand has no published simple icon: a document with a folded corner, in its brand blue.
+ICONS.recommand = ['Recommand', '#2563EB', 'M5 1h10l5 5v17H5ZM14 2v5h5Z'];

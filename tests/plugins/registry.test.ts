@@ -40,6 +40,7 @@ const SERVICE_ORDER = [
   'notes',
   'pagerio',
   'picsi',
+  'recommand',
   'revolut',
   'rss',
   'secrets',
