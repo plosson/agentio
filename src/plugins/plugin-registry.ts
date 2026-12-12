@@ -2,7 +2,7 @@ import { isDeclarativePlugin, isLegacyServicePlugin, type RegisteredServicePlugi
 
 const PLUGIN_ID = /^[a-z][a-z0-9-]*$/;
 const RESERVED_PLUGIN_IDS = new Set([
-  'config', 'daemon', 'docs', 'doctor', 'key', 'login', 'logout', 'plugin',
+  'config', 'daemon', 'docs', 'doctor', 'key', 'login', 'logout', 'mcp', 'plugin',
   'profile', 'reauth', 'setup', 'skill', 'status', 'update', 'vault',
 ]);
 

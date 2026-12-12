@@ -1,3 +1,4 @@
+import type { McpServerEntry } from '../plugins/mcp/types';
 export interface ProfileEntry {
   name: string;
   readOnly?: boolean;
@@ -35,6 +36,8 @@ export interface Config {
    */
   profiles: Record<string, ProfileValue[] | undefined>;
   apiKeys?: ApiKey[];
+  /** Remote MCP servers exposed as commands, keyed by command name. Public: no secrets. */
+  mcp?: Record<string, McpServerEntry>;
 }
 
 /** Built-in profile service ids, useful only where compile-time narrowing helps. */

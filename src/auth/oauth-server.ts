@@ -80,6 +80,8 @@ export const OAuthHtml = {
 export interface OAuthCallbackResult {
   code: string;
   state?: string;
+  /** RFC 9207 issuer, when sent. */
+  iss?: string;
 }
 
 export interface OAuthServerConfig {
@@ -168,7 +170,7 @@ export function startOAuthCallbackServer(
       res.end(OAuthHtml.success);
       clearTimeout(timeout);
       server.close();
-      resolve({ code, state: returnedState || undefined });
+      resolve({ code, state: returnedState || undefined, iss: url.searchParams.get('iss') ?? undefined });
     };
 
     server = createServer((req, res) => {
@@ -271,7 +273,7 @@ export function parseOAuthRedirect(
     );
   }
 
-  return { code, state: returnedState || undefined };
+  return { code, state: returnedState || undefined, iss: parsed.searchParams.get('iss') ?? undefined };
 }
 
 /**
