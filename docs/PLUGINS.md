@@ -711,6 +711,8 @@ Recommand.eu is a Peppol access point. agentio talks to its REST API (`https://a
 
 `agentio recommand profile add` checks the key (`/api/core/auth/verify`) and records the team kind from `/api/v1/playgrounds/current`: `live` (404), `playground` (simulated deliveries) or `test-network` (real Peppol Test Network). On a live team, sending and deleting need `--yes`; playgrounds never ask. `--read-only` profiles refuse every write. Webhook secrets are masked in output.
 
+Every `send` command can also email the document: `--email-to` (repeatable), `--email-when always|on_peppol_failure`, `--email-subject`, `--email-html-body <html>` or `--email-html-body-file <path>` (`-` for stdin), and `--email-reply-to <address>`. The HTML body flags are exclusive, as gmail's `--body` and `--body-file` are, and a file loses one trailing newline. All of them need `--email-to`.
+
 No approval is needed from Recommand. In every team, a company must pass identity verification (a person opens the `verificationUrl` and accepts) before it sends or receives, so tests on a fresh playground company need that click first.
 
 
