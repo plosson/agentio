@@ -2,7 +2,7 @@
 
 For each plugin: how it signs in, whose app or key it uses, what the vault stores, and what's needed before wide or commercial use.
 
-**Last reviewed:** 2026-12-08. Update this file whenever a plugin's authentication changes, or a plugin is added or removed.
+**Last reviewed:** 2026-12-12. Update this file whenever a plugin's authentication changes, or a plugin is added or removed.
 
 ## Summary
 
@@ -27,6 +27,7 @@ For each plugin: how it signs in, whose app or key it uses, what the vault store
 | claude | A `claude setup-token` token or an Anthropic API key, given only to the user's own `claude` CLI | **The user's own subscription or key** | No | Needs the `claude` CLI where the command runs |
 | chatgpt | OAuth 2.0 with PKCE, browser, `localhost:1455/auth/callback`, with **OpenAI's Codex client**; or an OpenAI API key. Prompts run through the user's own `codex` CLI | **OpenAI's public Codex client** for the sign-in; the user's own account or key | No | Uses Codex's OAuth client outside codex. Needs the `codex` CLI where the command runs |
 | elastic | API keys for Elasticsearch, Kibana and Elastic Cloud, each with its URL, sent as `Authorization: ApiKey …` | **Created by the user in Kibana or Elastic Cloud** | No | None |
+| recommand | API key id and secret, sent as HTTP basic auth to app.recommand.eu | **Created by the user in Recommand, API Keys** (per team; playground teams have their own keys) | No | Sends and deletes on a live team cannot be undone: they need `--yes` there |
 | jev | TypeSafe API key, sent as a Bearer token | **Created by the user at console.typesafe.ai** | No | None |
 | falco | The user's own Horus email and password, plus optional 2FA; the vault keeps only the refresh token | **The user's own account**, no app | No | Check that Horus's terms allow a third-party tool |
 | sql | Database connection URL (PostgreSQL, MySQL, SQLite) | **The user's own database** | No | None |
@@ -704,7 +705,14 @@ Calls the Elasticsearch, Kibana and Elastic Cloud REST APIs over HTTP. Nothing e
 
 ---
 
-## Jev
+## Recommand
+
+Recommand.eu is a Peppol access point. agentio talks to its REST API (`https://app.recommand.eu/api/v1`, OpenAPI at `/openapi`) with an API key: the key id and secret go in an HTTP basic `Authorization` header. Keys are made per team in Recommand under API Keys, and carry permissions such as `exchange.documents.send`; a missing one is a 403 that agentio reports as PERMISSION_DENIED.
+
+`agentio recommand profile add` checks the key (`/api/core/auth/verify`) and records the team kind from `/api/v1/playgrounds/current`: `live` (404), `playground` (simulated deliveries) or `test-network` (real Peppol Test Network). On a live team, sending and deleting need `--yes`; playgrounds never ask. `--read-only` profiles refuse every write. Webhook secrets are masked in output.
+
+No approval is needed from Recommand. In every team, a company must pass identity verification (a person opens the `verificationUrl` and accepts) before it sends or receives, so tests on a fresh playground company need that click first.
+
 
 **Code:** `src/plugins/jev/`
 

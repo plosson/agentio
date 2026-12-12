@@ -25,6 +25,7 @@ import metube from './metube';
 import higgsfield from './higgsfield';
 import pagerio from './pagerio';
 import picsi from './picsi';
+import recommand from './recommand';
 import revolut from './revolut';
 import rss from './rss';
 import secrets from './secrets';
@@ -64,6 +65,7 @@ export const SERVICE_PLUGINS = [
   notes,
   pagerio,
   picsi,
+  recommand,
   revolut,
   rss,
   secrets,
