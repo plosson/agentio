@@ -145,7 +145,7 @@ async function callTool(cmd: string, entry: McpServerEntry, tool: { name: string
     return result;
   } catch (err) {
     if (err instanceof McpAuthRequired) {
-      throw new CliError(err.status === 403 ? 'PERMISSION_DENIED' : 'AUTH_EXPIRED', err.message, 'Run: agentio ' + cmd + ' profile reauth');
+      throw new CliError(err.status === 403 ? 'PERMISSION_DENIED' : 'AUTH_EXPIRED', err.message, 'Run: agentio profile reauth ' + cmd);
     }
     throw err;
   } finally {
@@ -236,6 +236,7 @@ export function createMcpPlugin(cmd: string, entry: McpServerEntry): AgentioPlug
     displayName: entry.displayName,
     description: 'MCP server ' + entry.displayName + ' (' + entry.url + ')',
     profile: {
+      browserSignIn: true,
       setup: (options, context) => setupMcp(cmd, options as McpSetupOptions, context, null, entry),
       reauthenticate: async (credentials, profileName, context) => (await setupMcp(cmd, { profile: profileName }, context, credentials, entry)).credentials,
       async validate(context) {

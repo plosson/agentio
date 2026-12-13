@@ -11,7 +11,8 @@ function fail(code: Parameters<SetupContext['fail']>[0], message: string, sugges
 }
 
 /** Setup in a terminal: questions on stderr, the browser opened here, a pasted address accepted. */
-export function createSetupContext(): SetupContext {
+export function createSetupContext(options: { noBrowser?: boolean } = {}): SetupContext {
+  const noBrowser = options.noBrowser === true;
   return {
     async ask(spec) {
       let answer: string;
@@ -36,7 +37,7 @@ export function createSetupContext(): SetupContext {
     },
     confirm,
     log: (...parts) => console.error(...parts),
-    openUrl: launchBrowser,
+    openUrl: noBrowser ? () => false : launchBrowser,
     async oauth(options) {
       // The provider's fixed port, or a free one; a busy port fails with CONFIG_ERROR before anything is opened.
       const port = options.port ?? (await findAvailablePort(options.host));
@@ -48,6 +49,7 @@ export function createSetupContext(): SetupContext {
         serviceName: options.serviceName,
         expectedState: options.expectedState,
         authUrl: options.authorizationUrl(redirectUri),
+        noBrowser,
       });
       return { ...result, redirectUri };
     },

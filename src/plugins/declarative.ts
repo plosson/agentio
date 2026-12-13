@@ -127,14 +127,15 @@ export function registerDeclarativePlugin(program: Command, plugin: AgentioPlugi
 
   if (plugin.profile) {
     const profile = createProfileCommands(root, { service: plugin.id, displayName: plugin.displayName });
-    profile
+    const add = profile
       .command('add')
       .description(`Add a new ${plugin.displayName} profile`)
       .option('--profile <name>', 'Profile name')
-      .option('--read-only', 'Create as read-only profile (blocks write operations)')
-      .action(async (options) => {
+      .option('--read-only', 'Create as read-only profile (blocks write operations)');
+    if (plugin.profile.browserSignIn) add.option('--no-browser', 'Print the sign-in URL and paste the redirect back, without opening a browser');
+    add.action(async (options) => {
         try {
-          await addProfileFromPlugin(plugin, options);
+          await addProfileFromPlugin(plugin, { ...options, noBrowser: options.browser === false });
         } catch (error) {
           handleError(error);
         }

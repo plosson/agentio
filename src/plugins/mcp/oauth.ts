@@ -291,7 +291,16 @@ export async function runOAuth(options: OAuthOptions): Promise<McpCredentials> {
   const pkce = createPkcePair();
   const state = randomBytes(32).toString('base64url');
   const authUrl = buildAuthorizationUrl(meta, { clientId: client.clientId, redirectUri, challenge: pkce.challenge, state, resource, scope });
-  const result = await context.oauth({ serviceName: 'MCP server', expectedState: state, port, authorizationUrl: () => authUrl });
+  let result;
+  try {
+    result = await context.oauth({ serviceName: 'MCP server', expectedState: state, port, authorizationUrl: () => authUrl });
+  } catch (err) {
+    // A pasted address that is not a redirect URL is a failed sign-in, like a refused one.
+    if (err instanceof CliError && err.code === 'INVALID_PARAMS') throw new CliError('AUTH_FAILED', err.message, err.suggestion);
+    throw err;
+  }
+  // A bare pasted code carries neither state nor iss, so it cannot be checked: the whole redirect URL is required.
+  if (result.state !== state) throw new CliError('AUTH_FAILED', 'The pasted value is not the full redirect URL (no matching state)', 'Copy the whole address bar contents, starting with http://');
   checkIssuer(meta, result.iss);
   const tokens = await tokenRequest(meta.token_endpoint, {
     grant_type: 'authorization_code',
