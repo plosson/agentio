@@ -303,6 +303,8 @@ function readPastedRedirect(): { promise: Promise<string>; cancel: () => void } 
 
 export interface AwaitOAuthCodeConfig extends Omit<OAuthServerConfig, 'signal'> {
   authUrl: string;
+  /** Print the URL and never try to open a browser (--no-browser). The callback and the paste are both still accepted. */
+  noBrowser?: boolean;
 }
 
 /**
@@ -322,11 +324,15 @@ export async function awaitOAuthCode(config: AwaitOAuthCodeConfig): Promise<OAut
   // A busy port fails here, before a browser opens or stdin is read.
   await callbackPromise.listening;
 
-  console.error(`\nOpening browser for ${serviceName} authorization...`);
-  console.error(`If the browser doesn't open, visit:\n${authUrl}\n`);
+  if (config.noBrowser) {
+    console.error(`\nOpen this URL in a browser on any machine to authorize ${serviceName}:\n\n  ${authUrl}\n`);
+  } else {
+    console.error(`\nOpening browser for ${serviceName} authorization...`);
+    console.error(`If the browser doesn't open, visit:\n${authUrl}\n`);
 
-  if (!launchBrowser(authUrl)) {
-    console.error('No browser could be opened on this machine.\n');
+    if (!launchBrowser(authUrl)) {
+      console.error('No browser could be opened on this machine.\n');
+    }
   }
 
   console.error('Waiting for the browser to come back.');

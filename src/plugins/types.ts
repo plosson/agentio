@@ -8,6 +8,8 @@ export interface ProfileAddOptions {
   readOnly?: boolean;
   /** What the profile is for; only `agentio profile add` offers it. */
   description?: string;
+  /** `--no-browser`: print the sign-in URL and accept a pasted redirect, never open a browser. */
+  noBrowser?: boolean;
 }
 
 export interface ProfilePlugin<TCredentials extends object> {

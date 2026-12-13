@@ -27,6 +27,7 @@ export function registerMcpCommands(program: Command, takenIds: () => ReadonlySe
     .option('--client-secret <secret>', 'Its secret, for a confidential client')
     .option('--scope <scopes>', 'OAuth scopes to request (space separated)')
     .option('--auth-server <issuer>', 'Authorization server to use when the server lists several')
+    .option('--no-browser', 'Print the sign-in URL and paste the redirect back, without opening a browser (SSH, remote boxes)')
     .action(async (cmd: string, url: string | undefined, options: Record<string, unknown>) => {
       try {
         assertLocalMode('Adding an MCP server');
@@ -53,6 +54,7 @@ export function registerMcpCommands(program: Command, takenIds: () => ReadonlySe
         await addProfileWithSetup(cmd, (o, context) => setupMcp(cmd, { ...o, ...setupOptions }, context, null, existing), {
           profile: options.profile as string | undefined,
           readOnly: options.readOnly === true,
+          noBrowser: options.browser === false,
         });
         console.log('Try: agentio ' + cmd + ' tools');
       } catch (error) {
@@ -60,7 +62,7 @@ export function registerMcpCommands(program: Command, takenIds: () => ReadonlySe
       }
     });
 
-  addExamples(add, 'Examples:\n\n  agentio mcp add linear https://mcp.linear.app/mcp\n  agentio mcp add docs https://example.com/mcp --bearer $TOKEN --read-only\n  agentio mcp add linear --profile work');
+  addExamples(add, 'Examples:\n\n  agentio mcp add linear https://mcp.linear.app/mcp\n  agentio mcp add docs https://example.com/mcp --bearer $TOKEN --read-only\n  agentio mcp add linear --profile work\n  agentio mcp add linear https://mcp.linear.app/mcp --no-browser   # SSH: open the URL on your laptop, paste the address bar back');
 
   const list = mcp
     .command('list')
