@@ -6,6 +6,7 @@ import { descriptionSuffix, removeProfileForService, renameProfileForService } f
 import { reauthProfile } from './reauth';
 import { getPluginRegistry } from '../plugins/registry';
 import { addProfileFromPlugin } from '../plugins/profile-host';
+import { createSetupContext } from '../plugins/host-context';
 import type { PluginRegistry } from '../plugins/plugin-registry';
 import { isLegacyServicePlugin } from '../plugins/types';
 
@@ -76,7 +77,8 @@ export function registerProfileCommands(program: Command, registry: PluginRegist
     .option('--profile <name>', 'Profile name')
     .option('--read-only', 'Create as read-only profile (blocks write operations)')
     .option('--description <text>', 'What the profile is for, shown in profile lists so an agent can pick the right one')
-    .action(async (service: string, opts: { profile?: string; readOnly?: boolean; description?: string }) => {
+    .option('--no-browser', 'Print the sign-in URL and paste the redirect back, without opening a browser (services that sign in through a browser)')
+    .action(async (service: string, opts: { profile?: string; readOnly?: boolean; description?: string; browser?: boolean }) => {
       try {
         assertKnownService(service);
         if (hasSession(service)) {
@@ -84,7 +86,7 @@ export function registerProfileCommands(program: Command, registry: PluginRegist
         }
         const plugin = registry.find(service);
         if (!plugin?.profile) throw new Error(`No profile setup registered for ${service}`);
-        await addProfileFromPlugin(plugin, opts);
+        await addProfileFromPlugin(plugin, { ...opts, noBrowser: opts.browser === false });
       } catch (e) {
         handleError(e);
       }
@@ -124,7 +126,8 @@ export function registerProfileCommands(program: Command, registry: PluginRegist
     .argument('<service>', `Service name (${knownServices.join(', ')})`)
     .argument('[name]', 'Profile name (auto-resolves if exactly one exists)')
     .description('Re-authenticate an expired or invalid profile')
-    .action(async (service: string, name: string | undefined) => {
+    .option('--no-browser', 'Print the sign-in URL and paste the redirect back, without opening a browser')
+    .action(async (service: string, name: string | undefined, options: { browser?: boolean }) => {
       try {
         assertKnownService(service);
         const resolved = await resolveProfile(service, name);
@@ -139,7 +142,7 @@ export function registerProfileCommands(program: Command, registry: PluginRegist
             throw multipleProfilesError(service, resolved.names);
           }
         }
-        await reauthProfile(service, resolved.profile);
+        await reauthProfile(service, resolved.profile, createSetupContext({ noBrowser: options.browser === false }));
       } catch (e) {
         handleError(e);
       }

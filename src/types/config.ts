@@ -1,3 +1,4 @@
+import type { McpServerEntry } from '../plugins/mcp/types';
 export interface ProfileEntry {
   name: string;
   readOnly?: boolean;
@@ -35,10 +36,12 @@ export interface Config {
    */
   profiles: Record<string, ProfileValue[] | undefined>;
   apiKeys?: ApiKey[];
+  /** Remote MCP servers exposed as commands, keyed by command name. Public: no secrets. */
+  mcp?: Record<string, McpServerEntry>;
 }
 
 /** Built-in profile service ids, useful only where compile-time narrowing helps. */
-export type BuiltInServiceName = 'gdocs' | 'gdrive' | 'gmail' | 'gcal' | 'gtasks' | 'gchat' | 'gsheets' | 'gslides' | 'gscript' | 'github' | 'jira' | 'confluence' | 'slack' | 'discourse' | 'dropbox' | 'sql' | 'revolut' | 'falco' | 'spotify' | 'whatsapp' | 'kite' | 'memory' | 'notes' | 'pagerio' | 'picsi' | 'metube' | 'higgsfield' | 'jev' | 'claude' | 'chatgpt' | 'secrets' | 'elastic';
+export type BuiltInServiceName = 'gdocs' | 'gdrive' | 'gmail' | 'gcal' | 'gtasks' | 'gchat' | 'gsheets' | 'gslides' | 'gscript' | 'github' | 'jira' | 'confluence' | 'slack' | 'discourse' | 'dropbox' | 'sql' | 'revolut' | 'falco' | 'spotify' | 'whatsapp' | 'kite' | 'memory' | 'notes' | 'pagerio' | 'picsi' | 'metube' | 'higgsfield' | 'jev' | 'claude' | 'chatgpt' | 'secrets' | 'elastic' | 'recommand';
 
 /**
  * A plugin id after registry validation. External plugin ids make the service
@@ -49,5 +52,5 @@ export type ServiceName = string;
 
 export const ALL_SERVICES: readonly BuiltInServiceName[] = [
   'gdocs', 'gdrive', 'gmail', 'gcal', 'gtasks', 'gchat', 'gsheets', 'gslides', 'gscript',
-  'github', 'jira', 'confluence', 'slack', 'discourse', 'dropbox', 'sql', 'revolut', 'falco', 'spotify', 'whatsapp', 'kite', 'memory', 'notes', 'pagerio', 'picsi', 'metube', 'higgsfield', 'jev', 'claude', 'chatgpt', 'secrets', 'elastic',
+  'github', 'jira', 'confluence', 'slack', 'discourse', 'dropbox', 'sql', 'revolut', 'falco', 'spotify', 'whatsapp', 'kite', 'memory', 'notes', 'pagerio', 'picsi', 'metube', 'higgsfield', 'jev', 'claude', 'chatgpt', 'secrets', 'elastic', 'recommand',
 ];

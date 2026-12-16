@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { registerMcpCommands } from './plugins/mcp/commands';
 import { activatePluginRegistry, DEFAULT_PLUGIN_REGISTRY, registerServiceCommands } from './plugins/registry';
 import type { PluginRegistry } from './plugins/plugin-registry';
 
@@ -48,6 +49,7 @@ export function createProgram(registry: PluginRegistry = DEFAULT_PLUGIN_REGISTRY
   registerDoctorCommand(program);
   registerKeyCommands(program);
   registerLoginCommands(program);
+  registerMcpCommands(program, () => new Set([...registry.plugins.map((plugin) => plugin.id), ...program.commands.map((c) => c.name())]));
   registerPluginCommands(program);
   registerProfileCommands(program, registry);
   registerReauthCommand(program);
@@ -79,7 +81,7 @@ export function createProgram(registry: PluginRegistry = DEFAULT_PLUGIN_REGISTRY
   // Profile subcommands an agent may run, given a key the owner marked canManageProfiles.
   const MANAGED_PROFILE_COMMANDS = new Set(['add', 'rename', 'remove', 'reauth']);
   // Owner-only on the hub host: they touch the vault or the daemon. The top-level `reauth` is the bulk one.
-  const LOCAL_ONLY_COMMANDS = new Set(['vault', 'key', 'daemon', 'reauth', 'usage']);
+  const LOCAL_ONLY_COMMANDS = new Set(['vault', 'key', 'daemon', 'reauth', 'usage', 'mcp']);
 
   program.hook('preAction', async (_thisCommand, actionCommand) => {
     const commandPath: string[] = [];

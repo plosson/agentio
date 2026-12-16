@@ -27,11 +27,13 @@ For each plugin: how it signs in, whose app or key it uses, what the vault store
 | claude | Prompts: a subscription token or API key passed to `claude`. Artifacts: account OAuth token sent to the hosted Artifacts MCP | **The user's own subscription or key** | No public third-party artifact API contract | Prompts need the `claude` CLI; artifacts need account access beyond inference-only tokens and use a private endpoint |
 | chatgpt | OAuth 2.0 with PKCE, browser, `localhost:1455/auth/callback`, with **OpenAI's Codex client**; or an OpenAI API key. Prompts run through the user's own `codex` CLI | **OpenAI's public Codex client** for the sign-in; the user's own account or key | No | Uses Codex's OAuth client outside codex. Needs the `codex` CLI where the command runs |
 | elastic | API keys for Elasticsearch, Kibana and Elastic Cloud, each with its URL, sent as `Authorization: ApiKey …` | **Created by the user in Kibana or Elastic Cloud** | No | None |
+| recommand | API key id and secret, sent as HTTP basic auth to app.recommand.eu | **Created by the user in Recommand, API Keys** (per team; playground teams have their own keys) | No | Sends and deletes on a live team cannot be undone: they need `--yes` there |
 | jev | TypeSafe API key, sent as a Bearer token | **Created by the user at console.typesafe.ai** | No | None |
 | falco | The user's own Horus email and password, plus optional 2FA; the vault keeps only the refresh token | **The user's own account**, no app | No | Check that Horus's terms allow a third-party tool |
 | sql | Database connection URL (PostgreSQL, MySQL, SQLite) | **The user's own database** | No | None |
 | secrets | None: the user types or imports the values | **The user's own values** | No | Anyone with a hub key that covers the profile receives every value in it |
 | rss | None (public feed URL) | — | No | None |
+| MCP servers (`agentio mcp add <cmd> <url>`) | OAuth 2.1 with PKCE S256 (discovered from the server's 401), a static bearer token, custom headers, or none | **The server's own authorization server**: a pre-registered client (`--client-id`), else Dynamic Client Registration; Client ID Metadata Documents are wired but off until `AGENTIO_MCP_CLIENT_METADATA_URL` is set | No | Remote (hub) mode cannot add MCP servers or run their commands yet |
 
 A plugin that uses **agentio's shared app** depends on agentio's standing with the provider: its secret, its quota, its user limits and its approval. A plugin that uses **the user's own app or key** has none of these dependencies.
 
@@ -704,7 +706,16 @@ Calls the Elasticsearch, Kibana and Elastic Cloud REST APIs over HTTP. Nothing e
 
 ---
 
-## Jev
+## Recommand
+
+Recommand.eu is a Peppol access point. agentio talks to its REST API (`https://app.recommand.eu/api/v1`, OpenAPI at `/openapi`) with an API key: the key id and secret go in an HTTP basic `Authorization` header. Keys are made per team in Recommand under API Keys, and carry permissions such as `exchange.documents.send`; a missing one is a 403 that agentio reports as PERMISSION_DENIED.
+
+`agentio recommand profile add` checks the key (`/api/core/auth/verify`) and records the team kind from `/api/v1/playgrounds/current`: `live` (404), `playground` (simulated deliveries) or `test-network` (real Peppol Test Network). On a live team, sending and deleting need `--yes`; playgrounds never ask. `--read-only` profiles refuse every write. Webhook secrets are masked in output.
+
+Every `send` command can also email the document: `--email-to` (repeatable), `--email-when always|on_peppol_failure`, `--email-subject`, `--email-html-body <html>` or `--email-html-body-file <path>` (`-` for stdin), and `--email-reply-to <address>`. The HTML body flags are exclusive, as gmail's `--body` and `--body-file` are, and a file loses one trailing newline. All of them need `--email-to`.
+
+No approval is needed from Recommand. In every team, a company must pass identity verification (a person opens the `verificationUrl` and accepts) before it sends or receives, so tests on a fresh playground company need that click first.
+
 
 **Code:** `src/plugins/jev/`
 
@@ -780,6 +791,19 @@ Stores named secrets, such as passwords and API keys, in the vault, grouped by p
 **What's needed:** nothing.
 
 ---
+
+## MCP servers
+
+`agentio mcp add <cmd> <url>` turns a remote MCP server (Streamable HTTP) into an agentio command: each tool becomes `agentio <cmd> <tool-name>`, with one flag per input property (kebab-case; enums, numbers, booleans and arrays are checked; objects take JSON or `@file`). Every tool command also takes `--input-json <json|@file>`, `--json` (structured result) and `--raw` (the whole MCP result). `agentio <cmd> tools` lists tools and their access, `agentio <cmd> call <tool> --input-json ...` calls one by its exact name, and `agentio <cmd> refresh [--accept-changes]` fetches the tool list again. `agentio mcp list` and `agentio mcp remove <cmd>` manage the commands; `agentio <cmd> profile add|list|remove` and `agentio profile reauth <cmd>` manage profiles, so one command can hold several accounts on the same server.
+
+- **Protocol:** MCP 2026-07-28 first (`server/discover`, stateless, `_meta` protocol fields and the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers); a server that refuses it gets 2025-11-25 (`initialize`, `Mcp-Session-Id`, DELETE on close). The era is stored per command.
+- **OAuth:** a 401's `WWW-Authenticate` leads to the protected resource metadata (RFC 9728: the challenge's `resource_metadata`, then the path-aware and root well-known URLs), then the authorization server metadata (RFC 8414 and OpenID discovery, in the MCP spec's order; PKCE S256 support is required). The client is the one passed with `--client-id`/`--client-secret`, else the one stored for that issuer, else a Client ID Metadata Document when `AGENTIO_MCP_CLIENT_METADATA_URL` is set and the server supports it, else Dynamic Client Registration (`application_type` native, public client). The browser flow uses a `localhost` callback, PKCE S256, `state`, the RFC 8707 `resource` parameter on the authorize, token and refresh requests, and checks the RFC 9207 `iss` parameter. Discovered URLs must be https and may not point at private addresses unless the server itself is local. Tokens live in the vault and are refreshed automatically.
+- **Headless sign-in (SSH, remote boxes):** `agentio mcp add <cmd> <url> --no-browser`, `agentio <cmd> profile add --no-browser` and `agentio profile reauth <cmd> --no-browser` print the authorization URL instead of opening a browser. Open it on any machine, approve, and the browser is sent to `http://localhost:<port>/callback?code=...&state=...&iss=...`. If that page cannot load because the browser is on another machine, copy the whole address bar contents and paste it at the `? Redirect URL (or code):` prompt; if the browser can reach this host (or the port is forwarded, `ssh -L`), the callback is taken directly. Whichever arrives first wins. The pasted URL gets the same checks as a direct callback: `state`, the RFC 9207 `iss`, PKCE and the RFC 8707 `resource` on the token request. A wrong `state` or `iss`, `error=access_denied`, a malformed URL or a bare code (which cannot be checked) fail with `AUTH_FAILED` and save nothing. The tokens and client are stored exactly as after a browser sign-in. Without the flag, agentio also falls back to the printed URL and the paste when no browser opener exists.
+- **Other auth:** `--bearer <token>` for a static token, `--header "Name: value"` (repeatable) for API keys, nothing for public servers.
+- **Storage:** the URL, protocol era and tool catalog are public config (`config.mcp.<cmd>`); tokens, client secrets and headers are per-profile secrets.
+- **Read-only:** a `--read-only` profile runs only tools that declare `readOnlyHint: true`, plus those named with `--allow-tool`. Unannotated tools count as writes. After `refresh`, a tool that newly claims to be read-only stays held (treated as a write) until `refresh --accept-changes`.
+- **Names:** a command name may not take a built-in command (`gmail`, `mcp`, `vault`, ...). Tool names that clash with `tools`, `call`, `refresh`, `profile` or `help` get a `-tool` suffix; schema properties that clash with `--profile`, `--json`, `--input-json`, `--raw`, `--help`, `--version` or `--timeout` become `--arg-<name>`.
+- **Limits:** remote (hub) mode does not load MCP commands; servers are added and used where the vault is local. The deprecated HTTP+SSE transport and stdio servers are not supported.
 
 ## Related
 

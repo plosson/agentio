@@ -75,6 +75,8 @@ export interface OAuthSetupResult {
   code: string;
   state?: string;
   redirectUri: string;
+  /** RFC 9207 issuer, when the authorization server sent one. */
+  iss?: string;
 }
 
 export interface SetupContext {
@@ -145,6 +147,8 @@ export interface ProfileSpec<Credentials extends object> {
   validate(context: RunContext<Credentials>): Promise<ValidationResult>;
   reauthenticate?(credentials: Credentials | null, profileName: string, context: SetupContext): Promise<Credentials>;
   refresh?: RefreshSpec<Credentials>;
+  /** Sign-in opens a browser: the host adds `--no-browser` to `profile add` and `profile reauth`, which prints the URL and accepts a pasted redirect instead. */
+  browserSignIn?: boolean;
 }
 
 export interface AgentioPlugin<Credentials extends object = Record<string, unknown>> {

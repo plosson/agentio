@@ -45,7 +45,7 @@ export async function addProfileWithSetup<TCredentials extends object>(
   options: ProfileAddOptions,
 ): Promise<void> {
   checkDescription(options);
-  await persistSetupResult(service, await setup(options, createSetupContext()), options);
+  await persistSetupResult(service, await setup(options, createSetupContext({ noBrowser: options.noBrowser })), options);
 }
 
 /** Run plugin-owned authentication, then let the host name and persist it. */
