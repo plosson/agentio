@@ -7,7 +7,7 @@ export default defineServicePlugin<ClaudeCredentials>()({
   apiVersion: 1,
   id: 'claude',
   displayName: 'Claude',
-  description: 'Use when an agent wants a second opinion or a sub-task answered by Claude, through the claude CLI with a token from the agentio vault.',
+  description: 'Ask Claude through its CLI, or create, edit, search, export and manage Claude artifacts through its hosted MCP, using normal agentio profile credentials.',
   brand: { url: 'https://claude.ai' },
   registerCommands: registerClaudeCommands,
   profile: {
