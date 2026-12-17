@@ -11,6 +11,7 @@ import { answerOrAsk } from '../setup-inputs';
 import type { ProfileAddOptions } from '../types';
 import { ClaudeClient, tokenKind } from './client';
 import type { ClaudeCredentials } from './types';
+import { registerArtifactCommands } from './artifacts-commands';
 
 /** Asked only when `claude` is installed. */
 export const CLAUDE_CREATE_TOKEN_INPUT: InputSpec = {
@@ -63,12 +64,14 @@ export async function claudeProfileAdd(options: ClaudeProfileAddOptions, context
 }
 
 export function registerClaudeCommands(program: Command): void {
-  const claude = program.command('claude').description('Ask Claude through the claude CLI (Claude Code), with a token from the vault');
+  const claude = program.command('claude').description('Ask Claude through its CLI, or manage Claude artifacts, with profile credentials');
 
   registerAskCommand(claude, 'claude', 'Claude', CLAUDE_CLI, async (request, profile) => {
     const { client } = await getClaudeClient(profile);
     return client.ask(request);
   });
+
+  registerArtifactCommands(claude);
 
   const profile = createProfileCommands<ClaudeCredentials>(claude, { service: 'claude', displayName: 'Claude' });
 
