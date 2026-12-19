@@ -13,6 +13,7 @@ import type {
   ArgumentSpec,
   CommandInput,
   CommandSpec,
+  OptionSpec,
   RunContext,
 } from '../plugin-sdk';
 
@@ -95,6 +96,14 @@ function printResult(spec: CommandSpec<any>, result: unknown, options: Record<st
   }
 }
 
+const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
+
+/** One declared flag on a command; a repeatable one gathers every value it is given into a list. */
+export function addOption(command: Command, option: OptionSpec): void {
+  if (option.repeatable) command.option(option.flags, option.description, collect);
+  else command.option(option.flags, option.description, option.defaultValue);
+}
+
 /** Render one public declarative plugin onto Commander. */
 export function registerDeclarativePlugin(program: Command, plugin: AgentioPlugin<any>): void {
   const root = program.command(plugin.id).description(plugin.description);
@@ -102,7 +111,7 @@ export function registerDeclarativePlugin(program: Command, plugin: AgentioPlugi
   for (const spec of plugin.commands) {
     const command = nestedCommand(root, spec.path).description(spec.description);
     for (const argument of spec.arguments ?? []) command.argument(argumentSyntax(argument), argument.description);
-    for (const option of spec.options ?? []) command.option(option.flags, option.description, option.defaultValue);
+    for (const option of spec.options ?? []) addOption(command, option);
     if (plugin.profile && !(spec.options ?? []).some((option) => option.flags.includes('--profile'))) {
       command.option('--profile <name>', 'Profile name (optional if only one profile exists)');
     }
@@ -133,6 +142,7 @@ export function registerDeclarativePlugin(program: Command, plugin: AgentioPlugi
       .option('--profile <name>', 'Profile name')
       .option('--read-only', 'Create as read-only profile (blocks write operations)');
     if (plugin.profile.browserSignIn) add.option('--no-browser', 'Print the sign-in URL and paste the redirect back, without opening a browser');
+    for (const option of plugin.profile.addOptions ?? []) addOption(add, option);
     add.action(async (options) => {
         try {
           await addProfileFromPlugin(plugin, { ...options, noBrowser: options.browser === false });

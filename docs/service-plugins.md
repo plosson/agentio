@@ -192,7 +192,11 @@ terminal: AgentIO Companion runs the same commands in its terminal sheet.
 4. **Let CLI flags win.** Read a flag-backed question as
    `options.x !== undefined ? checkAnswer(SPEC, options.x) : await context.ask(SPEC)`.
    A flag value is then checked like an answer. `checkAnswer` is in
-   `src/plugins/setup-inputs.ts`.
+   `src/plugins/setup-inputs.ts`. A declarative plugin declares those flags in
+   `profile.addOptions` (the same shape as a command's `options`), and the host
+   adds them to `profile add`. `--profile`, `--read-only`, `--no-browser` and
+   `--json` are the host's and are refused. An option with `repeatable: true`
+   may be given more than once and reaches setup as a list.
 5. **Sign in again.** `reauthenticate` takes `context` as its third parameter and
    uses it for everything in rule 2. It never reads a field listed in
    `secretFields` from the existing credentials, because a remote reauth

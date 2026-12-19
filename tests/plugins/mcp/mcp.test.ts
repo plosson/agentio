@@ -114,6 +114,36 @@ describe('mcp against mock servers', () => {
     expect(missing.out + missing.err).toContain('--text');
   }, 30_000);
 
+  test('a server is added once; its other profiles are added like any profile, with the same sign-in options', async () => {
+    const again = await cli(['mcp', 'add', 'modern-svc', mock.base + '/modern/mcp', '--bearer', 'secret-token']);
+    expect(again.code).not.toBe(0);
+    expect(again.err).toContain('modern-svc already exists');
+    expect(again.err).toContain('agentio modern-svc profile add --profile <name>');
+
+    const noUrl = await cli(['mcp', 'add', 'modern-svc']);
+    expect(noUrl.code).not.toBe(0);
+    expect(noUrl.err).toContain("missing required argument 'url'");
+
+    const help = await cli(['modern-svc', 'profile', 'add', '--help']);
+    for (const flag of ['--bearer <token>', '--header <name:value>', '--allow-tool <name>', '--client-id <id>', '--client-secret <secret>', '--scope <scopes>', '--auth-server <issuer>', '--no-browser']) {
+      expect(help.out).toContain(flag);
+    }
+
+    // A wrong token stores nothing.
+    const bad = await cli(['modern-svc', 'profile', 'add', '--profile', 'bad', '--bearer', 'wrong-token']);
+    expect(bad.code).not.toBe(0);
+
+    const second = await cli(['modern-svc', 'profile', 'add', '--profile', 'second', '--bearer', 'secret-token', '--header', 'X-One: 1', '--header', 'X-Two: 2']);
+    expect(second.err).toBe('');
+    expect(second.code).toBe(0);
+    const list = await cli(['modern-svc', 'profile', 'list']);
+    expect(list.out).toContain('second');
+    expect(list.out).not.toContain('bad');
+    const tools = await cli(['modern-svc', 'tools', '--profile', 'second', '--json']);
+    expect(tools.code).toBe(0);
+    expect(JSON.parse(tools.out).map((t: { command: string }) => t.command)).toContain('echo-text');
+  }, 30_000);
+
   test('legacy public server, write allowed', async () => {
     const add = await cli(['mcp', 'add', 'legacy-svc', mock.base + '/legacy/mcp']);
     expect(add.code).toBe(0);

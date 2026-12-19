@@ -1,12 +1,23 @@
-import { updateConfig } from '../../config/config-manager';
+import { saveMcpDefinition } from '../../config/config-manager';
 import { CliError } from '../../utils/errors';
 import { enforceWriteAccess } from '../../utils/read-only';
-import type { AgentioPlugin, CommandSpec, RunContext, SetupContext, SetupOptions, SetupResult } from '../../plugin-sdk';
+import type { AgentioPlugin, CommandSpec, OptionSpec, RunContext, SetupContext, SetupOptions, SetupResult } from '../../plugin-sdk';
 import { buildCatalog, diffCatalog, effectiveAccess, hashTools } from './catalog';
 import { bindFlags, optionSpecs, toolArguments } from './flags';
 import { parseWwwAuthenticate, refreshOAuth, runOAuth } from './oauth';
 import { HttpMcpTransport, listAllTools, McpAuthRequired, type McpTransport } from './transport';
 import type { McpCallResult, McpCredentials, McpServerEntry, McpTool } from './types';
+
+/** How a profile signs in to an MCP server: on `mcp add`, which creates the server's command, and on `<cmd> profile add`. */
+export const MCP_SIGN_IN_OPTIONS: readonly OptionSpec[] = [
+  { flags: '--bearer <token>', description: 'Static bearer token instead of OAuth' },
+  { flags: '--header <name:value>', description: 'Extra request header (repeatable)', repeatable: true },
+  { flags: '--allow-tool <name>', description: 'Treat this tool as read for a read-only profile (repeatable)', repeatable: true },
+  { flags: '--client-id <id>', description: 'Pre-registered OAuth client id' },
+  { flags: '--client-secret <secret>', description: 'Its secret, for a confidential client' },
+  { flags: '--scope <scopes>', description: 'OAuth scopes to request (space separated)' },
+  { flags: '--auth-server <issuer>', description: 'Authorization server to use when the server lists several' },
+];
 
 export interface McpSetupOptions extends SetupOptions {
   url?: string;
@@ -50,19 +61,17 @@ export async function fetchCatalog(cmd: string, url: string, creds: McpCredentia
   try {
     const info = await transport.connect();
     const { tools: raw, ttlMs } = await listAllTools(transport);
-    return await updateConfig((config) => {
-      const all = (config.mcp ??= {});
-      const previous = all[cmd]?.url === url ? all[cmd]?.catalog.tools : undefined;
+    return await saveMcpDefinition(cmd, (current) => {
+      const previous = current?.url === url ? current.catalog.tools : undefined;
       const tools = buildCatalog(raw, { previous, accept: options.accept });
       const entry: McpServerEntry = {
         v: 1,
         url,
-        displayName: options.displayName ?? all[cmd]?.displayName ?? info.serverInfo?.title ?? info.serverInfo?.name ?? cmd,
+        displayName: options.displayName ?? current?.displayName ?? info.serverInfo?.title ?? info.serverInfo?.name ?? cmd,
         era: { kind: transport.era!, protocolVersion: transport.protocolVersion!, checkedAt: new Date().toISOString() },
         catalog: { fetchedAt: new Date().toISOString(), fromProfile: profile, hash: hashTools(raw), ttlMs, instructions: info.instructions, tools },
       };
-      all[cmd] = entry;
-      return { entry, diff: previous ? diffCatalog(previous, tools) : undefined };
+      return { entry, result: { entry, diff: previous ? diffCatalog(previous, tools) : undefined } };
     });
   } finally {
     await transport.close().catch(() => undefined);
@@ -237,6 +246,7 @@ export function createMcpPlugin(cmd: string, entry: McpServerEntry): AgentioPlug
     description: 'MCP server ' + entry.displayName + ' (' + entry.url + ')',
     profile: {
       browserSignIn: true,
+      addOptions: MCP_SIGN_IN_OPTIONS,
       setup: (options, context) => setupMcp(cmd, options as McpSetupOptions, context, null, entry),
       reauthenticate: async (credentials, profileName, context) => (await setupMcp(cmd, { profile: profileName }, context, credentials, entry)).credentials,
       async validate(context) {
@@ -252,7 +262,8 @@ export function createMcpPlugin(cmd: string, entry: McpServerEntry): AgentioPlug
         }
       },
       refresh: {
-        secretFields: ['refreshToken', 'clientSecret', 'accessToken', 'bearerToken'],
+        // What would let a remote machine refresh on its own. The access and bearer tokens are what it calls with.
+        secretFields: ['refreshToken', 'clientSecret'],
         applies: (credentials: unknown): credentials is McpCredentials => typeof credentials === 'object' && credentials !== null && (credentials as McpCredentials).auth === 'oauth',
         isStale: (credentials, now, bufferMs) => credentials.expiresAt !== undefined && credentials.expiresAt - bufferMs <= now && !!credentials.refreshToken,
         run: (credentials) => refreshOAuth(credentials),

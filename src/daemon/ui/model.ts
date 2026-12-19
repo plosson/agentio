@@ -224,6 +224,17 @@ export function allowWritesCommand(service: string, profile: string): string {
   return `agentio ${shellQuote(service)} profile update --profile ${shellQuote(profile)} --no-read-only`;
 }
 
+/** Fetches an MCP server's tool list again through one profile; with `accept`, also releases the tools held as write. */
+export function mcpRefreshCommand(service: string, profile: string, accept = false): string {
+  return `agentio ${shellQuote(service)} refresh --profile ${shellQuote(profile)}${accept ? ' --accept-changes' : ''}`;
+}
+
+/** Turns an MCP server into a new agentio command. A blank part stays a placeholder to fill in. */
+export function mcpServerAddCommand(name: string, url: string): string {
+  const [n, u] = [name.trim(), url.trim()];
+  return `agentio mcp add ${n ? shellQuote(n) : '<name>'} ${u ? shellQuote(u) : '<url>'}`;
+}
+
 export function loginCommand(origin: string): string {
   return `agentio login ${shellQuote(origin)}`;
 }

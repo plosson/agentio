@@ -23,6 +23,7 @@ import usage from './app/usage.js' with { type: 'text' };
 import main from './app/main.js' with { type: 'text' };
 import { INSTALL_COMMAND } from '../install-guide';
 import { isIpHost } from '../passkeys';
+import { MCP_CMD_PATTERN } from '../../plugins/mcp/types';
 
 const text = (source: unknown): string => source as string;
 
@@ -44,8 +45,8 @@ export const MODEL_SCRIPT = new Bun.Transpiler({ loader: 'ts' })
   .transformSync(text(modelSource))
   .replace(/^export (?=(async )?function |const |let |class )/gm, '');
 
-/** Order matters: the server's isIpHost is handed over as source (one definition); the screens use the model, the icons and core; main boots last. The gate draws the vault icon inline. */
-export const PAGE_SCRIPT = [`const VAULT_ICON = ${JSON.stringify(ICON_SVG)};`, `const INSTALL_COMMAND = ${JSON.stringify(INSTALL_COMMAND)};`, `const isIpHost = ${isIpHost.toString()};`, ...[MODEL_SCRIPT, icons, core, unlock, profiles, machines, connect, overview, authorize, access, settings, usage, main].map(text)].join('\n');
+/** Order matters: the server's isIpHost and MCP name rule are handed over as source (one definition); the screens use the model, the icons and core; main boots last. The gate draws the vault icon inline. */
+export const PAGE_SCRIPT = [`const VAULT_ICON = ${JSON.stringify(ICON_SVG)};`, `const INSTALL_COMMAND = ${JSON.stringify(INSTALL_COMMAND)};`, `const isIpHost = ${isIpHost.toString()};`, `const MCP_CMD_PATTERN = ${MCP_CMD_PATTERN.toString()};`, ...[MODEL_SCRIPT, icons, core, unlock, profiles, machines, connect, overview, authorize, access, settings, usage, main].map(text)].join('\n');
 
 /**
  * The admin page with its style and script inlined. Function replacers keep

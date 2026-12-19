@@ -8,6 +8,8 @@ import type { ProfileRef } from '../config/config-manager';
 import type { SaveProfileOptions, WriteOutcome } from '../config/profile-store';
 import { decodeToken, type TokenParts } from './token';
 import { usageHeaders } from '../usage/client';
+import { readPluginCache, writePluginCache } from '../config/plugin-cache';
+import { MCP_CMD_PATTERN, type McpServerEntry } from '../plugins/mcp/types';
 
 /**
  * Remote mode: this machine has no vault. A token names a hub and a key, and
@@ -79,9 +81,24 @@ export interface RemoteProfile extends ProfileRef {
   hasCredentials: boolean;
 }
 
+/** The kinds of service whose definition is data in the vault, not code. */
+export type ServiceKind = 'mcp';
+
+/** One stored service definition as `GET /v1/services/:id` answers it; the hub builds this same type. */
+export interface RemoteServiceDefinition {
+  kind: ServiceKind;
+  hash: string;
+  definition: McpServerEntry;
+}
+
+/** A definition as the listing names it: enough to tell whether a local copy is current. */
+export type RemoteServiceSummary = Omit<RemoteServiceDefinition, 'definition'> & { id: string };
+
 /** What `GET /v1/profiles` answers: the key's view of the vault, plus its own add right. */
 interface RemoteListing {
   profiles: RemoteProfile[];
+  /** Stored definitions of services the key reaches; absent from a hub older than them. */
+  services?: RemoteServiceSummary[];
   /** Absent from a hub older than the right, which is not the same as a key that lacks it. */
   canManageProfiles?: boolean;
 }
@@ -149,6 +166,12 @@ function hubError(
 ): CliError {
   const code: ErrorCode = body.code && KNOWN_CODES.has(body.code) ? (body.code as ErrorCode) : httpStatusToErrorCode(status);
   const detail = body.error ?? `HTTP ${status}`;
+
+  // A hub older than remote MCP changes has no such route at all.
+  // A current hub never answers a PUT there with 404, and a DELETE only with its own wording.
+  if (code === 'NOT_FOUND' && request && /^\/v1\/services\//.test(request.path) && (request.method === 'PUT' || (request.method === 'DELETE' && body.error === 'Not found'))) {
+    return new CliError('CONFIG_ERROR', `The vault hub at ${url} cannot change MCP servers from another machine`, 'Update the hub, or run the command on the hub host');
+  }
 
   // A PUT to a profile route creates it, so a 404 is not "no such profile" —
   // the hub has no route for that service at all, which means it predates it.
@@ -294,6 +317,61 @@ export function remoteProfiles(): Promise<RemoteProfile[]> {
 /** Whether this token may change which profiles the hub holds; undefined from a hub that predates the right. */
 export function remoteCanManageProfiles(): Promise<boolean | undefined> {
   return remoteListing().then((l) => l.canManageProfiles);
+}
+
+/**
+ * The MCP definitions this key reaches, by command name. Each is kept on disk
+ * and fetched again only when the hub's hash for it changes, so a command
+ * costs the one listing call it already made.
+ */
+export async function remoteMcpDefinitions(): Promise<Record<string, McpServerEntry>> {
+  // An id is also a cache file name and a command name: anything else is not one this CLI can load.
+  const summaries = ((await remoteListing()).services ?? []).filter((s) => s.kind === 'mcp' && MCP_CMD_PATTERN.test(s.id));
+  const url = hub().url;
+  const entries = await Promise.all(summaries.map(async ({ id, hash }) => {
+    const cached = await readPluginCache<RemoteServiceDefinition>('mcp', url, id);
+    if (cached?.hash === hash && cached.definition) return [id, cached.definition] as const;
+    let fresh: RemoteServiceDefinition;
+    try {
+      fresh = await hubRequest<RemoteServiceDefinition>(`/v1/services/${id}`);
+    } catch (err) {
+      // A previous copy beats losing the command over one failed fetch; it is replaced on the next run.
+      if (cached?.definition) return [id, cached.definition] as const;
+      throw err;
+    }
+    // The copy is only a shortcut: failing to keep it must not fail the command.
+    await writePluginCache('mcp', url, id, fresh).catch(() => undefined);
+    return [id, fresh.definition] as const;
+  }));
+  return Object.fromEntries(entries);
+}
+
+/** One definition this key can see, or undefined when the hub has none it may show. */
+export async function remoteMcpDefinition(id: string): Promise<RemoteServiceDefinition | undefined> {
+  try {
+    return await hubRequest<RemoteServiceDefinition>(`/v1/services/${id}`);
+  } catch (err) {
+    if (err instanceof CliError && err.code === 'NOT_FOUND') return undefined;
+    throw err;
+  }
+}
+
+/** The body of `PUT /v1/services/:id`; the hub parses this same type. */
+export type RemoteDefineBody = { kind: ServiceKind; definition: McpServerEntry; ifHash: string | null };
+
+/** Store a definition on the hub, changed from the version read (`ifHash`), or new when null. Keeps the local copy current. */
+export async function remoteSaveMcpDefinition(id: string, definition: McpServerEntry, ifHash: string | null): Promise<void> {
+  const body: RemoteDefineBody = { kind: 'mcp', definition, ifHash };
+  const { hash } = await hubRequest<{ hash: string }>(`/v1/services/${id}`, 'PUT', body);
+  await writePluginCache('mcp', hub().url, id, { kind: 'mcp', hash, definition } satisfies RemoteServiceDefinition).catch(() => undefined);
+  // What this process listed before no longer holds.
+  listingPromise = null;
+}
+
+/** Drop a definition on the hub; it refuses while profiles are left. */
+export async function remoteDeleteMcpDefinition(id: string): Promise<void> {
+  await hubRequest(`/v1/services/${id}`, 'DELETE');
+  listingPromise = null;
 }
 
 /** The body of `PUT /v1/profiles/:service/:name`; the hub parses this same type. */

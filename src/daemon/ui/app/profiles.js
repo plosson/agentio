@@ -23,7 +23,7 @@ LISTS.profiles = (route) => {
   if (state.rows.length === 0) return html`${head}${emptyState('No profiles yet.', html`<a class="button" href="#add">See how to add one</a>`)}`;
   return html`${head}${filterBox(visible.length, state.rows.length)}
     ${visible.length === 0 ? noMatch() : groupProfiles(visible, displayName).map((g) => html`
-      <h2 class="group-name">${g.name}</h2>
+      <h2 class="group-name">${g.name}${mcpOf(g.service) ? html` <span class="badge" title="An MCP server added with agentio mcp add">MCP</span>` : ''}</h2>
       <ul class="rows" aria-label="${g.name}">${problemsFirst(g.rows, state.results).map((r) => {
         const ref = refOf(r);
         return listItem({
@@ -61,6 +61,22 @@ function descriptionSection(r, ref) {
     <div class="actions">${edit}</div>`;
 }
 
+/** For a profile of an MCP server: where the server is, what its tools allow, and how to fetch them again. */
+function mcpSection(r) {
+  const m = mcpOf(r.service);
+  if (!m) return '';
+  const fetched = m.fetchedAt ? relativeTime(m.fetchedAt, Date.now()) : '';
+  return html`<h2>MCP server</h2>
+    <p class="note">${linkOut({ url: m.url })}</p>
+    <p>${plural(m.tools, 'tool')}: ${m.tools - m.write} read, ${m.write} write.${fetched ? ` The list was fetched ${fetched}.` : ''}</p>
+    ${m.held.length
+      ? html`<p class="status bad"><span aria-hidden="true">!</span> ${plural(m.held.length, 'tool')} now ${m.held.length === 1 ? 'claims' : 'claim'} to be read-only, and ${m.held.length === 1 ? 'stays' : 'stay'} write until you accept the change: <span class="mono">${m.held.join(', ')}</span></p>
+        <p>To accept it, run this on the hub:</p>${command(mcpRefreshCommand(r.service, r.profile, true))}`
+      : ''}
+    <p class="muted small">The server can add, change or remove tools. To fetch the list again, run this on the hub:</p>
+    ${command(mcpRefreshCommand(r.service, r.profile))}`;
+}
+
 VIEWS.profile = (route) => {
   const r = rowByRef(route.ref);
   if (!r) return systemPage({ title: 'Not found', why: 'This profile was removed or renamed.', action: html`<a class="button" href="#profiles">Back to profiles</a>` });
@@ -94,6 +110,7 @@ VIEWS.profile = (route) => {
         ${r.url && /^https?:\/\//i.test(r.url) ? html`<p class="note">${linkOut(r)}</p>` : ''}
         ${r.info && r.info !== r.account ? html`<p class="note">${r.info}</p>` : ''}
         ${next}
+        ${mcpSection(r)}
       </section>
       <section>
         ${descriptionSection(r, ref)}
@@ -136,9 +153,28 @@ VIEWS.add = () => {
         ? html`<div class="mt-16">${emptyState(html`No service matches “${query}”.`)}</div>`
         : html`<ul class="list mt-16">${shown.map((id) => html`<li><button type="button" class="item no-dot ${id === picked ? 'chosen' : ''}"
             data-action="pick-service" data-service="${id}" aria-pressed="${id === picked ? 'true' : 'false'}">
-            <span class="svc">${icon(id)}<span class="item-title">${displayName(id)}</span></span></button></li>`)}</ul>`}
+            <span class="svc">${icon(id)}<span class="item-title">${displayName(id)}</span>${mcpOf(id) ? html` <span class="badge">MCP</span>` : ''}</span></button></li>`)}</ul>`}
+      ${mcpServerSection()}
     </div>`;
 };
+
+/** Any other server that speaks MCP: the command that turns it into an agentio service, built as it is typed. */
+function mcpServerSection() {
+  const name = state.ui.mcpName || '';
+  const url = state.ui.mcpUrl || '';
+  const badName = name.trim() !== '' && !MCP_CMD_PATTERN.test(name.trim());
+  return html`<section class="mt-24 mcp-server">
+    <h2>Another MCP server</h2>
+    <p class="muted">Any server that speaks MCP over HTTP becomes an agentio service, with its tools as commands.</p>
+    <label class="text" for="mcp-name">Name</label>
+    <input class="input" id="mcp-name" data-input="mcp-name" value="${name}" placeholder="linear" autocomplete="off" spellcheck="false"
+      ${badName ? raw('aria-invalid="true" aria-describedby="mcp-name-error"') : ''}>
+    ${badName ? html`<span class="field-error" id="mcp-name-error" role="alert">✗ Lowercase letters, digits and dashes, starting with a letter.</span>` : ''}
+    <label class="text" for="mcp-url">Server URL</label>
+    <input class="input" id="mcp-url" data-input="mcp-url" value="${url}" placeholder="https://mcp.linear.app/mcp" autocomplete="off" spellcheck="false" inputmode="url">
+    ${badName ? '' : html`<p class="mt-16">Then run this on the hub:</p>${command(mcpServerAddCommand(name, url))}`}
+  </section>`;
+}
 
 /**
  * Inside the app, the right-click menu of a profile row, which the app shows as a native menu:
@@ -185,6 +221,8 @@ ACTIONS['pick-service'] = (el) => {
 };
 
 INPUTS['service-filter'] = (input) => { state.ui.serviceFilter = input.value; render(); };
+INPUTS['mcp-name'] = (input) => { state.ui.mcpName = input.value; render(); };
+INPUTS['mcp-url'] = (input) => { state.ui.mcpUrl = input.value; render(); };
 
 /** Reloads the profiles after a command on the hub, and says what is new. */
 ACTIONS['check-again'] = async () => {

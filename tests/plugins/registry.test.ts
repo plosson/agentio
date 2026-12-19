@@ -74,6 +74,38 @@ describe('service plugin registry', () => {
     expect(() => new PluginRegistry([{ ...declarative, commands: [{ ...declarative.commands[0], path: 'profile add' }] }])).toThrow(/reserved/);
     expect(() => new PluginRegistry([{ ...declarative, commands: [{ ...declarative.commands[0], path: 'Bad path' }] }])).toThrow(/invalid command path/);
   });
+  test('refuses `profile add` options that are malformed or take a flag the host owns', () => {
+    const profile = { setup: async () => ({ credentials: {}, suggestedProfileName: 'default' }), validate: async () => ({ valid: true }) };
+    const plugin = (addOptions: Array<{ flags: string; description: string }>) => ({
+      apiVersion: 1 as const,
+      id: 'acme',
+      displayName: 'Acme',
+      description: 'Acme service',
+      profile: { ...profile, addOptions },
+      commands: [{ path: 'things', description: 'List things', examples: ['agentio acme things'], run: async () => [] }],
+    });
+    expect(new PluginRegistry([plugin([{ flags: '--token <t>', description: 'Token' }])]).find('acme')).toBeDefined();
+    for (const flags of ['--profile <name>', '--read-only', '--no-browser', '-p, --profile <name>', '--json']) {
+      expect(() => new PluginRegistry([plugin([{ flags, description: 'x' }])])).toThrow(/redeclares host option/);
+    }
+    for (const flags of ['token', '-t', '--Token <t>', '']) {
+      expect(() => new PluginRegistry([plugin([{ flags, description: 'x' }])])).toThrow(/invalid option flags/);
+    }
+  });
+
+  test('a repeatable option gathers every value, a plain one keeps the last', async () => {
+    const { addOption } = await import('../../src/plugins/declarative');
+    const command = new Command().exitOverride();
+    addOption(command, { flags: '--header <h>', description: 'Header', repeatable: true });
+    addOption(command, { flags: '--scope <s>', description: 'Scope' });
+    command.parse(['--header', 'A: 1', '--scope', 'x', '--header', 'B: 2', '--scope', 'y'], { from: 'user' });
+    expect(command.opts()).toEqual({ header: ['A: 1', 'B: 2'], scope: 'y' });
+    const none = new Command().exitOverride();
+    addOption(none, { flags: '--header <h>', description: 'Header', repeatable: true });
+    none.parse([], { from: 'user' });
+    expect(none.opts().header).toBeUndefined();
+  });
+
   test('is the complete, ordered service catalog', () => {
     const ids: string[] = SERVICE_REGISTRY.map((service) => service.id);
 

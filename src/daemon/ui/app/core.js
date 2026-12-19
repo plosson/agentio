@@ -33,6 +33,13 @@ const displayName = (service) => PLUGIN_METADATA[service]?.displayName || ICONS[
 /** A service's brand colour, or '' for one drawn in the text colour or in several colours. */
 const serviceColour = (service) => PLUGIN_METADATA[service]?.color || ICONS[service]?.[1] || '';
 const isSession = (service) => Boolean(PLUGIN_METADATA[service]?.session);
+/** The stored MCP server behind a service, or undefined for a built-in one. */
+const mcpOf = (service) => PLUGIN_METADATA[service]?.mcp;
+/** Replace what the page knew about services with the hub's current view: MCP servers appear once the vault is open. */
+function setServices(services) {
+  for (const id of Object.keys(PLUGIN_METADATA)) delete PLUGIN_METADATA[id];
+  Object.assign(PLUGIN_METADATA, services);
+}
 /** The services `agentio <service> profile add` exists for on this hub. */
 function addableServices() {
   return Object.entries(PLUGIN_METADATA).filter(([, m]) => m.addable).map(([id]) => id);
@@ -290,10 +297,12 @@ async function passkeyCeremony(kind, options) {
 
 /** Profiles (without testing them), machines and waiting sign-ins. */
 async function loadAll() {
-  const [status, keys, pending] = await Promise.all([api('/ui/api/status?test=false'), api('/ui/api/keys'), api('/ui/api/authorize')]);
-  if (status.lost || keys.lost || pending.lost) return false;
+  const [status, keys, pending, services] = await Promise.all([api('/ui/api/status?test=false'), api('/ui/api/keys'), api('/ui/api/authorize'), api('/ui/api/services')]);
+  if (status.lost || keys.lost || pending.lost || services.lost) return false;
   if (!state.loaded && status.status === 0) { showUnreachable(); return false; }
   for (const res of [status, keys, pending]) if (!res.ok) toast(res.error, 'error');
+  // Quietly kept as it was on failure: a hub older than the route answers 404, and the page still works without it.
+  if (services.ok && services.body?.services && typeof services.body.services === 'object') setServices(services.body.services);
   if (status.ok) {
     state.version = status.body.version || '';
     state.rows = Object.entries(status.body.services).flatMap(([service, list]) =>

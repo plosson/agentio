@@ -1,18 +1,22 @@
 import { cannotManageProfilesError, CliError, profileNotFoundError } from '../utils/errors';
 import { isVaultUnlocked } from '../vault/vault';
-import { isProfileReadOnly, listProfileRefs, resolveProfile } from '../config/config-manager';
+import { createHash } from 'crypto';
+import { getProfileName, isProfileReadOnly, listProfileRefs, loadConfig, resolveProfile, updateConfig, type ProfileRef } from '../config/config-manager';
 import { getAllCredentials, getCredentials, hasStored } from '../auth/token-store';
 import { HUB_REFRESH_BUFFER_MS, getFreshCredentials, redactForRemote } from '../auth/refresh';
 import { authenticateLocalToken, authenticateToken, DEFAULT_REQUESTS_PER_MINUTE, effectiveReadOnly, keyAllows, touchApiKey, validateFlag, type ApiKeyView } from '../auth/api-keys';
 import { deleteProfileForKey, renameProfileForKey, saveProfileForKey, writeFailure, type WriteOutcome } from '../config/profile-store';
-import { NO_STORED_CREDENTIALS, type RemoteAddBody, type RemoteRenameBody } from '../auth/remote';
+import { NO_STORED_CREDENTIALS, type RemoteAddBody, type RemoteRenameBody, type RemoteServiceDefinition, type RemoteServiceSummary } from '../auth/remote';
 import type { ServiceName } from '../types/config';
+import type { McpServerEntry } from '../plugins/mcp/types';
 import { RateLimiter } from './rate-limit';
 import { daemonLog, errorResponse, fileResponse, json, profilePath, readJson } from './http';
 import { recordUsage } from '../usage/store';
 import { USAGE_HEADERS } from '../usage/event';
 import { pollDeviceAuth, startDeviceAuth } from './device-auth';
-import { findServicePlugin, findSessionPlugin } from '../plugins/registry';
+import { findServicePlugin, findSessionPlugin, storedPluginRefusal } from '../plugins/registry';
+import { parseMcpDefinition } from '../plugins/mcp/definition';
+import { createMcpPlugin } from '../plugins/mcp/plugin';
 import { SessionFile } from '../plugins/types';
 import {
   cancelPairing,
@@ -127,10 +131,26 @@ async function audited<T>(
 const hubCredentials = (service: ServiceName, name: string) =>
   getFreshCredentials<Record<string, unknown>>(service, name, { bufferMs: HUB_REFRESH_BUFFER_MS });
 
+const definitionHash = (entry: McpServerEntry) => createHash('sha256').update(JSON.stringify(entry)).digest('hex');
+
+/** The stored definitions a key may read: those of services where it reaches at least one profile. */
+async function visibleDefinitions(allowed: ProfileRef[]): Promise<Map<string, RemoteServiceDefinition>> {
+  const reached = new Set(allowed.map((r) => r.service));
+  const visible = new Map<string, RemoteServiceDefinition>();
+  for (const [id, entry] of Object.entries((await loadConfig()).mcp ?? {})) {
+    if (reached.has(id)) visible.set(id, { kind: 'mcp', hash: definitionHash(entry), definition: entry });
+  }
+  return visible;
+}
+
+const allowedRefs = async (key: ApiKeyView) => (await listProfileRefs()).filter((r) => keyAllows(key, r.service, r.name));
+
 async function handleList(key: ApiKeyView): Promise<Response> {
   const stored = await getAllCredentials();
-  const profiles = (await listProfileRefs())
-    .filter((r) => keyAllows(key, r.service, r.name))
+  const allowed = await allowedRefs(key);
+  const services: RemoteServiceSummary[] = [...(await visibleDefinitions(allowed))]
+    .map(([id, { kind, hash }]) => ({ id, kind, hash }));
+  const profiles = allowed
     .map((r) => ({
       service: r.service,
       name: r.name,
@@ -139,7 +159,65 @@ async function handleList(key: ApiKeyView): Promise<Response> {
       ...(r.description ? { description: r.description } : {}),
     }));
   // The key's own managing right rides along so a client can refuse a profile write before any OAuth dance.
-  return json({ profiles, canManageProfiles: key.canManageProfiles });
+  return json({ profiles, services, canManageProfiles: key.canManageProfiles });
+}
+
+/**
+ * A remote `mcp add`, or a refresh: the machine connected to the server
+ * itself and hands over what it found. Changing a server the key reaches
+ * needs the hash it read, so two machines never overwrite each other's
+ * change unseen; a name no profile uses yet is free to take.
+ */
+async function handleDefine(request: Request, key: ApiKeyView, id: string): Promise<Response> {
+  requireManage(key);
+  const body = await readJson<Partial<Record<'kind' | 'definition' | 'ifHash', unknown>>>(request);
+  if (body.kind !== 'mcp') throw new CliError('INVALID_PARAMS', 'kind must be "mcp"');
+  if (body.ifHash !== undefined && body.ifHash !== null && typeof body.ifHash !== 'string') throw new CliError('INVALID_PARAMS', 'ifHash must be a string');
+  const ifHash = (body.ifHash as string | null | undefined) ?? null;
+  const definition = parseMcpDefinition(body.definition);
+  let refusal: string | null;
+  try {
+    refusal = storedPluginRefusal(createMcpPlugin(id, definition));
+  } catch (err) {
+    refusal = err instanceof Error ? err.message : String(err);
+  }
+  if (refusal) throw new CliError('INVALID_PARAMS', refusal);
+  const { hash, created } = await audited(key, 'define', id, '-', () => updateConfig((config) => {
+    const current = config.mcp?.[id];
+    const profiles = (config.profiles[id] ?? []).map(getProfileName);
+    // A definition no profile uses is no one's: it can be taken as if it were free.
+    const inUse = current !== undefined && profiles.length > 0;
+    if (inUse && !profiles.some((name) => keyAllows(key, id, name))) {
+      throw new CliError('INVALID_PARAMS', `"${id}" is already taken on the hub`, 'Pick another name');
+    }
+    if (inUse ? ifHash !== definitionHash(current) : ifHash !== null) {
+      throw new CliError('INVALID_PARAMS', `${id} changed on the hub since it was read`, 'Run the command again');
+    }
+    (config.mcp ??= {})[id] = definition;
+    return { hash: definitionHash(definition), created: !inUse };
+  }));
+  return json({ id, kind: 'mcp', hash }, created ? 201 : 200);
+}
+
+/** A remote `mcp remove`: only once no profile is left, as on the hub itself. */
+async function handleUndefine(key: ApiKeyView, id: string): Promise<Response> {
+  requireManage(key);
+  await audited(key, 'undefine', id, '-', () => updateConfig((config) => {
+    const profiles = (config.profiles[id] ?? []).map(getProfileName);
+    if (!config.mcp?.[id] || (profiles.length > 0 && !profiles.some((name) => keyAllows(key, id, name)))) {
+      throw new CliError('NOT_FOUND', `No service definition "${id}"`);
+    }
+    if (profiles.length > 0) throw new CliError('INVALID_PARAMS', id + ' still has profiles', 'Remove them first: agentio ' + id + ' profile remove --profile <name>');
+    delete config.mcp[id];
+  }));
+  return new Response(null, { status: 204 });
+}
+
+/** One stored definition; a service the key cannot see is answered exactly like one that does not exist. */
+async function handleServiceDefinition(key: ApiKeyView, id: string): Promise<Response> {
+  const found = (await visibleDefinitions(await allowedRefs(key))).get(id);
+  if (!found) throw new CliError('NOT_FOUND', `No service definition "${id}"`);
+  return json(found);
 }
 
 /** Distinct from a bad token on the wire: 404 NOT_FOUND, not 401. */
@@ -359,6 +437,11 @@ export async function handleV1Request(request: Request, ip: string): Promise<Res
     await touchApiKey(key);
 
     if (method === 'GET' && pathname === '/v1/profiles') return await handleList(key);
+    // Stored service ids are plain lowercase names, so the segment needs no decoding.
+    const service = /^\/v1\/services\/([a-z][a-z0-9-]*)$/.exec(pathname);
+    if (service && method === 'GET') return await handleServiceDefinition(key, service[1]!);
+    if (service && method === 'PUT') return await handleDefine(request, key, service[1]!);
+    if (service && method === 'DELETE') return await handleUndefine(key, service[1]!);
 
     const ref = profilePath(pathname, '/v1/profiles');
     if (ref && ref.action === null && method === 'GET') return await handleStatus(key, ref.service, ref.name);

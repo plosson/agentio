@@ -255,3 +255,104 @@ describe('remote mode end to end', () => {
     expect(res.stderr).toContain('rejected this token');
   });
 });
+
+describe('MCP servers through the hub', () => {
+  let unfollow: () => void = () => {};
+
+  beforeEach(async () => {
+    const { followStoredMcpDefinitions } = await import('../../src/daemon/stored-plugins');
+    const { updateConfig } = await import('../../src/config/config-manager');
+    const { setCredentials } = await import('../../src/auth/token-store');
+    unfollow = followStoredMcpDefinitions();
+    await updateConfig((config) => {
+      config.profiles.linear = [{ name: 'team' }];
+      config.mcp = {
+        linear: {
+          v: 1,
+          url: 'https://mcp.linear.example/mcp',
+          displayName: 'Linear',
+          catalog: { fetchedAt: '2026-12-01T00:00:00.000Z', fromProfile: 'team', hash: 'h', tools: [{ name: 'search_issues', slug: 'search-issues', inputSchema: { type: 'object' }, access: 'read' }] },
+        },
+      };
+    });
+    await setCredentials('linear', 'team', { v: 1, auth: 'bearer', bearerToken: 'bt-secret' });
+  });
+
+  afterEach(async () => {
+    unfollow();
+    const { activatePluginRegistry, DEFAULT_PLUGIN_REGISTRY } = await import('../../src/plugins/registry');
+    activatePluginRegistry(DEFAULT_PLUGIN_REGISTRY);
+  });
+
+  test('a key that reaches a profile of the server lists it and runs its commands', async () => {
+    const linearToken = (await createApiKey({ name: 'linear', allowedProfiles: ['linear/team'], readOnly: false }, url)).token;
+    const list = await cli(['mcp', 'list', '--json'], { AGENTIO_TOKEN: linearToken });
+    expect(list.exitCode).toBe(0);
+    expect(JSON.parse(list.stdout)).toMatchObject([{ cmd: 'linear', url: 'https://mcp.linear.example/mcp', tools: 1, profiles: 1 }]);
+
+    const tools = await cli(['linear', 'tools', '--json'], { AGENTIO_TOKEN: linearToken });
+    expect(tools.exitCode).toBe(0);
+    expect(JSON.parse(tools.stdout)).toMatchObject([{ name: 'search_issues', command: 'search-issues', access: 'read' }]);
+  });
+
+  test('a key that reaches none of its profiles sees no such server, and no such command', async () => {
+    const list = await cli(['mcp', 'list', '--json']);
+    expect(list.exitCode).toBe(0);
+    expect(JSON.parse(list.stdout)).toEqual([]);
+    const tools = await cli(['linear', 'tools']);
+    expect(tools.exitCode).not.toBe(0);
+    expect(tools.stdout).not.toContain('search-issues');
+  });
+
+  test('a key without the right to manage profiles cannot add or remove a server', async () => {
+    const add = await cli(['mcp', 'add', 'other', 'https://mcp.other.example/mcp']);
+    expect(add.exitCode).not.toBe(0);
+    expect(add.stderr).toContain('PERMISSION_DENIED');
+    const remove = await cli(['mcp', 'remove', 'linear']);
+    expect(remove.exitCode).not.toBe(0);
+    expect(remove.stderr).toContain('PERMISSION_DENIED');
+  });
+
+  test('a key that may manage profiles adds a server, uses it, refreshes it and removes it, all through the hub', async () => {
+    const { startMock } = await import('../plugins/mcp/mock-server');
+    const mock = startMock();
+    try {
+      const manager = (await createApiKey({ name: 'manager', allowedProfiles: ['slack/ops'], canManageProfiles: true }, url)).token;
+      const as = (args: string[]) => cli(args, { AGENTIO_TOKEN: manager });
+
+      const add = await as(['mcp', 'add', 'modern-svc', mock.base + '/modern/mcp', '--bearer', 'secret-token', '--profile', 'work']);
+      expect(add.stderr).toContain('Stored on the vault hub');
+      expect(add.exitCode).toBe(0);
+      const { loadConfig } = await import('../../src/config/config-manager');
+      const { getCredentials } = await import('../../src/auth/token-store');
+      expect((await loadConfig()).mcp!['modern-svc']!.url).toBe(mock.base + '/modern/mcp');
+      expect(await getCredentials('modern-svc', 'work')).toMatchObject({ auth: 'bearer', bearerToken: 'secret-token' });
+
+      const list = await as(['mcp', 'list', '--json']);
+      expect(JSON.parse(list.stdout)).toMatchObject([{ cmd: 'modern-svc', profiles: 1 }]);
+      const echo = await as(['modern-svc', 'echo-text', '--text', 'hi', '--profile', 'work']);
+      expect(echo.stdout.trim()).toBe('hi');
+
+      const second = await as(['modern-svc', 'profile', 'add', '--profile', 'other', '--bearer', 'secret-token']);
+      expect(second.exitCode).toBe(0);
+      const refresh = await as(['modern-svc', 'refresh', '--profile', 'work', '--json']);
+      expect(refresh.exitCode).toBe(0);
+
+      // The name is taken now, even for a key that cannot see it.
+      const again = await as(['mcp', 'add', 'linear', mock.base + '/modern/mcp', '--bearer', 'secret-token']);
+      expect(again.exitCode).not.toBe(0);
+      expect(again.stderr).toContain('already taken on the hub');
+      expect((await loadConfig()).mcp!.linear!.url).toBe('https://mcp.linear.example/mcp');
+
+      const early = await as(['mcp', 'remove', 'modern-svc']);
+      expect(early.exitCode).not.toBe(0);
+      expect(early.stderr).toContain('still has profiles');
+      for (const name of ['work', 'other']) expect((await as(['modern-svc', 'profile', 'remove', '--profile', name])).exitCode).toBe(0);
+      const remove = await as(['mcp', 'remove', 'modern-svc']);
+      expect(remove.exitCode).toBe(0);
+      expect((await loadConfig()).mcp!['modern-svc']).toBeUndefined();
+    } finally {
+      mock.server.stop(true);
+    }
+  }, 60_000);
+});

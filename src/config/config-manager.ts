@@ -2,11 +2,12 @@ import { join } from 'path';
 import { mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import { loadVault, updateVault } from '../vault/vault';
-import { isRemoteMode, remoteProfiles } from '../auth/remote';
+import { isRemoteMode, remoteDeleteMcpDefinition, remoteMcpDefinition, remoteMcpDefinitions, remoteProfiles, remoteSaveMcpDefinition } from '../auth/remote';
 import { configDir } from '../vault/pointer';
 import { ALL_SERVICES } from '../types/config';
 import { CliError } from '../utils/errors';
 import type { Config, ServiceName, ProfileEntry, ProfileValue } from '../types/config';
+import type { McpServerEntry } from '../plugins/mcp/types';
 
 const CONFIG_DIR = configDir();
 const CONFIG_FILE = join(CONFIG_DIR, 'config.json'); // kept for backward-compat imports elsewhere
@@ -39,6 +40,45 @@ export async function loadConfig(): Promise<Config> {
 /** Atomic read-modify-write of the config; `mutate` runs under the vault write lock. */
 export function updateConfig<T>(mutate: (config: Config) => T | Promise<T>): Promise<T> {
   return updateVault((vault) => mutate(vault.config));
+}
+
+/** Stored MCP definitions by command name, from the vault or, in remote mode, the ones the hub lets this key see. */
+export async function mcpDefinitions(): Promise<Record<string, McpServerEntry>> {
+  if (isRemoteMode()) return remoteMcpDefinitions();
+  return (await loadConfig()).mcp ?? {};
+}
+
+/**
+ * Change one stored MCP definition: `build` gets the current one (undefined for
+ * a new name) and returns the next. In the vault this is one atomic write; in
+ * remote mode the hub takes it only if no one changed it since it was read.
+ */
+export async function saveMcpDefinition<T>(
+  cmd: string,
+  build: (current: McpServerEntry | undefined) => { entry: McpServerEntry; result: T },
+): Promise<T> {
+  if (isRemoteMode()) {
+    const current = await remoteMcpDefinition(cmd);
+    const { entry, result } = build(current?.definition);
+    await remoteSaveMcpDefinition(cmd, entry, current?.hash ?? null);
+    return result;
+  }
+  return updateConfig((config) => {
+    const all = (config.mcp ??= {});
+    const { entry, result } = build(all[cmd]);
+    all[cmd] = entry;
+    return result;
+  });
+}
+
+/** Drop a stored MCP definition, once no profile of it is left. */
+export async function removeMcpDefinition(cmd: string): Promise<void> {
+  if (isRemoteMode()) return remoteDeleteMcpDefinition(cmd);
+  await updateConfig((config) => {
+    if (!config.mcp?.[cmd]) throw new CliError('NOT_FOUND', 'No MCP command ' + cmd);
+    if ((config.profiles[cmd] ?? []).length > 0) throw new CliError('INVALID_PARAMS', cmd + ' still has profiles', 'Remove them first: agentio ' + cmd + ' profile remove --profile <name>');
+    delete config.mcp[cmd];
+  });
 }
 
 /**
