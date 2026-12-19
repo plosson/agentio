@@ -1,6 +1,6 @@
 {
   "name": "@plosson/agentio",
-  "version": "3.59.3",
+  "version": "3.60.0",
   "description": "CLI for LLM agents to interact with communication and tracking services",
   "type": "module",
   "license": "MIT",
