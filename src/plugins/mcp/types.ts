@@ -1,3 +1,6 @@
+/** Valid --cmd names: what a service id may be. */
+export const MCP_CMD_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
+
 /** One tool, as stored in the vault (config.mcp[cmd].catalog.tools). */
 export interface McpToolAnnotations {
   readOnlyHint?: boolean;

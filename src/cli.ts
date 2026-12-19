@@ -1,7 +1,8 @@
 import { Command } from 'commander';
 import { registerMcpCommands } from './plugins/mcp/commands';
-import { activatePluginRegistry, DEFAULT_PLUGIN_REGISTRY, registerServiceCommands } from './plugins/registry';
+import { activatePluginRegistry, DEFAULT_PLUGIN_REGISTRY, getPluginRegistry, registerServiceCommands, setStoredPlugins } from './plugins/registry';
 import type { PluginRegistry } from './plugins/plugin-registry';
+import type { RegisteredServicePlugin } from './plugins/types';
 
 // Agentio utilities
 import { registerDocsCommand } from './commands/docs';
@@ -26,8 +27,11 @@ import { enterJsonMode } from './utils/output';
 import { agentioVersion } from './utils/version';
 import { setUsageCommand } from './usage/context';
 
-export function createProgram(registry: PluginRegistry = DEFAULT_PLUGIN_REGISTRY): Command {
-  activatePluginRegistry(registry);
+/** `base` holds the plugins that ship with the process; `stored` the ones defined in the vault (MCP servers). */
+export function createProgram(base: PluginRegistry = DEFAULT_PLUGIN_REGISTRY, stored: readonly RegisteredServicePlugin[] = []): Command {
+  activatePluginRegistry(base);
+  setStoredPlugins(stored);
+  const registry = getPluginRegistry();
   const program = new Command();
 
   function setGroup(name: string, group: string): void {
@@ -82,6 +86,8 @@ export function createProgram(registry: PluginRegistry = DEFAULT_PLUGIN_REGISTRY
   const MANAGED_PROFILE_COMMANDS = new Set(['add', 'rename', 'remove', 'reauth']);
   // Owner-only on the hub host: they touch the vault or the daemon. The top-level `reauth` is the bulk one.
   const LOCAL_ONLY_COMMANDS = new Set(['vault', 'key', 'daemon', 'reauth', 'usage', 'mcp']);
+  // `mcp` subcommands that change which MCP servers the hub holds, given the same right.
+  const MANAGED_MCP_COMMANDS = new Set(['add', 'remove']);
 
   program.hook('preAction', async (_thisCommand, actionCommand) => {
     const commandPath: string[] = [];
@@ -94,7 +100,7 @@ export function createProgram(registry: PluginRegistry = DEFAULT_PLUGIN_REGISTRY
 
     if (isRemoteMode()) {
       // These reach the hub as a write; refuse before any OAuth or token dance when the key may not.
-      if (parent === 'profile' && MANAGED_PROFILE_COMMANDS.has(name)) {
+      if ((parent === 'profile' && MANAGED_PROFILE_COMMANDS.has(name)) || (parent === 'mcp' && MANAGED_MCP_COMMANDS.has(name))) {
         try {
           const allowed = await remoteCanManageProfiles();
           if (allowed === undefined) throw hubTooOldToManageError();
@@ -104,8 +110,8 @@ export function createProgram(registry: PluginRegistry = DEFAULT_PLUGIN_REGISTRY
         }
         return;
       }
-      // `vault status` only reports, and in remote mode it names the hub.
-      const reportsOnly = parent === 'vault' && name === 'status';
+      // `vault status` only reports, and in remote mode it names the hub; `mcp list` shows the servers the hub lets this key see.
+      const reportsOnly = (parent === 'vault' && name === 'status') || (parent === 'mcp' && name === 'list');
       const localOnly =
         !reportsOnly &&
         (LOCAL_ONLY_COMMANDS.has(name) ||

@@ -20,6 +20,7 @@ type Scripted = { status: number; body: unknown };
 let script: Record<string, Scripted> = {};
 let hits: string[] = [];
 let headersSeen: Headers[] = [];
+let bodies: Record<string, any> = {};
 let server: ReturnType<typeof Bun.serve>;
 let url = '';
 // Remote mode falls back to ~/.config/agentio/token, so the real HOME must stay out of reach.
@@ -40,10 +41,12 @@ beforeAll(async () => {
   process.env.HOME = home;
   server = Bun.serve({
     port: 0,
-    fetch(req) {
+    async fetch(req) {
       headersSeen.push(req.headers);
       const key = `${req.method} ${new URL(req.url).pathname}`;
       hits.push(key);
+      const text = await req.text();
+      if (text) bodies[key] = JSON.parse(text);
       if (!req.headers.get('authorization')?.startsWith('Bearer agio1.')) {
         return new Response(JSON.stringify({ error: 'no bearer', code: 'AUTH_FAILED' }), { status: 401 });
       }
@@ -64,6 +67,7 @@ afterAll(async () => {
 beforeEach(() => {
   hits = [];
   headersSeen = [];
+  bodies = {};
   resetUsageContext();
   script = { 'GET /v1/profiles': { status: 200, body: { profiles: PROFILES } } };
   process.env.AGENTIO_TOKEN = encodeToken({ url, kid: 'kid', secret: 'secret' });
@@ -305,5 +309,200 @@ describe('file names from a hub', () => {
     expect(dispositionFileName(`attachment; filename*=UTF-8''%E0%A4%A; filename="plain.bin"`)).toBe('plain.bin');
     expect(dispositionFileName('attachment')).toBeUndefined();
     expect(dispositionFileName(null)).toBeUndefined();
+  });
+});
+
+describe('MCP definitions from a hub', () => {
+  const definition = (tools: string[]) => ({
+    v: 1,
+    url: 'https://mcp.example/mcp',
+    displayName: 'Example',
+    catalog: {
+      fetchedAt: '2026-12-01T00:00:00.000Z',
+      fromProfile: 'team',
+      hash: 'h',
+      tools: tools.map((name) => ({ name, slug: name, inputSchema: { type: 'object' }, access: 'read' })),
+    },
+  });
+  const listingWith = (services: unknown) => ({ status: 200, body: { profiles: PROFILES, services } });
+  const served = (hash: string, tools: string[]) => ({ status: 200, body: { kind: 'mcp', hash, definition: definition(tools) } });
+  const fetches = () => hits.filter((h) => h.startsWith('GET /v1/services/'));
+  /** A new CLI process: the listing is fetched again, the disk copy stays. */
+  const nextRun = () => { hits = []; resetRemoteCache(); };
+
+  beforeEach(async () => {
+    const { rm } = await import('fs/promises');
+    await rm(`${home}/.config/agentio/cache`, { recursive: true, force: true });
+  });
+
+  test('a hub older than definitions yields none, and is not asked for any', async () => {
+    const { remoteMcpDefinitions } = await import('../../src/auth/remote');
+    expect(await remoteMcpDefinitions()).toEqual({});
+    expect(fetches()).toEqual([]);
+  });
+
+  test('each definition is fetched once, then read from the local copy while the hash holds', async () => {
+    const { remoteMcpDefinitions } = await import('../../src/auth/remote');
+    script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h1' }]);
+    script['GET /v1/services/linear'] = served('h1', ['search']);
+    expect(Object.keys(await remoteMcpDefinitions())).toEqual(['linear']);
+    expect(fetches()).toEqual(['GET /v1/services/linear']);
+
+    nextRun();
+    script['GET /v1/services/linear'] = { status: 500, body: { error: 'must not be asked' } };
+    expect((await remoteMcpDefinitions()).linear!.catalog.tools.map((t) => t.name)).toEqual(['search']);
+    expect(fetches()).toEqual([]);
+  });
+
+  test('a new hash means a new tool list, fetched again', async () => {
+    const { remoteMcpDefinitions } = await import('../../src/auth/remote');
+    script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h1' }]);
+    script['GET /v1/services/linear'] = served('h1', ['search']);
+    await remoteMcpDefinitions();
+
+    nextRun();
+    script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h2' }]);
+    script['GET /v1/services/linear'] = served('h2', ['search', 'create']);
+    expect((await remoteMcpDefinitions()).linear!.catalog.tools.map((t) => t.name)).toEqual(['search', 'create']);
+    expect(fetches()).toEqual(['GET /v1/services/linear']);
+  });
+
+  test('a corrupt local copy is fetched again, not trusted', async () => {
+    const { remoteMcpDefinitions } = await import('../../src/auth/remote');
+    const { pluginCachePath } = await import('../../src/config/plugin-cache');
+    const { mkdir, writeFile } = await import('fs/promises');
+    const { dirname } = await import('path');
+    const path = pluginCachePath('mcp', url, 'linear');
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, '{"hash":"h1"');
+    script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h1' }]);
+    script['GET /v1/services/linear'] = served('h1', ['search']);
+    expect(Object.keys(await remoteMcpDefinitions())).toEqual(['linear']);
+    expect(fetches()).toEqual(['GET /v1/services/linear']);
+  });
+
+  test('a copy with the right hash but no definition is fetched again', async () => {
+    const { remoteMcpDefinitions } = await import('../../src/auth/remote');
+    const { writePluginCache } = await import('../../src/config/plugin-cache');
+    await writePluginCache('mcp', url, 'linear', { kind: 'mcp', hash: 'h1' });
+    script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h1' }]);
+    script['GET /v1/services/linear'] = served('h1', ['search']);
+    expect(Object.keys(await remoteMcpDefinitions())).toEqual(['linear']);
+    expect(fetches()).toEqual(['GET /v1/services/linear']);
+  });
+
+  test('a failed fetch falls back to the previous copy, and fails only when there is none', async () => {
+    const { remoteMcpDefinitions } = await import('../../src/auth/remote');
+    script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h1' }]);
+    script['GET /v1/services/linear'] = { status: 500, body: { error: 'boom', code: 'API_ERROR' } };
+    await expect(remoteMcpDefinitions()).rejects.toThrow('boom');
+
+    nextRun();
+    script['GET /v1/services/linear'] = served('h1', ['search']);
+    await remoteMcpDefinitions();
+
+    nextRun();
+    script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h2' }]);
+    script['GET /v1/services/linear'] = { status: 500, body: { error: 'boom', code: 'API_ERROR' } };
+    expect((await remoteMcpDefinitions()).linear!.catalog.tools.map((t) => t.name)).toEqual(['search']);
+  });
+
+  test('ids that are not command names, and kinds this CLI does not know, are skipped before any fetch', async () => {
+    const { remoteMcpDefinitions } = await import('../../src/auth/remote');
+    script['GET /v1/profiles'] = listingWith([
+      { id: '../../evil', kind: 'mcp', hash: 'x' },
+      { id: 'Upper', kind: 'mcp', hash: 'x' },
+      { id: 'future', kind: 'openapi', hash: 'x' },
+    ]);
+    expect(await remoteMcpDefinitions()).toEqual({});
+    expect(fetches()).toEqual([]);
+  });
+
+  test('the CLI loads remote definitions as commands, never over a built-in', async () => {
+    const { loadMcpPlugins } = await import('../../src/plugins/mcp/loader');
+    script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h1' }, { id: 'gmail', kind: 'mcp', hash: 'h1' }]);
+    script['GET /v1/services/linear'] = served('h1', ['search']);
+    script['GET /v1/services/gmail'] = served('h1', ['search']);
+    expect((await loadMcpPlugins(new Set(['gmail']))).map((p) => p.id)).toEqual(['linear']);
+  });
+
+  test('an unreachable or refusing hub leaves the CLI usable, with no MCP commands', async () => {
+    const { loadMcpPlugins } = await import('../../src/plugins/mcp/loader');
+    script['GET /v1/profiles'] = { status: 401, body: { error: 'revoked', code: 'AUTH_FAILED' } };
+    expect(await loadMcpPlugins(new Set())).toEqual([]);
+    nextRun();
+    process.env.AGENTIO_TOKEN = encodeToken({ url: 'http://127.0.0.1:1', kid: 'kid', secret: 'secret' });
+    resetRemoteCache();
+    expect(await loadMcpPlugins(new Set())).toEqual([]);
+  });
+});
+
+describe('changing MCP definitions on a hub', () => {
+  const definition = (tools: string[]) => ({
+    v: 1 as const,
+    url: 'https://mcp.example/mcp',
+    displayName: 'Example',
+    catalog: { fetchedAt: '2026-12-01T00:00:00.000Z', fromProfile: 'team', hash: 'h', tools: tools.map((name) => ({ name, slug: name, inputSchema: { type: 'object' }, access: 'read' as const })) },
+  });
+
+  beforeEach(async () => {
+    const { rm } = await import('fs/promises');
+    await rm(`${home}/.config/agentio/cache`, { recursive: true, force: true });
+  });
+
+  test('a new name is sent as new; a known one with the hash it was read at', async () => {
+    const { saveMcpDefinition } = await import('../../src/config/config-manager');
+    script['GET /v1/services/fresh'] = { status: 404, body: { error: 'No service definition', code: 'NOT_FOUND' } };
+    script['PUT /v1/services/fresh'] = { status: 201, body: { hash: 'n1' } };
+    let seen: unknown = 'unset';
+    await saveMcpDefinition('fresh', (current) => { seen = current; return { entry: definition(['a']), result: null }; });
+    expect(seen).toBeUndefined();
+    expect(bodies['PUT /v1/services/fresh']).toMatchObject({ kind: 'mcp', ifHash: null, definition: { url: 'https://mcp.example/mcp' } });
+
+    script['GET /v1/services/linear'] = { status: 200, body: { kind: 'mcp', hash: 'h1', definition: definition(['a']) } };
+    script['PUT /v1/services/linear'] = { status: 200, body: { hash: 'h2' } };
+    await saveMcpDefinition('linear', (current) => { seen = current; return { entry: definition(['a', 'b']), result: null }; });
+    expect((seen as { catalog: { tools: unknown[] } }).catalog.tools).toHaveLength(1);
+    expect(bodies['PUT /v1/services/linear'].ifHash).toBe('h1');
+  });
+
+  test('after a save, the local copy is already current: the next run fetches nothing', async () => {
+    const { saveMcpDefinition } = await import('../../src/config/config-manager');
+    const { remoteMcpDefinitions } = await import('../../src/auth/remote');
+    script['GET /v1/services/linear'] = { status: 200, body: { kind: 'mcp', hash: 'h1', definition: definition(['a']) } };
+    script['PUT /v1/services/linear'] = { status: 200, body: { hash: 'h2' } };
+    await saveMcpDefinition('linear', () => ({ entry: definition(['a', 'b']), result: null }));
+
+    hits = [];
+    resetRemoteCache();
+    script['GET /v1/profiles'] = { status: 200, body: { profiles: PROFILES, services: [{ id: 'linear', kind: 'mcp', hash: 'h2' }] } };
+    expect((await remoteMcpDefinitions()).linear!.catalog.tools.map((t) => t.name)).toEqual(['a', 'b']);
+    expect(hits.filter((h) => h.startsWith('GET /v1/services/'))).toEqual([]);
+  });
+
+  test('a refused save keeps the hub\'s reason and leaves the local copy alone', async () => {
+    const { saveMcpDefinition } = await import('../../src/config/config-manager');
+    const { readPluginCache } = await import('../../src/config/plugin-cache');
+    script['GET /v1/services/linear'] = { status: 200, body: { kind: 'mcp', hash: 'h1', definition: definition(['a']) } };
+    script['PUT /v1/services/linear'] = { status: 400, body: { error: 'linear changed on the hub since it was read', code: 'INVALID_PARAMS', suggestion: 'Run the command again' } };
+    const error = await saveMcpDefinition('linear', () => ({ entry: definition(['x']), result: null })).catch((e) => e) as CliError;
+    expect(error.code).toBe('INVALID_PARAMS');
+    expect(error.message).toContain('changed on the hub');
+    expect(await readPluginCache('mcp', url, 'linear')).toBeNull();
+  });
+
+  test('a hub older than remote changes says so, instead of a bare "Not found"', async () => {
+    const { saveMcpDefinition, removeMcpDefinition } = await import('../../src/config/config-manager');
+    script['GET /v1/services/fresh'] = { status: 404, body: { error: 'Not found', code: 'NOT_FOUND' } };
+    script['PUT /v1/services/fresh'] = { status: 404, body: { error: 'Not found', code: 'NOT_FOUND' } };
+    const error = await saveMcpDefinition('fresh', () => ({ entry: definition(['a']), result: null })).catch((e) => e) as CliError;
+    expect(error.code).toBe('CONFIG_ERROR');
+    expect(error.message).toContain('cannot change MCP servers from another machine');
+
+    script['DELETE /v1/services/fresh'] = { status: 404, body: { error: 'Not found', code: 'NOT_FOUND' } };
+    expect(((await removeMcpDefinition('fresh').catch((e) => e)) as CliError).code).toBe('CONFIG_ERROR');
+    // A current hub that has no such server keeps its own answer.
+    script['DELETE /v1/services/fresh'] = { status: 404, body: { error: 'No service definition "fresh"', code: 'NOT_FOUND' } };
+    expect(((await removeMcpDefinition('fresh').catch((e) => e)) as CliError).code).toBe('NOT_FOUND');
   });
 });

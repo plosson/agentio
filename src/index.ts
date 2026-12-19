@@ -12,10 +12,10 @@ async function main(): Promise<void> {
   const external = await loadExternalPlugins();
   const taken = new Set([...DEFAULT_PLUGIN_REGISTRY.plugins, ...external].map((plugin) => plugin.id));
   const mcp = await loadMcpPlugins(taken);
-  const registry = external.length === 0 && mcp.length === 0
+  const base = external.length === 0
     ? DEFAULT_PLUGIN_REGISTRY
-    : new PluginRegistry([...DEFAULT_PLUGIN_REGISTRY.plugins, ...external, ...mcp]);
-  const program = createProgram(registry);
+    : new PluginRegistry([...DEFAULT_PLUGIN_REGISTRY.plugins, ...external]);
+  const program = createProgram(base, mcp);
   await program.parseAsync();
 }
 

@@ -9,6 +9,7 @@ import { isVaultUnlocked, unlockVault } from '../vault/vault';
 import { CliError } from '../utils/errors';
 import { printJson } from '../utils/output';
 import { issueLocalToken } from '../auth/api-keys';
+import { followStoredMcpDefinitions } from './stored-plugins';
 
 /**
  * The address from `--host`/`--port`, else AGENTIO_DAEMON_HOST/AGENTIO_DAEMON_PORT,
@@ -71,6 +72,7 @@ export async function startDaemon(options: { version: string; address: DaemonAdd
   // env var or nothing. Once verified, the env var is dropped so the resident
   // copy is the single source of lock state and lockVault() can undo it.
   setPassphraseProvider(memoryOnlyProvider());
+  followStoredMcpDefinitions();
   const envPassphrase = await getPassphrase();
   if (envPassphrase) {
     await unlockVault(envPassphrase);

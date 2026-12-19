@@ -11,7 +11,8 @@ import { requestOrigin } from './install-guide';
 import { parsePagerUrl } from '../plugins/pagerio/client';
 import { startKeepalive, stopKeepalive } from './keepalive';
 import { sessionProfileRemoved, sessionProfileRenamed, sessionStatus, startSessions, stopSessions } from './sessions';
-import { listProfileRefs, normalizeDescription, updateProfileEntry } from '../config/config-manager';
+import { listProfileRefs, loadConfig, normalizeDescription, updateProfileEntry } from '../config/config-manager';
+import { effectiveAccess } from '../plugins/mcp/catalog';
 import { deleteProfile, renameProfile, writeFailure } from '../config/profile-store';
 import { createApiKey, listApiKeys, revokeApiKey, rotateApiKey, updateApiKey, type ApiKeyInput, validateFlag } from '../auth/api-keys';
 import type { ServiceName } from '../types/config';
@@ -68,9 +69,31 @@ function securityHeaders(nonce: string): Record<string, string> {
   };
 }
 
-function page(ctx: UiContext): Response {
-  const nonce = randomBytes(16).toString('base64');
-  const metadata = Object.fromEntries(getPluginRegistry().plugins.map((plugin) => [plugin.id, {
+/** An MCP server as the page shows it: public facts from its stored definition, no secret. */
+export interface McpServiceSummary {
+  url: string;
+  tools: number;
+  /** Tools a read-only profile cannot call, held ones included. */
+  write: number;
+  /** Tools that newly claim to be read-only, treated as write until the change is accepted. */
+  held: string[];
+  fetchedAt: string;
+}
+
+/** What the page knows about a service beyond its id. */
+export interface ServiceMetadata {
+  displayName: string;
+  color?: string;
+  addable: boolean;
+  session: boolean;
+  reauth: boolean;
+  /** Set for a service defined in the vault as an MCP server. */
+  mcp?: McpServiceSummary;
+}
+
+/** Every service this hub runs, from the registry: built-in ones, and stored ones once the vault is open. */
+function serviceMetadata(): Record<string, ServiceMetadata> {
+  return Object.fromEntries(getPluginRegistry().plugins.map((plugin) => [plugin.id, {
     displayName: plugin.displayName,
     color: plugin.brand?.color && /^#[0-9a-f]{6}$/i.test(plugin.brand.color) ? plugin.brand.color : undefined,
     // `agentio <id> profile add` exists for every plugin with profiles or a session.
@@ -79,6 +102,34 @@ function page(ctx: UiContext): Response {
     // `agentio profile reauth` only works where the plugin defines it; otherwise the fix is `profile add --profile <name>`.
     reauth: Boolean(plugin.profile?.reauthenticate),
   }]));
+}
+
+/**
+ * The services as of now. The page is first served while the vault may still be
+ * locked, so it reads this after unlocking and after each change, to learn the
+ * MCP servers the vault defines.
+ */
+async function handleServices(): Promise<Response> {
+  const services = serviceMetadata();
+  for (const [id, entry] of Object.entries((await loadConfig()).mcp ?? {})) {
+    // A definition the registry refused (a taken or invalid name) is not a service here.
+    const known = services[id];
+    if (!known) continue;
+    const tools = entry.catalog?.tools ?? [];
+    known.mcp = {
+      url: entry.url,
+      tools: tools.length,
+      write: tools.filter((tool) => effectiveAccess(tool, undefined) === 'write').length,
+      held: tools.filter((tool) => tool.held).map((tool) => tool.slug),
+      fetchedAt: entry.catalog?.fetchedAt ?? '',
+    };
+  }
+  return json({ services });
+}
+
+function page(ctx: UiContext): Response {
+  const nonce = randomBytes(16).toString('base64');
+  const metadata = serviceMetadata();
   const serialized = JSON.stringify(metadata).replace(/[<>&]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
   const html = INDEX_HTML
     .replaceAll('__CSP_NONCE__', nonce)
@@ -451,6 +502,7 @@ export async function handleUiRequest(request: Request, ip: string, ctx: UiConte
 
     if (method === 'GET' && pathname === '/ui/api/profiles') return await handleProfiles();
     if (method === 'GET' && pathname === '/ui/api/status') return await handleStatus(request, ctx);
+    if (method === 'GET' && pathname === '/ui/api/services') return await handleServices();
     if (method === 'GET' && pathname === '/ui/api/usage') return await handleUsage();
 
     const ref = profilePath(pathname, '/ui/api/profiles');

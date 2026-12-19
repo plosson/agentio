@@ -113,6 +113,8 @@ export interface OptionSpec {
   flags: string;
   description: string;
   defaultValue?: string | boolean;
+  /** The flag may be given more than once; its value is then the list of every value given. */
+  repeatable?: boolean;
 }
 
 export interface CommandInput {
@@ -149,6 +151,8 @@ export interface ProfileSpec<Credentials extends object> {
   refresh?: RefreshSpec<Credentials>;
   /** Sign-in opens a browser: the host adds `--no-browser` to `profile add` and `profile reauth`, which prints the URL and accepts a pasted redirect instead. */
   browserSignIn?: boolean;
+  /** Extra flags for `profile add`, handed to `setup` under their camel-case names. */
+  addOptions?: readonly OptionSpec[];
 }
 
 export interface AgentioPlugin<Credentials extends object = Record<string, unknown>> {

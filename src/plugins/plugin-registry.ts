@@ -44,6 +44,14 @@ export class PluginRegistry {
         if (plugin.profile && (typeof plugin.profile.setup !== 'function' || typeof plugin.profile.validate !== 'function')) {
           throw new Error(`Plugin ${plugin.id} has an invalid profile contract`);
         }
+        for (const option of plugin.profile?.addOptions ?? []) {
+          if (typeof option.flags !== 'string' || !/(?:^|[, ]+)--[a-z][a-z0-9-]*/.test(option.flags)) {
+            throw new Error(`Plugin ${plugin.id} profile add has invalid option flags: ${String(option.flags)}`);
+          }
+          if (/(?:^|[, ]+)--(?:profile|read-only|no-browser|json)(?:[, =]|$)/.test(option.flags)) {
+            throw new Error(`Plugin ${plugin.id} profile add redeclares host option: ${option.flags}`);
+          }
+        }
         const paths = new Set<string>();
         for (const command of plugin.commands) {
           if (!command || typeof command !== 'object' || typeof command.path !== 'string' || !command.path.trim()) {

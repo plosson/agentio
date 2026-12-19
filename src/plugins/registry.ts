@@ -84,10 +84,40 @@ export const SERVICE_PLUGINS = [
 export const SERVICE_REGISTRY = SERVICE_PLUGINS;
 
 export const DEFAULT_PLUGIN_REGISTRY = new PluginRegistry(SERVICE_REGISTRY);
+let basePluginRegistry = DEFAULT_PLUGIN_REGISTRY;
 let activePluginRegistry = DEFAULT_PLUGIN_REGISTRY;
 
+/** The plugins that ship with this process, built-in and external. Drops any stored ones. */
 export function activatePluginRegistry(registry: PluginRegistry): void {
+  basePluginRegistry = registry;
   activePluginRegistry = registry;
+}
+
+/**
+ * The services whose definitions are data in the vault (MCP servers), on top
+ * of the base ones. Each call replaces the previous set, so a long-lived
+ * process calls it again whenever the stored definitions change. A stored
+ * plugin that takes a base id or fails validation is left out, never fatal.
+ */
+export function setStoredPlugins(plugins: readonly RegisteredServicePlugin[]): void {
+  const taken = new Set<string>();
+  const valid = plugins.filter((plugin) => {
+    if (taken.has(plugin.id) || storedPluginRefusal(plugin) !== null) return false;
+    taken.add(plugin.id);
+    return true;
+  });
+  activePluginRegistry = valid.length === 0 ? basePluginRegistry : new PluginRegistry([...basePluginRegistry.plugins, ...valid]);
+}
+
+/** Why `plugin` cannot be a stored plugin here: its id is a base service's, or it fails validation. Null when it can. */
+export function storedPluginRefusal(plugin: RegisteredServicePlugin): string | null {
+  if (basePluginRegistry.find(plugin.id)) return `"${plugin.id}" is already an agentio command`;
+  try {
+    new PluginRegistry([plugin]);
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+  return null;
 }
 
 export function getPluginRegistry(): PluginRegistry {

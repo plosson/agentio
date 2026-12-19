@@ -40,10 +40,31 @@ export function clearVaultCache(): void {
   cacheMtimeMs = 0;
 }
 
+type ContentsListener = (contents: VaultContents) => void;
+const contentsListeners = new Set<ContentsListener>();
+
+/**
+ * Call `listener` with the contents each time they are read from disk or
+ * written: on unlock, on every write, and when another process changed the
+ * file. Not on a cache hit. Returns the unsubscribe. A throwing listener is
+ * ignored: it must never fail the read or write that informed it.
+ */
+export function onVaultContents(listener: ContentsListener): () => void {
+  contentsListeners.add(listener);
+  return () => contentsListeners.delete(listener);
+}
+
 async function setCache(contents: VaultContents, path: string): Promise<void> {
   cache = contents;
   cachePath = path;
   cacheMtimeMs = (await stat(path)).mtimeMs;
+  for (const listener of contentsListeners) {
+    try {
+      listener(contents);
+    } catch {
+      // See onVaultContents.
+    }
+  }
 }
 
 async function cachedIfFresh(path: string): Promise<VaultContents | null> {

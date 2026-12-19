@@ -553,7 +553,8 @@ describe('the assembled admin page', () => {
     const list = script.slice(script.indexOf('LISTS.profiles ='), script.indexOf('VIEWS.profile ='));
     expect(list).toContain('groupProfiles(visible, displayName)');
     expect(list).toContain('problemsFirst(g.rows, state.results)');
-    expect(list).toContain('<h2 class="group-name">${g.name}</h2>');
+    // Plain: the name, and for a stored MCP server a text badge, never an icon.
+    expect(list).toContain('<h2 class="group-name">${g.name}${mcpOf(g.service) ? html` <span class="badge"');
     expect(list).toContain('<ul class="rows" aria-label="${g.name}">');
     expect(list).not.toMatch(/group-name">\$\{icon\(/);
     expect(list).toContain('lead: tile(r.service)');
