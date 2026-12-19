@@ -93,7 +93,7 @@ test('API keys fail before a request; HTTP and tool errors never reveal the toke
   const denied = await caught(client().info(INFO.slug));
   expect(denied.code).toBe('PERMISSION_DENIED');
   expect(denied.message).not.toContain(TOKEN);
-  expect(denied.suggestion).toContain('inference-only');
+  expect(denied.suggestion).toContain('profile add --method account');
   answer({ isError: true, content: [{ type: 'text', text: `read failed (HTTP 401): ${TOKEN}` }] });
   const failed = await caught(client().info(INFO.slug));
   expect(failed.code).toBe('AUTH_FAILED');
@@ -209,4 +209,12 @@ test('the generated command reference advertises JSON, examples and the required
   expect(commands.find((c) => c.fullPath.endsWith(' delete'))?.options.find((o) => o.long === '--confirm-title')?.required).toBe(true);
   for (const name of ['update', 'edit']) expect(commands.find((c) => c.fullPath.endsWith(` ${name}`))?.options.find((o) => o.long === '--base-version')?.required).toBe(true);
   expect(commands.some((c) => c.options.some((o) => o.long === '--local'))).toBe(false);
+});
+
+test('an account sign-in sends its current access token; an account kind holding a non-OAuth token is refused', async () => {
+  info();
+  await new ClaudeArtifactsClient({ kind: 'account', token: TOKEN, refreshToken: 'REFRESH-NEVER-SENT', expiresAt: Date.now() + 3_600_000 }).info(INFO.slug);
+  expect(fake.log[0].headers.authorization).toBe(`Bearer ${TOKEN}`);
+  expect(JSON.stringify(fake.log[0])).not.toContain('REFRESH-NEVER-SENT');
+  expect(() => new ClaudeArtifactsClient({ kind: 'account', token: 'sk-ant-api03-secret' })).toThrow('account OAuth token');
 });

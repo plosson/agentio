@@ -5,7 +5,7 @@ import type { ClaudeCredentials } from './types';
 export const ARTIFACTS_MCP_URL = 'https://api.anthropic.com/api/artifacts/mcp';
 export const ARTIFACTS_PROTOCOL = '2025-11-25';
 const CLIENT_USER_AGENT = 'claude-code/2.1.346 (cli)';
-const AUTH_HELP = 'Use a Claude OAuth profile with artifact access. API keys and inference-only setup tokens do not provide the same account access.';
+const AUTH_HELP = 'The token is invalid or expired. Sign in with your Claude account, which renews itself: agentio claude profile add --method account, or agentio profile reauth claude <profile>.';
 const WRITE_OUTCOME_HELP = 'The write may have completed. Inspect artifact list/info before retrying; writes are not retried automatically.';
 const WRITE_TOOLS = new Set(['publish_version', 'edit_version', 'delete_artifact']);
 export const MAX_ARTIFACT_HTML_BYTES = 16 * 1024 * 1024;
@@ -146,7 +146,7 @@ export class ClaudeArtifactsClient {
   private sequence = 0;
 
   constructor(private readonly credentials: ClaudeCredentials) {
-    if (credentials.kind !== 'oauth' || !credentials.token?.startsWith('sk-ant-oat')) {
+    if ((credentials.kind !== 'oauth' && credentials.kind !== 'account') || !credentials.token?.startsWith('sk-ant-oat')) {
       throw new CliError('AUTH_FAILED', 'Claude artifacts require an account OAuth token', AUTH_HELP);
     }
   }
