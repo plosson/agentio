@@ -6,6 +6,8 @@ export class FakeArtifacts {
   readonly log: Array<{ name: string; arguments: Record<string, unknown> }> = [];
   info = { ...ARTIFACT_INFO, url: `https://claude.ai/code/artifact/${ARTIFACT_INFO.slug}` };
   html = ARTIFACT_HTML;
+  /** Entries list_artifacts returns instead of the single fake artifact. */
+  listed?: Array<Record<string, unknown>>;
   private version = 1;
   private readonly server: ReturnType<typeof Bun.serve>;
 
@@ -20,7 +22,7 @@ export class FakeArtifacts {
       this.log.push(body.params);
       const { name, arguments: args } = body.params;
       if (name === 'get_artifact') return reply({ content: [text(this.info)] });
-      if (name === 'list_artifacts') return reply({ content: [text({ artifacts: [this.info], next_cursor: args.cursor ? null : 'next-page' })] });
+      if (name === 'list_artifacts') return reply({ content: [text({ artifacts: this.listed ?? [this.info], next_cursor: args.cursor ? null : 'next-page' })] });
       if (name === 'list_files') return reply({ content: [text({ slug: this.info.slug, version: this.info.version, files: [{ path: 'index.html', content_type: 'text/html' }] })] });
       if (name === 'read_file') {
         const uri = `artifact://${this.info.slug}/index.html`;
