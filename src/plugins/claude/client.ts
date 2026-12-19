@@ -15,7 +15,7 @@ const CREDENTIAL_VARIABLES = [
   'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN',
   'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BASE_URL',
 ] as const;
-const VARIABLE_FOR: Record<ClaudeTokenKind, string> = { oauth: 'CLAUDE_CODE_OAUTH_TOKEN', apiKey: 'ANTHROPIC_API_KEY' };
+const VARIABLE_FOR: Record<ClaudeTokenKind, string> = { oauth: 'CLAUDE_CODE_OAUTH_TOKEN', account: 'CLAUDE_CODE_OAUTH_TOKEN', apiKey: 'ANTHROPIC_API_KEY' };
 const REAUTH = 'Run: agentio claude profile add, with a new token from `claude setup-token` or a new API key';
 
 export function tokenKind(token: string): ClaudeTokenKind {
@@ -32,7 +32,7 @@ export class ClaudeClient implements ServiceClient {
   async validate(): Promise<ValidationResult> {
     try {
       tokenKind(this.credentials.token);
-      return { valid: true, info: this.credentials.kind === 'oauth' ? 'subscription token' : 'API key' };
+      return { valid: true, info: { account: 'account sign-in', oauth: 'subscription token', apiKey: 'API key' }[this.credentials.kind] };
     } catch (error) {
       return { valid: false, error: error instanceof Error ? error.message : 'Unknown error' };
     }

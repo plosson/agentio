@@ -2,7 +2,7 @@
 
 For each plugin: how it signs in, whose app or key it uses, what the vault stores, and what's needed before wide or commercial use.
 
-**Last reviewed:** 2026-12-16. Update this file whenever a plugin's authentication changes, or a plugin is added or removed.
+**Last reviewed:** 2026-12-19. Update this file whenever a plugin's authentication changes, or a plugin is added or removed.
 
 ## Summary
 
@@ -24,7 +24,7 @@ For each plugin: how it signs in, whose app or key it uses, what the vault store
 | picsi | A separate Chrome/Chromium/Edge window through Picsi's Discord login, or an existing Picsi session token | **The user's own Picsi account**, no Discord token or developer app | No published API approval process; third-party access is not confirmed | Internal web endpoints may change; needs a Chromium browser for sign-in. Picsi's terms restrict automation without authorization |
 | notes | API key of the user's own apple-notes-api server, sent as a Bearer token | **The user's own server, on their Mac**, no app | No | The server must be reachable from the agent; exposing it is up to the user |
 | pagerio | The user's secret pager URL; posting to it sends the page | **The user's own Pocket Pager account**, no app | No | Anyone with the URL can page its owner |
-| claude | Prompts: a subscription token or API key passed to `claude`. Artifacts: account OAuth token sent to the hosted Artifacts MCP | **The user's own subscription or key** | No public third-party artifact API contract | Prompts need the `claude` CLI; artifacts need account access beyond inference-only tokens and use a private endpoint |
+| claude | OAuth 2.0 with PKCE, browser, code pasted back from `platform.claude.com/oauth/code/callback`, with **Claude Code's client**; or a `claude setup-token` token or an Anthropic API key. Prompts run through the user's own `claude` CLI; artifacts call the hosted Artifacts MCP | **Claude Code's client** for the sign-in; the user's own account, token or key | No public third-party client or artifact API contract | Uses Claude Code's OAuth client outside Claude Code, and a private artifacts endpoint. Prompts need the `claude` CLI; artifacts need an account OAuth token, not an API key |
 | chatgpt | OAuth 2.0 with PKCE, browser, `localhost:1455/auth/callback`, with **OpenAI's Codex client**; or an OpenAI API key. Prompts run through the user's own `codex` CLI | **OpenAI's public Codex client** for the sign-in; the user's own account or key | No | Uses Codex's OAuth client outside codex. Needs the `codex` CLI where the command runs |
 | elastic | API keys for Elasticsearch, Kibana and Elastic Cloud, each with its URL, sent as `Authorization: ApiKey …` | **Created by the user in Kibana or Elastic Cloud** | No | None |
 | recommand | API key id and secret, sent as HTTP basic auth to app.recommand.eu | **Created by the user in Recommand, API Keys** (per team; playground teams have their own keys) | No | Sends and deletes on a live team cannot be undone: they need `--yes` there |
@@ -628,22 +628,36 @@ Sends a page (a push notification on the owner's iPhone and Mac) by posting to a
 
 Asks Claude a prompt by running the user's own `claude` CLI (Claude Code). agentio never installs it. Artifact commands separately call Anthropic's hosted Artifacts MCP directly, without a model call or a Claude CLI process; see [the API and export notes](claude-artifacts.md).
 
-**Sign-in:** a token or key, given to `agentio claude profile add`.
+`agentio claude profile add` asks how to add Claude: a Claude account sign-in (the default, which agentio renews), a `claude setup-token` token, or a token or key pasted in. `--method account|setupToken|paste` chooses without asking; `--token` implies `paste`.
+
+**Sign-in (Claude account):** OAuth 2.0 with PKCE in the browser, the same flow as `claude` uses when it cannot listen on localhost. It uses Claude Code's client, not an app of the user's or of agentio's.
+- Authorize endpoint: `https://claude.com/cai/oauth/authorize` (it redirects to claude.ai), with `code=true`. Token endpoint: `https://platform.claude.com/v1/oauth/token`, JSON bodies.
+- Client id: `9d1c250a-e61b-44d9-88ed-5944d1962f5e`.
+- Redirect URI: `https://platform.claude.com/oauth/code/callback`. That page shows `code#state`, which the user pastes back; the state must match. No local port is used, so it works on a hub or a machine without a browser.
+- Scopes: the six `claude` asks for: `user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins`. Which of them artifacts need is not known.
+- Constants read from Claude Code 2.1.348. If Anthropic changes them, sign-in stops working until they are updated.
+- agentio has its own refresh-token chain, separate from the local `claude` login. Signing in with agentio does not log `claude` out, and the reverse.
+- The refresh token rotates on refresh. The daemon refreshes it, and `secretFields: ['refreshToken']` keeps it out of what remote agents receive.
+- `agentio profile reauth claude <name>` signs in again.
+
+**Sign-in (token or key):**
 - The token kind follows its prefix: `sk-ant-oat…` is a subscription token from `claude setup-token`, `sk-ant-api…` is an Anthropic API key from console.anthropic.com.
-- In a terminal, `profile add` offers to run `claude setup-token` (when `claude` is installed) and then asks for the token it shows; under `--json` the token is asked directly and nothing is run. With `--token`, nothing is offered. The token is not checked until the first prompt.
-- A `setup-token` token lasts a year and has no refresh. When it expires, run `claude setup-token` and add the profile again.
-- For prompts, the token is given to the `claude` CLI as `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`. For artifact commands, an account OAuth token is sent directly as a Bearer token to `https://api.anthropic.com/api/artifacts/mcp`. These commands use the same vault/hub profile resolution. API keys are not supported for artifacts, and an inference-only setup token does not imply artifact access.
+- `--method setupToken` runs `claude setup-token` (offered only when `claude` is installed) and then asks for the token it shows. The token is not checked until the first prompt.
+- A `setup-token` token lasts a year, has no refresh, and has only the `user:inference` scope. When it expires, run `claude setup-token` and add the profile again.
+- Such a token still reads artifacts: on 2026-12-19, a token refused by the profile endpoint for lacking scope listed them. Artifact writes with it are untested. API keys do not work for artifacts.
+
+**Where the token goes:** for prompts, to the `claude` CLI as `CLAUDE_CODE_OAUTH_TOKEN` (account sign-in or setup token) or `ANTHROPIC_API_KEY`. For artifact commands, the account access token is sent as a Bearer token to `https://api.anthropic.com/api/artifacts/mcp`. The refresh token goes only to `platform.claude.com`.
 
 **How the CLI runs:**
 - In an empty temporary directory, removed afterwards.
 - With `--tools ""`, `--strict-mcp-config` and `--setting-sources ""`, so it has no tools, no MCP servers and no settings from the machine.
 - The inherited `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_AUTH_TOKEN` are removed first, so a key in the caller's shell cannot win. So are `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` and `ANTHROPIC_BASE_URL`, so the token goes only to Anthropic.
 
-**What the vault stores:** the token, its kind, and an optional default model.
+**What the vault stores:** the token, its kind, and an optional default model. For an account sign-in, also the refresh token, the expiry and the email.
 
-**Remote mode:** agents with a key that covers the profile receive the whole credential, token included. Prompts require the `claude` CLI on the agent's machine; artifact commands do not. `agentio doctor` warns when it is not installed. Artifact creation, updates, edits and deletion obey read-only profile/key restrictions.
+**Remote mode:** agents with a key that covers the profile receive the credential, token included, except an account sign-in's refresh token: the hub refreshes and agents get the current access token. Prompts require the `claude` CLI on the agent's machine; artifact commands do not. `agentio doctor` warns when it is not installed. Artifact creation, updates, edits and deletion obey read-only profile/key restrictions.
 
-**What's needed:** for prompts, the `claude` CLI and a subscription token or API key. For artifacts, a Claude account OAuth token authorized to access artifacts; no vendor CLI is needed at runtime.
+**What's needed:** for prompts, the `claude` CLI and any of the three sign-ins. For artifacts, an account sign-in or a subscription token (the sign-in renews itself); no vendor CLI is needed at runtime.
 
 ---
 

@@ -14,13 +14,16 @@ so normal vault selection and remote hub access apply. `--profile` selects an
 account when needed. There is no separate token file, browser-cookie reader,
 local-login mode or credential-source switch.
 
-The API requires an account OAuth token. The live read was verified with the
-full OAuth login used by Claude Code, whose granted scopes included
-`user:profile`, `user:mcp_servers` and `user:inference`. This does not establish
-the minimum set of scopes. An inference-only `claude setup-token` credential
-does not imply artifact access; API keys are rejected by this client. The
-existing profile setup and credential lifetime are unchanged. In particular,
-pasting a short-lived access token does not add refresh support to that profile.
+The API requires an account OAuth token: sign in with
+`agentio claude profile add --method account`, which runs the same OAuth flow
+as `claude` and keeps its own refresh token (see the claude section of
+[PLUGINS.md](PLUGINS.md)). The live read was verified with the full OAuth login
+used by Claude Code, whose granted scopes included `user:profile`,
+`user:mcp_servers` and `user:inference`; agentio asks for the same six scopes
+as `claude`. This does not establish the minimum set. On 2026-12-19 an
+inference-only token (refused by the profile endpoint for lacking scope) also
+listed artifacts, so a `claude setup-token` token appears to be enough for
+reads; writes with one are untested. API keys are rejected by this client.
 
 ## What is exposed
 
