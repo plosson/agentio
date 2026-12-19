@@ -166,3 +166,32 @@ describe('MCP credentials handed to a remote machine', () => {
     expect((await getCredentials<McpCredentials>('linear', 'team'))!.refreshToken).toBe('rt-rotated');
   });
 });
+
+describe('an MCP profile left unused for weeks', () => {
+  test('is renewed by the hub\'s keepalive pass, with no request from anyone', async () => {
+    const { runRefreshPass } = await import('../../src/daemon/keepalive');
+    const { setCredentials, getCredentials } = await import('../../src/auth/token-store');
+    await unlockVault(PASSPHRASE);
+    process.env.AGENTIO_PASSPHRASE = PASSPHRASE;
+    // Its access token expired long ago; only the refresh token is left.
+    await setCredentials('linear', 'team', oauth(Date.now() - 30 * 24 * HOUR));
+    const pass = await runRefreshPass();
+    expect(refreshOAuth).toHaveBeenCalledTimes(1);
+    expect(pass.failed).toBe(0);
+    const renewed = (await getCredentials<McpCredentials>('linear', 'team'))!;
+    expect(renewed.accessToken).toBe('at-new');
+    expect(renewed.refreshToken).toBe('rt-rotated');
+    expect(renewed.expiresAt!).toBeGreaterThan(Date.now());
+  });
+
+  test('a hub that never knew its MCP servers could not have renewed it', async () => {
+    const { runRefreshPass } = await import('../../src/daemon/keepalive');
+    const { setCredentials } = await import('../../src/auth/token-store');
+    unfollow();
+    await unlockVault(PASSPHRASE);
+    process.env.AGENTIO_PASSPHRASE = PASSPHRASE;
+    await setCredentials('linear', 'team', oauth(Date.now() - 30 * 24 * HOUR));
+    await runRefreshPass();
+    expect(refreshOAuth).not.toHaveBeenCalled();
+  });
+});
