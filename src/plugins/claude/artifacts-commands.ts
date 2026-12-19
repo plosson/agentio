@@ -62,6 +62,25 @@ function display(text: unknown): string {
 }
 
 /** Read literal UTF-8 bytes only from an explicitly selected file or stdin. */
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+/** One line of what the service tells about an entry. It sends no author, and an update time for your own artifacts only. */
+function listDetails(item: Record<string, unknown>): string {
+  const rel = item.rel === 'mine' ? 'mine' : item.rel === 'shared' ? ['shared', text(item.shared_with_you)].filter(Boolean).join(' ') : undefined;
+  const type = text(item.type_title) ?? text(item.kind)?.split(',')[0];
+  const updated = text(item.updated_at);
+  const time = updated && !Number.isNaN(Date.parse(updated)) ? `updated ${new Date(updated).toISOString().slice(0, 16).replace('T', ' ')} UTC` : undefined;
+  return [rel, type && display(type), time, item.pinned === true ? 'pinned' : undefined, item.soft_deleted === true ? 'deleted' : undefined].filter(Boolean).join(' · ');
+}
+
+function printListItem(item: Record<string, unknown>): void {
+  const description = text(item.description);
+  const lines = [display(item.title), listDetails(item), description && display(description), text(item.slug), text(item.url)];
+  console.log(lines.filter(Boolean).map((line, i) => (i ? `  ${line}` : line)).join('\n'));
+}
+
 async function readInput(path: string): Promise<string> {
   if (path === '-' && process.stdin.isTTY) throw new CliError('INVALID_PARAMS', 'Pipe input on stdin when using - as the input file');
   let data: Buffer;
@@ -96,7 +115,7 @@ export function registerArtifactCommands(claude: Command): void {
     const result = await client.list(params);
     if (options.json) printJson(result);
     else {
-      for (const item of result.artifacts) console.log(`${display(item.title)}\n  ${item.slug}\n  ${item.url ?? ''}`);
+      for (const item of result.artifacts) printListItem(item);
       if (!result.artifacts.length) console.log('No artifacts');
       if (result.next_cursor) console.log(`Next cursor: ${result.next_cursor}`);
       if (result.search_incomplete) console.error('The service marked this search incomplete.');

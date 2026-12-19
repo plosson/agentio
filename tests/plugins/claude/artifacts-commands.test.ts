@@ -35,6 +35,25 @@ test('the existing resolver selects the sole profile for list and search; --all 
   expect(list.stdout + search.stdout + list.stderr + search.stderr).not.toContain(ARTIFACT_TOKEN);
 });
 
+test('text list shows ownership, sharing, type, update time and pinning, and tolerates odd fields', async () => {
+  fake.listed = [
+    { slug: 'a-mine', title: 'Mine', version: '1', rel: 'mine', updated_at: '2026-12-15T17:25:59Z', kind: 'web page, not a Doc', pinned: true, description: 'Infra notes', url: 'https://claude.ai/artifact/A' },
+    { slug: 'b-shared', title: '<untrusted-document-x1>Shared</untrusted-document-x1>', version: '2', rel: 'shared', shared_with_you: 'with the whole organization', type_title: 'Slides' },
+    { slug: 'c-odd', title: 'Odd', version: '3', rel: 42, updated_at: 'not a date', shared_with_you: { nested: true }, pinned: 'yes', type_title: '' },
+    { slug: 'd-bare', title: 'Bare', version: '4' },
+  ];
+  const list = await cli(['list']);
+  expect(list.exitCode).toBe(0);
+  const out = list.stdout;
+  expect(out).toContain('Mine\n  mine · web page · updated 2026-12-15 17:25 UTC · pinned\n  Infra notes\n  a-mine\n  https://claude.ai/artifact/A\n');
+  expect(out).toContain('Shared\n  shared with the whole organization · Slides\n  b-shared\n');
+  expect(out).not.toContain('untrusted-document');
+  // Malformed values are dropped, never printed raw or as "Invalid Date".
+  expect(out).toContain('Odd\n  c-odd\n');
+  expect(out).toContain('Bare\n  d-bare\n');
+  expect(out).not.toMatch(/Invalid Date|not a date|\[object Object\]|42|undefined/);
+});
+
 test('get pipes the entire original document above 64 KiB, without a new trailing newline', async () => {
   const got = await cli(['get', ARTIFACT_INFO.slug]);
   expect(got.exitCode).toBe(0);
