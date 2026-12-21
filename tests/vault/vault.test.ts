@@ -24,7 +24,7 @@ import {
   type PassphraseProvider,
 } from '../../src/vault/passphrase';
 import { writePointer, deletePointer } from '../../src/vault/pointer';
-import { encryptVault } from '../../src/vault/crypto';
+import { encryptVault, keyDerivations, VAULT_PREFIX } from '../../src/vault/crypto';
 
 let tempHome = '';
 let savedHome = '';
@@ -149,6 +149,33 @@ describe('vault', () => {
     await writePointer(vaultFile);
     await writeFile(vaultFile, 'not-a-valid-vault');
     await expect(loadVault()).rejects.toMatchObject({ code: 'VAULT_CORRUPT' });
+  });
+
+  test('a malformed new-format file is VAULT_CORRUPT and keeps the stored passphrase', async () => {
+    const mem = new MemoryPassphraseStore();
+    setPassphraseProvider(mem);
+    await mem.set('vault', 'right-pw');
+    await writePointer(vaultFile);
+    const good = await encryptVault(JSON.stringify({ version: 1, config: { profiles: {} }, credentials: {} }), 'right-pw');
+    const bytes = Buffer.from(good.slice(VAULT_PREFIX.length), 'base64');
+    const hugeCost = Buffer.from(bytes);
+    hugeCost[0] = 40;
+    for (const broken of [VAULT_PREFIX, VAULT_PREFIX + 'YWJj', VAULT_PREFIX + hugeCost.toString('base64')]) {
+      clearVaultCache();
+      await writeFile(vaultFile, broken);
+      await expect(loadVault()).rejects.toMatchObject({ code: 'VAULT_CORRUPT' });
+      expect(await mem.get('vault')).toBe('right-pw');
+    }
+  });
+
+  test('locking forgets the derived key too: the next save derives it again', async () => {
+    process.env.AGENTIO_PASSPHRASE = 'pw';
+    await writePointer(vaultFile);
+    await saveVault({ version: 1, config: { profiles: {} }, credentials: {} });
+    lockVault();
+    const before = keyDerivations();
+    await saveVault({ version: 1, config: { profiles: {} }, credentials: {} });
+    expect(keyDerivations() - before).toBe(1);
   });
 
   test('loadVault throws VAULT_CORRUPT on version mismatch', async () => {

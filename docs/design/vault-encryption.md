@@ -44,16 +44,21 @@ Replace agentio's plaintext `config.json` and machine-bound `tokens.enc` with a 
 
 ## Vault file format
 
-On-disk:
+On-disk (format 2, since 3.61):
 
 ```
-base64( salt(32) || iv(16) || ciphertext || tag(16) )
+agentio-vault:2:base64( logN r p || salt(32) || iv(12) || ciphertext || tag(16) )
 ```
 
+- `logN r p` — the scrypt cost, one byte each, authenticated as GCM associated data. New writes use logN=17, r=8, p=1 (128 MiB, about 150 ms). A file may name logN 14 to 18 with r=8, p=1; anything else is refused before any key is derived, so a crafted file cannot make the hub allocate gigabytes.
 - `salt` — random per vault, used to derive the AES key via scrypt.
-- `iv` — AES-GCM nonce.
+- `iv` — AES-GCM nonce, fresh on every write.
 - `ciphertext` — AES-256-GCM-encrypted plaintext payload.
 - `tag` — 16-byte GCM auth tag.
+
+Format 1 (agentio ≤ 3.60) is bare `base64( salt(32) || iv(16) || ciphertext || tag(16) )` at N=2^14. It is still read, and the next save writes format 2. A vault in format 2 cannot be read by agentio ≤ 3.60, so every machine and the hub need 3.61 or later.
+
+The derived key is kept in memory after a read or a write, so the saves that follow reuse the salt with a fresh IV instead of deriving again. Only a successful decryption or an encryption fills it, and locking the vault clears it.
 
 Plaintext payload (JSON):
 
@@ -65,9 +70,7 @@ Plaintext payload (JSON):
 }
 ```
 
-Scrypt parameters are constants in `crypto.ts` (N=16384, r=8, p=1). A future parameter change is handled by bumping `version`.
-
-Writes are atomic: write to `<vault>.tmp`, then `rename` over the target.
+Writes are atomic: a temp file with a random name beside the vault, created exclusively with mode 0600 and synced, then renamed over the target.
 
 ## Pointer file
 

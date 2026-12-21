@@ -4,7 +4,7 @@ import { dirname } from 'path';
 import { CliError } from '../utils/errors';
 import type { Config } from '../types/config';
 import type { StoredCredentials } from '../types/tokens';
-import { encryptVault, decryptVault } from './crypto';
+import { clearKeyCache, encryptVault, decryptVault, VaultFormatError } from './crypto';
 import { writePrivateFile } from './private-file';
 import { assertLocalMode } from '../auth/remote';
 import { readPointer, pointerExists, deletePointer, assertTestWritable } from './pointer';
@@ -135,20 +135,11 @@ async function decryptPayload(
   let plaintext: string;
   try {
     plaintext = await decryptVault(encoded.trim(), pw);
-  } catch {
-    // Wrong passphrase or corrupt file. Distinguish by trying to parse the
-    // on-disk structure: if base64-decode works and sizes look plausible,
-    // treat as auth failure (wrong passphrase). Otherwise treat as corrupt.
-    const looksStructurallyValid = (() => {
-      try {
-        const buf = Buffer.from(encoded.trim(), 'base64');
-        return buf.length >= 65; // salt + iv + >=1 + tag
-      } catch {
-        return false;
-      }
-    })();
-
-    if (looksStructurallyValid) {
+  } catch (err) {
+    // A file this version cannot read is corrupt; one that reads but fails its
+    // authentication tag was opened with the wrong passphrase (or was changed,
+    // which looks the same).
+    if (!(err instanceof VaultFormatError)) {
       if (wipeStoredPassphrase) {
         await clearPassphrase();
       }
@@ -288,6 +279,7 @@ async function decryptWith(passphrase: string): Promise<{ path: string; payload:
 export function lockVault(): void {
   clearPassphraseCache();
   clearVaultCache();
+  clearKeyCache();
 }
 
 /** True when the vault can be read without consulting the passphrase store. */
