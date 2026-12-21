@@ -1,6 +1,6 @@
 import type { PluginStore } from '../../src/daemon/plugin-store';
 import type { SessionHost, SessionLogFields } from '../../src/plugins/types';
-import type { BaileysApi, MediaKind, WaAuthState, WaSocket } from '../../src/plugins/whatsapp/types';
+import type { BaileysApi, MediaKind, WaAuthState, WaSocket, WaVersion } from '../../src/plugins/whatsapp/types';
 
 type MessageKey = { remoteJid: string; id: string; participant?: string; fromMe: boolean };
 
@@ -34,7 +34,11 @@ export class FakeSocket implements WaSocket {
   ended = false;
   failSend = false;
 
-  constructor(readonly auth: WaAuthState, readonly getMessage: (key: { id?: string | null }) => Promise<any>) {}
+  constructor(
+    readonly auth: WaAuthState,
+    readonly getMessage: (key: { id?: string | null; fromMe?: boolean | null }) => Promise<any>,
+    readonly version?: WaVersion,
+  ) {}
 
   emit(event: string, payload: unknown): void {
     for (const listener of this.listeners.get(event) ?? []) listener(payload);
@@ -110,8 +114,14 @@ export class FakeBaileys implements BaileysApi {
     return this.sockets[this.sockets.length - 1]!;
   }
 
-  makeSocket(options: { auth: WaAuthState; getMessage: (key: { id?: string | null }) => Promise<any> }): FakeSocket {
-    const socket = new FakeSocket(options.auth, options.getMessage);
+  fetchVersion?: () => Promise<WaVersion | undefined>;
+
+  makeSocket(options: {
+    auth: WaAuthState;
+    getMessage: (key: { id?: string | null; fromMe?: boolean | null }) => Promise<any>;
+    version?: WaVersion;
+  }): FakeSocket {
+    const socket = new FakeSocket(options.auth, options.getMessage, options.version);
     socket.groups = this.groups;
     this.sockets.push(socket);
     return socket;
