@@ -1,5 +1,6 @@
 import { CliError, type ErrorCode } from '../utils/errors';
 import type { ServiceName } from '../types/config';
+import { isInheritedName } from '../config/config-manager';
 
 /** How the CLI's error codes surface over HTTP. Anything unlisted is a 500. */
 const HTTP_STATUS: Partial<Record<ErrorCode, number>> = {
@@ -65,6 +66,11 @@ export function errorResponse(err: unknown): Response {
   return json({ error: message, code: 'API_ERROR' }, 500);
 }
 
+/** A service id as a path may name one: a plain lowercase slug that no object already has. */
+export function isServiceId(id: string): boolean {
+  return /^[a-z][a-z0-9-]*$/.test(id) && !isInheritedName(id);
+}
+
 /**
  * `<prefix>/<service>/<name>[/<action>]` → the parts, or null when the path is
  * not that shape or contains an invalid service id. Whether the current host
@@ -79,7 +85,7 @@ export function profilePath(
   const parts = pathname.slice(prefix.length + 1).split('/');
   if (parts.length < 2 || parts.length > 3 || parts.some((p) => p === '')) return null;
   const service = decodeURIComponent(parts[0]);
-  if (!/^[a-z][a-z0-9-]*$/.test(service)) return null;
+  if (!isServiceId(service)) return null;
   return { service: service as ServiceName, name: decodeURIComponent(parts[1]), action: parts[2] ?? null };
 }
 
