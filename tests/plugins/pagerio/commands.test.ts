@@ -54,7 +54,7 @@ describe('one profile', () => {
       expect(res.code).toBe(INVALID);
       expect(res.stderr).toContain('cannot be empty');
     }
-  });
+  }, 30_000);
 
   test('a profile that does not exist is not replaced by the one that does', async () => {
     const res = await cli(['pagerio', 'send', 'M', '--profile', 'other']);

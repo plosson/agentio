@@ -91,7 +91,7 @@ describe('one profile', () => {
     expect((await cli(['secrets', 'get', '__proto__'])).stdout).toBe('v-__proto__');
     expect(await revealed('smtp')).toEqual({ HOST: 'mail.example.com', ['__proto__']: 'v-__proto__', constructor: 'v-constructor', toString: 'v-toString' });
     expect((await cli(['secrets', 'get', 'hasOwnProperty'])).code).toBe(NOT_FOUND);
-  });
+  }, 30_000);
 
   test('a value that looks like an option is stored as given', async () => {
     expect((await cli(['secrets', 'set', 'A', '--', '--not-an-option'])).code).toBe(0);

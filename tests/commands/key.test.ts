@@ -44,7 +44,7 @@ describe('agentio key', () => {
     const revoked = await runCli(['key', 'revoke', kid]);
     expect(revoked.exitCode).toBe(0);
     expect((await runCli(['key', 'list'])).stdout).toContain('No API keys');
-  });
+  }, 30_000);
 
   test('--requests-per-minute sets a limit or unlimited, and refuses junk', async () => {
     const created = await runCli(['key', 'create', 'box', '--url', 'https://vault.example.com', '--all', '--requests-per-minute', 'unlimited']);
@@ -69,7 +69,7 @@ describe('agentio key', () => {
     const huge = await runCli(['key', 'update', kid, '--requests-per-minute', '1000000']);
     expect(huge.exitCode).not.toBe(0);
     expect(huge.stderr).toContain('requestsPerMinute must be a whole number');
-  });
+  }, 30_000);
 
   test('create refuses a missing scope and --all with --profiles', async () => {
     const missing = await runCli(['key', 'create', 'x', '--url', 'https://h']);

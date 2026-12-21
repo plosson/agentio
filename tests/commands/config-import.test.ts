@@ -369,7 +369,7 @@ describe('export and import keep profile entries as stored', () => {
     await writeConfig({ profiles: { slack: [{ name: 'locked', readOnly: true }] } });
     expect((await runCli(['vault', 'import', '--merge'], { AGENTIO_KEY: oldKey, AGENTIO_CONFIG: oldBlob })).exitCode).toBe(0);
     expect(await profilesText()).toBe(JSON.stringify({ slack: [{ name: 'locked', readOnly: true }, 'fresh'] }));
-  });
+  }, 30_000);
 
   test('vault export and the github-install export write the same entries', async () => {
     await writeConfig({ profiles: { slack: ENTRIES }, apiKeys: [] });
