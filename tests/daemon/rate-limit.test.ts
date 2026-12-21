@@ -31,16 +31,28 @@ describe('RateLimiter', () => {
     rl.reset();
     expect(rl.allow('a', 1)).toBe(true);
   });
+});
 
-  test('exhausted reports a spent key without counting a hit', () => {
+describe('RateLimiter refund', () => {
+  test('gives back one counted hit in the current window', () => {
     const rl = new RateLimiter(2, 1000);
-    expect(rl.exhausted('a', 0)).toBe(false);
     rl.allow('a', 0);
-    for (let i = 0; i < 50; i++) expect(rl.exhausted('a', 1)).toBe(false);
-    rl.allow('a', 2);
-    expect(rl.exhausted('a', 3)).toBe(true);
-    expect(rl.exhausted('a', 1000)).toBe(false);
-    expect(rl.exhausted('b', 3)).toBe(false);
+    rl.allow('a', 1);
+    rl.refund('a', 3);
+    expect(rl.allow('a', 5)).toBe(true);
+    expect(rl.allow('a', 6)).toBe(false);
+  });
+
+  test('never goes below zero, and never touches another window or key', () => {
+    const rl = new RateLimiter(1, 1000);
+    for (let i = 0; i < 5; i++) rl.refund('a', 0);
+    expect(rl.allow('a', 1)).toBe(true);
+    expect(rl.allow('a', 2)).toBe(false);
+    rl.refund('a', 1500); // a later window: the hit it would give back is not in it
+    expect(rl.allow('a', 1501)).toBe(true);
+    expect(rl.allow('a', 1502)).toBe(false);
+    rl.refund('b', 1503);
+    expect(rl.allow('a', 1504)).toBe(false);
   });
 });
 

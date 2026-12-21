@@ -43,10 +43,14 @@ export class RateLimiter {
     }
   }
 
-  /** Whether `key` has used up its limit in the current window. Records nothing. */
-  exhausted(key: string, now = Date.now()): boolean {
+  /**
+   * Gives back one hit counted in the current window, for a caller that counts
+   * before it acts and then learns the act should not count. A window that
+   * started since holds no hit of the caller's, so nothing is given back there.
+   */
+  refund(key: string, now = Date.now()): void {
     const entry = this.hits.get(key);
-    return !!entry && now - entry.windowStart < this.windowMs && entry.count >= this.limit;
+    if (entry && now - entry.windowStart < this.windowMs && entry.count > 0) entry.count -= 1;
   }
 
   reset(): void {

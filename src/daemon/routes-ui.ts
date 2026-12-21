@@ -54,22 +54,27 @@ export const passphraseFailures = new RateLimiter(10, 60_000);
 const HUB_WIDE = '*';
 
 /**
- * Runs a check of a passphrase the caller typed. Once the hub-wide cap is spent it is
- * not tried at all, so a right guess cannot be confirmed either; a wrong one counts.
+ * Runs a check of a passphrase the caller typed. Every try is counted before it runs,
+ * so guesses sent all at once cannot all pass while none has failed yet; anything but
+ * a wrong passphrase is given back. Once the cap is spent no passphrase is tried, so a
+ * right guess cannot be confirmed either.
  */
 async function guessing<T>(check: () => Promise<T>): Promise<T> {
-  if (passphraseFailures.exhausted(HUB_WIDE)) {
+  if (!passphraseFailures.allow(HUB_WIDE)) {
     throw new CliError(
       'RATE_LIMITED',
       'Too many wrong passphrases on this hub, try again in a minute',
       'Sign in with a passkey, which this limit does not block',
     );
   }
+  let wrong = false;
   try {
     return await check();
   } catch (err) {
-    if (err instanceof CliError && err.code === 'AUTH_FAILED') passphraseFailures.allow(HUB_WIDE);
+    wrong = err instanceof CliError && err.code === 'AUTH_FAILED';
     throw err;
+  } finally {
+    if (!wrong) passphraseFailures.refund(HUB_WIDE);
   }
 }
 

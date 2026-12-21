@@ -151,6 +151,12 @@ describe('daemon HTTP surface', () => {
     expect(await (await call('/health')).json()).toMatchObject({ locked: true });
   });
 
+  test('guesses sent all at once are capped too: each is counted before it is tried', async () => {
+    const codes = await Promise.all(Array.from({ length: 60 }, (_, i) => unlock(`burst-${i}`, `192.0.2.${i}`).then((r) => r.status)));
+    expect(codes.filter((c) => c === 401)).toHaveLength(10);
+    expect(codes.filter((c) => c === 429)).toHaveLength(50);
+  });
+
   test('right passphrases do not count toward the hub-wide cap', async () => {
     for (let i = 0; i < 30; i++) expect((await unlock(PASSPHRASE, `198.51.100.${i}`)).status).toBe(200);
     expect((await unlock('wrong', '198.51.100.200')).status).toBe(401);
