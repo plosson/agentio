@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { assertTestWritable, configDir } from './pointer';
+import { writePrivateFile } from './private-file';
 
 export interface PassphraseProvider {
   get(account: string): Promise<string | null>;
@@ -33,7 +34,7 @@ function fileProvider(): PassphraseProvider {
       assertTestWritable(p, 'passphrase file');
       const dir = dirname(p);
       if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
-      writeFileSync(p, value, { mode: 0o600 });
+      await writePrivateFile(p, value);
     },
     async delete() {
       const p = passphraseFilePath();

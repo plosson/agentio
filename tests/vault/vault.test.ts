@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile, readFile } from 'fs/promises';
 import { tmpdir } from 'os';
-import { existsSync } from 'fs';
+import { chmodSync, existsSync, lstatSync, statSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import {
   loadVault,
@@ -87,6 +87,23 @@ describe('vault', () => {
     await writePointer(vaultFile);
     await saveVault({ version: 1, config: { profiles: {} }, credentials: {} });
     expect(existsSync(vaultFile + '.tmp')).toBe(false);
+  });
+
+  test('a save leaves the vault readable by the owner only, whatever was there, and follows no symlink', async () => {
+    process.env.AGENTIO_PASSPHRASE = 'pw';
+    await writePointer(vaultFile);
+    // A leftover temp file from an older version, planted as a symlink: never followed.
+    const victim = join(tempHome, 'victim');
+    await writeFile(victim, 'precious');
+    symlinkSync(victim, vaultFile + '.tmp');
+    await writeFile(vaultFile, 'stale', { mode: 0o644 });
+    chmodSync(vaultFile, 0o644);
+    await saveVault({ version: 1, config: { profiles: {} }, credentials: {} });
+    expect(statSync(vaultFile).mode & 0o777).toBe(0o600);
+    expect(lstatSync(vaultFile).isSymbolicLink()).toBe(false);
+    expect(await readFile(victim, 'utf8')).toBe('precious');
+    clearVaultCache();
+    expect((await loadVault()).version).toBe(1);
   });
 
   test('loadVault throws VAULT_NOT_CONFIGURED when no pointer', async () => {

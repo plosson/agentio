@@ -1,10 +1,11 @@
-import { readFile, writeFile, unlink, rename, mkdir, stat } from 'fs/promises';
+import { readFile, unlink, mkdir, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { dirname } from 'path';
 import { CliError } from '../utils/errors';
 import type { Config } from '../types/config';
 import type { StoredCredentials } from '../types/tokens';
 import { encryptVault, decryptVault } from './crypto';
+import { writePrivateFile } from './private-file';
 import { assertLocalMode } from '../auth/remote';
 import { readPointer, pointerExists, deletePointer, assertTestWritable } from './pointer';
 import { clearPasskeys } from './passkey-store';
@@ -249,7 +250,6 @@ async function writeVault(contents: VaultContents, path: string, plaintext: stri
   assertTestWritable(path, 'vault');
   const pw = await resolvePassphraseOrThrow();
 
-  const tmp = path + '.tmp';
   const encoded = await encryptVault(plaintext, pw);
 
   const dir = dirname(path);
@@ -257,16 +257,7 @@ async function writeVault(contents: VaultContents, path: string, plaintext: stri
     await mkdir(dir, { recursive: true, mode: 0o700 });
   }
 
-  try {
-    await writeFile(tmp, encoded, { mode: 0o600 });
-    await rename(tmp, path);
-  } catch (err) {
-    if (existsSync(tmp)) {
-      await unlink(tmp).catch(() => {});
-    }
-    throw err;
-  }
-
+  await writePrivateFile(path, encoded);
   await setCache(contents, path);
 }
 
