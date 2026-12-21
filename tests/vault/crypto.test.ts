@@ -38,3 +38,29 @@ describe('vault crypto', () => {
     await expect(decryptVault('YWJj', 'pw')).rejects.toThrow(); // too short
   });
 });
+
+describe('vault crypto: a changed file never decrypts', () => {
+  test('a flipped bit anywhere (salt, IV, ciphertext, tag) is refused', async () => {
+    const good = Buffer.from(await encryptVault('{"credentials":{"s":{"p":{"k":"SECRET"}}}}', 'pw'), 'base64');
+    const results = await Promise.all(Array.from({ length: good.length }, async (_, byte) => {
+      const tampered = Buffer.from(good);
+      tampered[byte] ^= 1 << (byte % 8);
+      return decryptVault(tampered.toString('base64'), 'pw').then(() => `byte ${byte} decrypted`, () => null);
+    }));
+    expect(results.filter(Boolean)).toEqual([]);
+  }, 30_000);
+
+  test('every truncation is refused, and none returns any plaintext', async () => {
+    const good = Buffer.from(await encryptVault('{"k":"SECRET"}', 'pw'), 'base64');
+    const results = await Promise.all(Array.from({ length: good.length }, (_, len) =>
+      decryptVault(good.subarray(0, len).toString('base64'), 'pw').then(() => `length ${len} decrypted`, () => null)));
+    expect(results.filter(Boolean)).toEqual([]);
+  }, 30_000);
+
+  test('a ciphertext moved under another salt or IV is refused', async () => {
+    const a = Buffer.from(await encryptVault('{"k":"A"}', 'pw'), 'base64');
+    const b = Buffer.from(await encryptVault('{"k":"B"}', 'pw'), 'base64');
+    const spliced = Buffer.concat([b.subarray(0, 48), a.subarray(48)]);
+    await expect(decryptVault(spliced.toString('base64'), 'pw')).rejects.toThrow();
+  });
+});
