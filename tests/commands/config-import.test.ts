@@ -21,7 +21,7 @@ import { existsSync } from 'fs';
 
 let tempHome = '';
 let passphraseStoreFile = '';
-const TEST_PASSPHRASE = 'test-pw-12345';
+const TEST_PASSPHRASE = 'test-passphrase-12345';
 
 beforeEach(async () => {
   tempHome = await mkdtemp(join(tmpdir(), 'agentio-config-import-test-'));
