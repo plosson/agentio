@@ -6,7 +6,7 @@ import { SoftAuthenticator } from '../helpers/authenticator';
 import { startStubPager, type StubPager } from '../helpers/stub-pager';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
-import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui';
+import { unlockLimiter, passkeyOptionsLimiter, passphraseFailures } from '../../src/daemon/routes-ui';
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies, ceremonyCounts, setClock,
 } from '../../src/daemon/passkeys';
@@ -47,6 +47,7 @@ beforeEach(() => {
   lockVault();
   clearSessions();
   unlockLimiter.reset();
+  passphraseFailures.reset();
   passkeyOptionsLimiter.reset();
   resetCeremonies();
 });

@@ -5,7 +5,7 @@ import { lockVault } from '../../src/vault/vault';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
 import { getCredentials } from '../../src/auth/token-store';
-import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui';
+import { unlockLimiter, passkeyOptionsLimiter, passphraseFailures } from '../../src/daemon/routes-ui';
 import { deviceLimiter } from '../../src/daemon/routes-v1';
 import { resetDeviceAuth } from '../../src/daemon/device-auth';
 import { mcpInstructions } from '../../src/daemon/mcp';
@@ -52,6 +52,7 @@ beforeEach(() => {
   clearSessions();
   unlockLimiter.reset();
   passkeyOptionsLimiter.reset();
+  passphraseFailures.reset();
   deviceLimiter.reset();
   resetDeviceAuth();
 });
@@ -136,6 +137,36 @@ describe('daemon HTTP surface', () => {
     // Another address, and even the right passphrase from the limited one, are judged separately.
     expect((await unlock(PASSPHRASE, '203.0.113.8')).status).toBe(200);
     expect((await unlock(PASSPHRASE, '203.0.113.7')).status).toBe(429);
+  });
+
+  test('wrong passphrases are capped across every address, so rotating addresses buys no guesses', async () => {
+    // One fresh address per guess, as an attacker with a botnet would send them.
+    for (let i = 0; i < 10; i++) expect((await unlock(`wrong-${i}`, `192.0.2.${i}`)).status).toBe(401);
+    for (let i = 10; i < 20; i++) {
+      const res = await unlock(PASSPHRASE, `192.0.2.${i}`);
+      expect(res.status).toBe(429);
+      expect(await res.json()).toMatchObject({ code: 'RATE_LIMITED' });
+    }
+    // Even the right passphrase is refused: it is never tried, so a guess cannot be confirmed either.
+    expect(await (await call('/health')).json()).toMatchObject({ locked: true });
+  });
+
+  test('right passphrases do not count toward the hub-wide cap', async () => {
+    for (let i = 0; i < 30; i++) expect((await unlock(PASSPHRASE, `198.51.100.${i}`)).status).toBe(200);
+    expect((await unlock('wrong', '198.51.100.200')).status).toBe(401);
+  });
+
+  test('a passkey-enrolment passphrase check counts toward the hub-wide cap', async () => {
+    const cookie = await cookieFrom(await unlock());
+    for (let i = 0; i < 10; i++) {
+      await call('/ui/api/passkeys/register/options', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'x', passphrase: `wrong-${i}` }),
+        headers: { 'content-type': 'application/json', cookie, host: 'hub.example' },
+        ip: `192.0.2.${i}`,
+      });
+    }
+    expect((await unlock(PASSPHRASE, '192.0.2.99')).status).toBe(429);
   });
 
   test('right passphrase unlocks, sets a session, and opens the vault routes', async () => {

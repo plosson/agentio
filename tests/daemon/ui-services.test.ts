@@ -5,7 +5,7 @@ import { withTempVault } from '../helpers/vault';
 import { lockVault } from '../../src/vault/vault';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
-import { unlockLimiter } from '../../src/daemon/routes-ui';
+import { unlockLimiter, passphraseFailures } from '../../src/daemon/routes-ui';
 import { activatePluginRegistry, DEFAULT_PLUGIN_REGISTRY } from '../../src/plugins/registry';
 import { followStoredMcpDefinitions } from '../../src/daemon/stored-plugins';
 import { MODEL_SCRIPT } from '../../src/daemon/ui/assets';
@@ -55,6 +55,7 @@ beforeEach(() => {
   lockVault();
   clearSessions();
   unlockLimiter.reset();
+  passphraseFailures.reset();
   unfollow = followStoredMcpDefinitions();
 });
 

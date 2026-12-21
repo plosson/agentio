@@ -45,6 +45,35 @@ export interface UiContext {
 export const unlockLimiter = new RateLimiter(5, 60_000);
 
 /**
+ * Wrong passphrases a minute across every address. The per-address limit alone
+ * lets anyone with many addresses (an IPv6 block, a botnet) guess as fast as the
+ * hub can derive keys; this caps the whole hub. Right passphrases and passkeys do
+ * not count, so the owner can still get in with a passkey while it is spent.
+ */
+export const passphraseFailures = new RateLimiter(10, 60_000);
+const HUB_WIDE = '*';
+
+/**
+ * Runs a check of a passphrase the caller typed. Once the hub-wide cap is spent it is
+ * not tried at all, so a right guess cannot be confirmed either; a wrong one counts.
+ */
+async function guessing<T>(check: () => Promise<T>): Promise<T> {
+  if (passphraseFailures.exhausted(HUB_WIDE)) {
+    throw new CliError(
+      'RATE_LIMITED',
+      'Too many wrong passphrases on this hub, try again in a minute',
+      'Sign in with a passkey, which this limit does not block',
+    );
+  }
+  try {
+    return await check();
+  } catch (err) {
+    if (err instanceof CliError && err.code === 'AUTH_FAILED') passphraseFailures.allow(HUB_WIDE);
+    throw err;
+  }
+}
+
+/**
  * Passkey sign-in options are not a guess at anything (the verification is, and it counts on
  * unlockLimiter), so they get their own, looser bucket: a cancelled Face ID sheet costs nothing there.
  */
@@ -146,7 +175,7 @@ async function handleUnlock(request: Request, ip: string): Promise<Response> {
   if (typeof passphrase !== 'string' || passphrase.length === 0) {
     throw new CliError('INVALID_PARAMS', 'passphrase is required');
   }
-  await unlockVault(passphrase);
+  await guessing(() => unlockVault(passphrase));
   return signedIn(request);
 }
 
@@ -244,7 +273,7 @@ async function handleRegisterOptions(request: Request, ip: string): Promise<Resp
   if (typeof passphrase !== 'string' || passphrase.length === 0) {
     throw new CliError('INVALID_PARAMS', 'passphrase is required');
   }
-  await verifyPassphrase(passphrase);
+  await guessing(() => verifyPassphrase(passphrase));
   return json(await registrationOptions(rp, sessionIdFrom(request)!, trimmed));
 }
 
