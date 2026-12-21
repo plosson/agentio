@@ -45,6 +45,40 @@ export interface UiContext {
 export const unlockLimiter = new RateLimiter(5, 60_000);
 
 /**
+ * Wrong passphrases a minute across every address. The per-address limit alone
+ * lets anyone with many addresses (an IPv6 block, a botnet) guess as fast as the
+ * hub can derive keys; this caps the whole hub. Right passphrases and passkeys do
+ * not count, so the owner can still get in with a passkey while it is spent.
+ */
+export const passphraseFailures = new RateLimiter(10, 60_000);
+const HUB_WIDE = '*';
+
+/**
+ * Runs a check of a passphrase the caller typed. Every try is counted before it runs,
+ * so guesses sent all at once cannot all pass while none has failed yet; anything but
+ * a wrong passphrase is given back. Once the cap is spent no passphrase is tried, so a
+ * right guess cannot be confirmed either.
+ */
+async function guessing<T>(check: () => Promise<T>): Promise<T> {
+  if (!passphraseFailures.allow(HUB_WIDE)) {
+    throw new CliError(
+      'RATE_LIMITED',
+      'Too many wrong passphrases on this hub, try again in a minute',
+      'Sign in with a passkey, which this limit does not block',
+    );
+  }
+  let wrong = false;
+  try {
+    return await check();
+  } catch (err) {
+    wrong = err instanceof CliError && err.code === 'AUTH_FAILED';
+    throw err;
+  } finally {
+    if (!wrong) passphraseFailures.refund(HUB_WIDE);
+  }
+}
+
+/**
  * Passkey sign-in options are not a guess at anything (the verification is, and it counts on
  * unlockLimiter), so they get their own, looser bucket: a cancelled Face ID sheet costs nothing there.
  */
@@ -146,7 +180,7 @@ async function handleUnlock(request: Request, ip: string): Promise<Response> {
   if (typeof passphrase !== 'string' || passphrase.length === 0) {
     throw new CliError('INVALID_PARAMS', 'passphrase is required');
   }
-  await unlockVault(passphrase);
+  await guessing(() => unlockVault(passphrase));
   return signedIn(request);
 }
 
@@ -244,7 +278,7 @@ async function handleRegisterOptions(request: Request, ip: string): Promise<Resp
   if (typeof passphrase !== 'string' || passphrase.length === 0) {
     throw new CliError('INVALID_PARAMS', 'passphrase is required');
   }
-  await verifyPassphrase(passphrase);
+  await guessing(() => verifyPassphrase(passphrase));
   return json(await registrationOptions(rp, sessionIdFrom(request)!, trimmed));
 }
 
@@ -456,6 +490,26 @@ export function iconPng(): Response {
 }
 
 /**
+ * Refuses a write that a browser sent from another origin. SameSite=Strict keeps the
+ * session cookie from other sites, but every app on a sibling subdomain is the same
+ * site, so the cookie goes along from there: without this, such a page could approve
+ * a login it started and receive a token. A browser names where a request came from
+ * in Sec-Fetch-Site. One too old to say still cannot POST JSON across origins without
+ * a CORS preflight, which the hub never grants, and other write methods always need
+ * one; so a POST must also be JSON, as the page sends every body.
+ */
+function assertSameOriginWrite(request: Request): void {
+  const site = request.headers.get('sec-fetch-site');
+  if (site === 'same-site' || site === 'cross-site') {
+    throw new CliError('PERMISSION_DENIED', 'The hub accepts changes only from its own page');
+  }
+  const type = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (request.method === 'POST' && type !== 'application/json') {
+    throw new CliError('INVALID_PARAMS', 'Send the body as JSON, with Content-Type: application/json');
+  }
+}
+
+/**
  * Routes under /ui. Returns null for anything else so the caller can keep
  * matching. The page and the session probe are public; the rest needs a
  * session, and the vault-reading routes additionally need it unlocked.
@@ -470,6 +524,8 @@ export async function handleUiRequest(request: Request, ip: string, ctx: UiConte
     if (method === 'GET' && (pathname === '/ui' || pathname === '/ui/')) return page(ctx);
     if (method === 'GET' && pathname === '/ui/icon.svg') return icon();
     if (method === 'GET' && pathname === '/ui/icon.png') return iconPng();
+
+    if (method !== 'GET' && method !== 'HEAD') assertSameOriginWrite(request);
 
     if (method === 'GET' && pathname === '/ui/api/session') {
       // The passphrase always works: an unreadable passkey file only hides the passkey button.

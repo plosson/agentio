@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'fs';
-import { mkdir, unlink, writeFile } from 'fs/promises';
+import { mkdir, unlink } from 'fs/promises';
+import { writePrivateFile } from '../vault/private-file';
 import { join } from 'path';
 import { cannotManageProfilesError, CliError, httpStatusToErrorCode, type ErrorCode } from '../utils/errors';
 import { assertTestWritable, configDir } from '../vault/pointer';
@@ -60,7 +61,7 @@ export async function saveRemoteToken(token: string): Promise<string> {
   const path = tokenFilePath();
   assertTestWritable(path, 'token');
   await mkdir(configDir(), { recursive: true, mode: 0o700 });
-  await writeFile(path, token + '\n', { mode: 0o600 });
+  await writePrivateFile(path, token + '\n');
   resetRemoteCache();
   return path;
 }

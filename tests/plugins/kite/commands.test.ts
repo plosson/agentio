@@ -483,7 +483,7 @@ describe('canvases from the command line', () => {
 
     const restored = await cli('kite', 'canvas', 'restore', created.id, '2');
     expect(restored.stdout).toContain(`${created.id} is at version 6 now, the same as version 2.`);
-  });
+  }, 30_000);
 
   test('ops needs a version and reads it from the file when it has one', async () => {
     const doc = fake.seedDoc(ME, { type: 'canvas', content: JSON.stringify({ nodes: [{ id: 'n1', type: 'text', text: 'A', x: 0, y: 0, width: 260, height: 140 }], edges: [] }) });
@@ -629,7 +629,7 @@ describe('how a canvas looks, from the command line', () => {
       expect(res.stderr).toContain(said);
     }
     expect(fake.requests('POST').length).toBe(0);
-  });
+  }, 30_000);
 });
 
 describe('canvases on a read-only profile', () => {

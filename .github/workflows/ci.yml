@@ -27,7 +27,9 @@ jobs:
         run: bun run typecheck
 
       - name: Test
-        run: bun test
+        # Each CLI command derives a scrypt 2^17 vault key, so subprocess tests
+        # that spawn several of them need more than bun's 5 s default on CI.
+        run: bun test --timeout 30000
 
       - name: Test CLI runs
         run: bun run dev --help

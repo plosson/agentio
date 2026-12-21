@@ -5,7 +5,7 @@ import { lockVault } from '../../src/vault/vault';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
 import { getCredentials } from '../../src/auth/token-store';
-import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui';
+import { unlockLimiter, passkeyOptionsLimiter, passphraseFailures } from '../../src/daemon/routes-ui';
 import { deviceLimiter } from '../../src/daemon/routes-v1';
 import { resetDeviceAuth } from '../../src/daemon/device-auth';
 import { mcpInstructions } from '../../src/daemon/mcp';
@@ -22,6 +22,8 @@ function call(path: string, init: RequestInit & { ip?: string } = {}): Promise<R
   const { ip, ...rest } = init;
   const headers = new Headers(rest.headers);
   if (ip) headers.set('x-forwarded-for', ip);
+  // As the admin page sends every write; a test that means otherwise sets its own.
+  if (rest.method && rest.method !== 'GET' && !headers.has('content-type')) headers.set('content-type', 'application/json');
   return handle(new Request(`http://hub${path}`, { ...rest, headers }), peer);
 }
 
@@ -52,6 +54,7 @@ beforeEach(() => {
   clearSessions();
   unlockLimiter.reset();
   passkeyOptionsLimiter.reset();
+  passphraseFailures.reset();
   deviceLimiter.reset();
   resetDeviceAuth();
 });
@@ -136,6 +139,42 @@ describe('daemon HTTP surface', () => {
     // Another address, and even the right passphrase from the limited one, are judged separately.
     expect((await unlock(PASSPHRASE, '203.0.113.8')).status).toBe(200);
     expect((await unlock(PASSPHRASE, '203.0.113.7')).status).toBe(429);
+  });
+
+  test('wrong passphrases are capped across every address, so rotating addresses buys no guesses', async () => {
+    // One fresh address per guess, as an attacker with a botnet would send them.
+    for (let i = 0; i < 10; i++) expect((await unlock(`wrong-${i}`, `192.0.2.${i}`)).status).toBe(401);
+    for (let i = 10; i < 20; i++) {
+      const res = await unlock(PASSPHRASE, `192.0.2.${i}`);
+      expect(res.status).toBe(429);
+      expect(await res.json()).toMatchObject({ code: 'RATE_LIMITED' });
+    }
+    // Even the right passphrase is refused: it is never tried, so a guess cannot be confirmed either.
+    expect(await (await call('/health')).json()).toMatchObject({ locked: true });
+  });
+
+  test('guesses sent all at once are capped too: each is counted before it is tried', async () => {
+    const codes = await Promise.all(Array.from({ length: 60 }, (_, i) => unlock(`burst-${i}`, `192.0.2.${i}`).then((r) => r.status)));
+    expect(codes.filter((c) => c === 401)).toHaveLength(10);
+    expect(codes.filter((c) => c === 429)).toHaveLength(50);
+  });
+
+  test('right passphrases do not count toward the hub-wide cap', async () => {
+    for (let i = 0; i < 30; i++) expect((await unlock(PASSPHRASE, `198.51.100.${i}`)).status).toBe(200);
+    expect((await unlock('wrong', '198.51.100.200')).status).toBe(401);
+  });
+
+  test('a passkey-enrolment passphrase check counts toward the hub-wide cap', async () => {
+    const cookie = await cookieFrom(await unlock());
+    for (let i = 0; i < 10; i++) {
+      await call('/ui/api/passkeys/register/options', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'x', passphrase: `wrong-${i}` }),
+        headers: { 'content-type': 'application/json', cookie, host: 'hub.example' },
+        ip: `192.0.2.${i}`,
+      });
+    }
+    expect((await unlock(PASSPHRASE, '192.0.2.99')).status).toBe(429);
   });
 
   test('right passphrase unlocks, sets a session, and opens the vault routes', async () => {
@@ -377,7 +416,8 @@ describe('daemon HTTP surface', () => {
     const typed = userCode.toLowerCase().replace('-', ' ');
     const shown = await call(`/ui/api/authorize/${encodeURIComponent(typed)}`, { headers: { cookie } });
     expect(shown.status).toBe(200);
-    expect(await shown.json()).toMatchObject({ userCode, name: 'laptop' });
+    // The address the hub saw, so a request the owner did not start stands out.
+    expect(await shown.json()).toMatchObject({ userCode, name: 'laptop', from: '203.0.113.20' });
     expect((await call('/ui/api/authorize/ZZZZ-ZZZZ', { headers: { cookie } })).status).toBe(404);
 
     const approved = await call(`/ui/api/authorize/${userCode}`, {
@@ -398,6 +438,69 @@ describe('daemon HTTP surface', () => {
 
     const list = await (await call('/ui/api/keys', { headers: { cookie } })).json();
     expect(list.keys.map((k: { id: string }) => k.id)).toContain(key.id);
+  });
+
+  describe('a page on another origin cannot act for the signed-in owner', () => {
+    // SameSite=Strict keeps the cookie from other sites, but every app on a sibling
+    // subdomain is the same site, so the browser sends it from there.
+    async function attackerLogin() {
+      const { userCode, deviceCode } = await (await call('/v1/device', { method: 'POST', body: JSON.stringify({ name: 'MacBook Pro' }), ip: '203.0.113.66' })).json();
+      const poll = async () => (await call('/v1/device/token', { method: 'POST', body: JSON.stringify({ deviceCode }), ip: '203.0.113.66' })).json();
+      return { userCode, poll };
+    }
+    const approval = JSON.stringify({ approve: true, name: 'MacBook Pro', allowedProfiles: '*', url: 'https://hub.example.com' });
+
+    test('a simple text/plain POST (no preflight) is refused and approves nothing', async () => {
+      const cookie = await cookieFrom(await unlock());
+      const { userCode, poll } = await attackerLogin();
+      const res = await call(`/ui/api/authorize/${userCode}`, { method: 'POST', headers: { cookie, 'content-type': 'text/plain;charset=UTF-8' }, body: approval });
+      expect(res.status).toBe(400);
+      expect(await poll()).toMatchObject({ status: 'pending' });
+      expect((await (await call('/ui/api/keys', { headers: { cookie } })).json()).keys).toEqual([]);
+    });
+
+    test('a form POST, or one with no content type, is refused', async () => {
+      const cookie = await cookieFrom(await unlock());
+      const { userCode, poll } = await attackerLogin();
+      for (const type of ['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', null]) {
+        const headers = new Headers({ cookie });
+        const req = new Request(`http://hub/ui/api/authorize/${userCode}`, { method: 'POST', headers, body: approval });
+        if (type === null) req.headers.delete('content-type');
+        else req.headers.set('content-type', type);
+        expect((await handle(req, peer)).status).toBe(400);
+      }
+      expect(await poll()).toMatchObject({ status: 'pending' });
+    });
+
+    test('a browser request marked same-site or cross-site is refused, even as JSON', async () => {
+      const cookie = await cookieFrom(await unlock());
+      const { userCode, poll } = await attackerLogin();
+      for (const site of ['same-site', 'cross-site']) {
+        const res = await call(`/ui/api/authorize/${userCode}`, { method: 'POST', headers: { cookie, 'sec-fetch-site': site }, body: approval });
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'PERMISSION_DENIED' });
+      }
+      for (const [method, path] of [['DELETE', '/ui/api/keys/x'], ['PATCH', '/ui/api/keys/x'], ['POST', '/ui/api/lock'], ['POST', '/ui/api/logout']]) {
+        expect((await call(path, { method, headers: { cookie, 'sec-fetch-site': 'same-site' }, body: '{}' })).status).toBe(403);
+      }
+      expect(await poll()).toMatchObject({ status: 'pending' });
+      expect(await (await call('/health')).json()).toMatchObject({ locked: false });
+    });
+
+    test('unlock is held to the same rule, so another page cannot sign the browser in either', async () => {
+      const res = await call('/ui/api/unlock', { method: 'POST', headers: { 'content-type': 'text/plain', 'sec-fetch-site': 'same-site' }, body: JSON.stringify({ passphrase: PASSPHRASE }) });
+      expect(res.status).toBe(403);
+      expect(await (await call('/health')).json()).toMatchObject({ locked: true });
+    });
+
+    test('the page itself (same-origin, JSON) and reads are unaffected', async () => {
+      const cookie = await cookieFrom(await unlock());
+      const { userCode, poll } = await attackerLogin();
+      expect((await call(`/ui/api/authorize/${userCode}`, { headers: { cookie, 'sec-fetch-site': 'same-site' } })).status).toBe(200);
+      const res = await call(`/ui/api/authorize/${userCode}`, { method: 'POST', headers: { cookie, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify({ approve: false }) });
+      expect(res.status).toBe(204);
+      expect(await poll()).toMatchObject({ status: 'denied' });
+    });
   });
 
   test('device login: deny, bad input, and the address limit', async () => {

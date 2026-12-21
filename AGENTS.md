@@ -34,7 +34,7 @@ Bun and TypeScript throughout, with Commander.js for the CLI.
 | --- | --- |
 | `bun run dev [args]` | Run the CLI from source, with its own vault in `.dev-home/` (`AGENTIO_HOME`) |
 | `bun run typecheck` | `tsc --noEmit` over both source and tests |
-| `bun test` | Run the test suite |
+| `bun test --timeout 30000` | Run the test suite (`bun run test` uses the same timeout) |
 | `bun run build` | JS bundle to `dist/index.js` |
 | `bun run build:native` | Single-file native executable |
 
@@ -95,7 +95,7 @@ Whenever you add, remove or change a plugin's authentication (sign-in flow, scop
 
 ## Testing
 
-- `bun test`. Tests live under `tests/`, mirroring `src/`.
+- `bun test --timeout 30000`. Tests live under `tests/`, mirroring `src/`.
 - Point `HOME` at a `mkdtemp` directory in any test that touches the vault. The
   suite refuses vault writes outside the OS temp directory, which is what keeps
   a test run from reaching a real vault.

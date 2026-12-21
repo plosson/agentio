@@ -199,6 +199,27 @@ describe('agentio daemon start --json', () => {
     }
   }, 30_000);
 
+  test('a stored passphrase file never unlocks it: the hub starts locked and refuses tokens', async () => {
+    await seedVault();
+    // What `vault init` leaves on the owner's machine. The CLI's startup reads the vault
+    // with it (to load stored MCP servers) before the daemon takes over.
+    await writeFile(join(tempHome, '.config', 'agentio', 'vault.passphrase'), PASSPHRASE, { mode: 0o600 });
+    const proc = spawnCli(['daemon', 'start', '--host', '127.0.0.1', '--port', '0', '--json']);
+    try {
+      const { line } = await firstLine(proc.stdout);
+      const listening = JSON.parse(line);
+      expect(listening.locked).toBe(true);
+      const { token } = JSON.parse(readFileSync(daemonRecordPath(), 'utf8'));
+      const owner = await fetch(`${listening.url}/v1/profiles`, { headers: { authorization: `Bearer ${token}` } });
+      expect(owner.status).toBe(503);
+      expect((await (await fetch(`${listening.url}/health`)).json()).locked).toBe(true);
+    } finally {
+      proc.kill('SIGKILL');
+      await proc.exited;
+    }
+    expect(await new Response(proc.stderr).text()).not.toContain('Vault unlocked');
+  }, 30_000);
+
   test('AGENTIO_PASSPHRASE unlocks it, and the environment variables set the address', async () => {
     await seedVault();
     const proc = spawnCli(['daemon', 'start', '--json'], {

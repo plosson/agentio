@@ -114,6 +114,10 @@ export function withTempVault(
   };
   const env = () => ({
     PATH: process.env.PATH ?? '',
+    // A spawned CLI is under test too: its vault writes stay in the temp dir (the same one, so
+    // TMPDIR goes along), and it never touches the OS keychain.
+    NODE_ENV: 'test',
+    TMPDIR: tmpdir(),
     HOME: home(),
     AGENTIO_HOME: join(home(), '.config', 'agentio'),
     AGENTIO_TOKEN: '',

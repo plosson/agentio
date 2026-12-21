@@ -253,6 +253,16 @@ export function renameProfileEntry(config: Config, service: ServiceName, index: 
 /** The `service/name` form a key's allow-list holds. */
 export const profileRef = (service: string, name: string): string => `${service}/${name}`;
 
+/**
+ * True when `name` is something every plain object already has (`__proto__`,
+ * `constructor`, `toString`, ...). Profiles, credentials and MCP servers are kept
+ * in plain objects keyed by name, so such a name would read or replace the object's
+ * own machinery instead of an entry; it is refused wherever a name comes in.
+ */
+export function isInheritedName(name: string): boolean {
+  return name in Object.prototype;
+}
+
 /** A configured profile, flattened. */
 export interface ProfileRef {
   service: ServiceName;

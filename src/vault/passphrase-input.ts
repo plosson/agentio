@@ -1,18 +1,28 @@
 import { CliError } from '../utils/errors';
 import { readStdin } from '../utils/stdin';
 
-export const MIN_PASSPHRASE_LEN = 8;
+/**
+ * A stolen vault file is guessed offline, and a hub still lets through ten wrong
+ * passphrases a minute; length is what holds up against both.
+ */
+export const MIN_PASSPHRASE_LEN = 16;
+/** Fewer different characters than this is a pattern (`abab…`, `1234512345…`), not a passphrase. */
+const MIN_DISTINCT_CHARS = 6;
 
 export interface PassphraseOptions {
   passphrase?: string;
   passphraseStdin?: boolean;
 }
 
+/** Checks a passphrase someone is choosing; an existing vault's passphrase is never judged. */
 export function validatePassphrase(passphrase: string): void {
-  if (passphrase.length < MIN_PASSPHRASE_LEN) {
+  // Characters, not UTF-16 units, and not the spaces around it.
+  const chars = Array.from(passphrase.trim());
+  if (chars.length < MIN_PASSPHRASE_LEN || new Set(chars).size < MIN_DISTINCT_CHARS) {
     throw new CliError(
       'INVALID_PARAMS',
-      `Passphrase must be at least ${MIN_PASSPHRASE_LEN} characters`
+      `Passphrase must be at least ${MIN_PASSPHRASE_LEN} characters, with at least ${MIN_DISTINCT_CHARS} different ones`,
+      'Four random words, such as "tidy otter maple crane", are long enough and easy to type'
     );
   }
 }

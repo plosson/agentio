@@ -1,4 +1,5 @@
-import { readFile, writeFile, unlink, mkdir } from 'fs/promises';
+import { readFile, unlink, mkdir } from 'fs/promises';
+import { writePrivateFile } from './private-file';
 import { existsSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join, dirname, isAbsolute, relative, resolve } from 'path';
@@ -48,7 +49,7 @@ export async function writePointer(vaultPath: string): Promise<void> {
   if (!existsSync(dir)) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
   }
-  await writeFile(pointerPath(), vaultPath + '\n', { mode: 0o600 });
+  await writePrivateFile(pointerPath(), vaultPath + '\n');
 }
 
 export async function deletePointer(): Promise<void> {

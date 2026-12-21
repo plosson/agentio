@@ -1,3 +1,4 @@
+import { isIPv6 } from 'net';
 import { CliError } from '../utils/errors';
 
 /** Above this many tracked keys, the oldest is dropped on insert instead of scanning the map. */
@@ -42,6 +43,16 @@ export class RateLimiter {
     }
   }
 
+  /**
+   * Gives back one hit counted in the current window, for a caller that counts
+   * before it acts and then learns the act should not count. A window that
+   * started since holds no hit of the caller's, so nothing is given back there.
+   */
+  refund(key: string, now = Date.now()): void {
+    const entry = this.hits.get(key);
+    if (entry && now - entry.windowStart < this.windowMs && entry.count > 0) entry.count -= 1;
+  }
+
   reset(): void {
     this.hits.clear();
   }
@@ -65,8 +76,28 @@ export function clientIp(request: Request, socketAddress: string | null): string
     if (raw) {
       const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
       const last = parts[parts.length - 1];
-      if (last) return last;
+      if (last) return rateKey(last);
     }
   }
-  return socketAddress ?? 'unknown';
+  return socketAddress ? rateKey(socketAddress) : 'unknown';
+}
+
+/**
+ * One client's bucket for an address. An IPv6 client is handed a whole /64, so
+ * keying on the full address would give it 2^64 fresh buckets; it is keyed on
+ * the /64 instead. An IPv4-mapped address is its IPv4 address. Anything that
+ * is not an IPv6 address is kept as it is.
+ */
+function rateKey(address: string): string {
+  const bare = address.replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  const mapped = bare.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return mapped[1];
+  if (!isIPv6(bare)) return address;
+  // A dotted IPv4 tail stands for two groups.
+  const groups = (part: string) => (part ? part.split(':').flatMap((g) => (g.includes('.') ? ['0', '0'] : [g])) : []);
+  const [head, tail] = bare.split('::');
+  const left = groups(head);
+  const right = tail === undefined ? [] : groups(tail);
+  const full = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  return `${full.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
 }

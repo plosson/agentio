@@ -33,6 +33,29 @@ describe('RateLimiter', () => {
   });
 });
 
+describe('RateLimiter refund', () => {
+  test('gives back one counted hit in the current window', () => {
+    const rl = new RateLimiter(2, 1000);
+    rl.allow('a', 0);
+    rl.allow('a', 1);
+    rl.refund('a', 3);
+    expect(rl.allow('a', 5)).toBe(true);
+    expect(rl.allow('a', 6)).toBe(false);
+  });
+
+  test('never goes below zero, and never touches another window or key', () => {
+    const rl = new RateLimiter(1, 1000);
+    for (let i = 0; i < 5; i++) rl.refund('a', 0);
+    expect(rl.allow('a', 1)).toBe(true);
+    expect(rl.allow('a', 2)).toBe(false);
+    rl.refund('a', 1500); // a later window: the hit it would give back is not in it
+    expect(rl.allow('a', 1501)).toBe(true);
+    expect(rl.allow('a', 1502)).toBe(false);
+    rl.refund('b', 1503);
+    expect(rl.allow('a', 1504)).toBe(false);
+  });
+});
+
 describe('RateLimiter per-caller limits', () => {
   test('a limit passed to allow overrides the default for that call', () => {
     const rl = new RateLimiter(1, 1000);
@@ -98,6 +121,36 @@ describe('clientIp', () => {
     });
     withHeader('cf-connecting-ip', () => {
       expect(clientIp(req({ 'cf-connecting-ip': '203.0.113.9' }), '10.0.0.1')).toBe('203.0.113.9');
+    });
+  });
+
+  test('an IPv6 address counts as its /64: a client holds the whole block, so rotating inside it opens no new bucket', () => {
+    withHeader(undefined, () => {
+      const key = clientIp(req(), '2001:db8:1:2::1');
+      for (const peer of ['2001:db8:1:2:ffff:ffff:ffff:ffff', '2001:0db8:0001:0002:0:0:0:9', '2001:DB8:1:2::abcd%en0', '2001:db8:1:2:0:0:1.2.3.4']) {
+        expect(clientIp(req(), peer)).toBe(key);
+      }
+      expect(clientIp(req(), '2001:db8:1:3::1')).not.toBe(key);
+      expect(clientIp(req(), '::1')).not.toBe(key);
+      expect(clientIp(req(), '::')).toBe(clientIp(req(), '::1'));
+    });
+    withHeader('x-forwarded-for', () => {
+      expect(clientIp(req({ 'x-forwarded-for': '2001:db8:1:2:a::1' }), '10.0.0.1')).toBe(clientIp(req({ 'x-forwarded-for': '2001:db8:1:2:b::1' }), '10.0.0.1'));
+    });
+  });
+
+  test('an IPv4-mapped IPv6 address is its IPv4 address, and IPv4 is never grouped', () => {
+    withHeader(undefined, () => {
+      expect(clientIp(req(), '::ffff:203.0.113.9')).toBe('203.0.113.9');
+      expect(clientIp(req(), '::FFFF:203.0.113.9')).toBe('203.0.113.9');
+      expect(clientIp(req(), '203.0.113.9')).not.toBe(clientIp(req(), '203.0.113.10'));
+    });
+  });
+
+  test('something that is not an address is kept as it is, never merged with a real one', () => {
+    withHeader('x-forwarded-for', () => {
+      expect(clientIp(req({ 'x-forwarded-for': 'garbage::' }), '10.0.0.1')).toBe('garbage::');
+      expect(clientIp(req({ 'x-forwarded-for': 'unknown' }), '10.0.0.1')).toBe('unknown');
     });
   });
 

@@ -1,4 +1,5 @@
-import { readFile, writeFile, rename, unlink, mkdir } from 'fs/promises';
+import { readFile, unlink, mkdir } from 'fs/promises';
+import { writePrivateFile } from './private-file';
 import { existsSync } from 'fs';
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'crypto';
 import { dirname, join } from 'path';
@@ -152,14 +153,7 @@ export async function savePasskeys(file: PasskeyFile): Promise<void> {
   const dir = dirname(path);
   if (!existsSync(dir)) await mkdir(dir, { recursive: true, mode: 0o700 });
   const data: PasskeyFile = { ...file, version: 1, vaultPath: (await readPointer()) ?? '' };
-  const tmp = `${path}.tmp-${randomBytes(6).toString('hex')}`;
-  try {
-    await writeFile(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
-    await rename(tmp, path);
-  } catch (err) {
-    await unlink(tmp).catch(() => {});
-    throw err;
-  }
+  await writePrivateFile(path, JSON.stringify(data, null, 2) + '\n');
 }
 
 /** Deletes the store if present. */

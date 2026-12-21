@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile, readFile } from 'fs/promises';
 import { tmpdir } from 'os';
-import { existsSync } from 'fs';
+import { chmodSync, existsSync, lstatSync, statSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import {
   loadVault,
@@ -24,7 +24,7 @@ import {
   type PassphraseProvider,
 } from '../../src/vault/passphrase';
 import { writePointer, deletePointer } from '../../src/vault/pointer';
-import { encryptVault } from '../../src/vault/crypto';
+import { encryptVault, keyDerivations, VAULT_PREFIX } from '../../src/vault/crypto';
 
 let tempHome = '';
 let savedHome = '';
@@ -89,6 +89,23 @@ describe('vault', () => {
     expect(existsSync(vaultFile + '.tmp')).toBe(false);
   });
 
+  test('a save leaves the vault readable by the owner only, whatever was there, and follows no symlink', async () => {
+    process.env.AGENTIO_PASSPHRASE = 'pw';
+    await writePointer(vaultFile);
+    // A leftover temp file from an older version, planted as a symlink: never followed.
+    const victim = join(tempHome, 'victim');
+    await writeFile(victim, 'precious');
+    symlinkSync(victim, vaultFile + '.tmp');
+    await writeFile(vaultFile, 'stale', { mode: 0o644 });
+    chmodSync(vaultFile, 0o644);
+    await saveVault({ version: 1, config: { profiles: {} }, credentials: {} });
+    expect(statSync(vaultFile).mode & 0o777).toBe(0o600);
+    expect(lstatSync(vaultFile).isSymbolicLink()).toBe(false);
+    expect(await readFile(victim, 'utf8')).toBe('precious');
+    clearVaultCache();
+    expect((await loadVault()).version).toBe(1);
+  });
+
   test('loadVault throws VAULT_NOT_CONFIGURED when no pointer', async () => {
     process.env.AGENTIO_PASSPHRASE = 'pw';
     await expect(loadVault()).rejects.toMatchObject({ code: 'VAULT_NOT_CONFIGURED' });
@@ -132,6 +149,33 @@ describe('vault', () => {
     await writePointer(vaultFile);
     await writeFile(vaultFile, 'not-a-valid-vault');
     await expect(loadVault()).rejects.toMatchObject({ code: 'VAULT_CORRUPT' });
+  });
+
+  test('a malformed new-format file is VAULT_CORRUPT and keeps the stored passphrase', async () => {
+    const mem = new MemoryPassphraseStore();
+    setPassphraseProvider(mem);
+    await mem.set('vault', 'right-pw');
+    await writePointer(vaultFile);
+    const good = await encryptVault(JSON.stringify({ version: 1, config: { profiles: {} }, credentials: {} }), 'right-pw');
+    const bytes = Buffer.from(good.slice(VAULT_PREFIX.length), 'base64');
+    const hugeCost = Buffer.from(bytes);
+    hugeCost[0] = 40;
+    for (const broken of [VAULT_PREFIX, VAULT_PREFIX + 'YWJj', VAULT_PREFIX + hugeCost.toString('base64')]) {
+      clearVaultCache();
+      await writeFile(vaultFile, broken);
+      await expect(loadVault()).rejects.toMatchObject({ code: 'VAULT_CORRUPT' });
+      expect(await mem.get('vault')).toBe('right-pw');
+    }
+  });
+
+  test('locking forgets the derived key too: the next save derives it again', async () => {
+    process.env.AGENTIO_PASSPHRASE = 'pw';
+    await writePointer(vaultFile);
+    await saveVault({ version: 1, config: { profiles: {} }, credentials: {} });
+    lockVault();
+    const before = keyDerivations();
+    await saveVault({ version: 1, config: { profiles: {} }, credentials: {} });
+    expect(keyDerivations() - before).toBe(1);
   });
 
   test('loadVault throws VAULT_CORRUPT on version mismatch', async () => {

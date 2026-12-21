@@ -35,6 +35,16 @@ describe('device auth', () => {
     expect(() => pollDeviceAuth(deviceCode, t0)).toThrow('expired');
   });
 
+  test('the owner sees the address the request came from, never anything the client claims about it', async () => {
+    const { userCode } = startDeviceAuth('MacBook Pro', Date.now(), { from: '198.51.100.4' } as never, '203.0.113.66');
+    const view = await describeDeviceAuth(userCode);
+    expect(view.from).toBe('203.0.113.66');
+    expect((await listDeviceAuth())[0]!.from).toBe('203.0.113.66');
+    // Without a known address it says so rather than nothing.
+    const unknown = startDeviceAuth('box');
+    expect((await describeDeviceAuth(unknown.userCode)).from).toBe('unknown');
+  });
+
   test('a decided request cannot be decided again', async () => {
     const a = startDeviceAuth('a');
     denyDeviceAuth(a.userCode);
@@ -74,7 +84,7 @@ describe('device auth', () => {
     // The name is passed through as given; escaping is the page's job.
     expect(list[1].name).toBe('<img src=x onerror=alert(1)>');
     for (const r of list) {
-      expect(Object.keys(r).sort()).toEqual(['createdAt', 'expiresAt', 'name', 'userCode']);
+      expect(Object.keys(r).sort()).toEqual(['createdAt', 'expiresAt', 'from', 'name', 'userCode']);
       expect(JSON.stringify(r)).not.toContain(first.deviceCode);
     }
   });

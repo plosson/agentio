@@ -1,4 +1,4 @@
-import { findProfileIndex, getProfile, hasProfile, optionsOf, profileRef, putProfileEntry, renameProfileEntry, type SetProfileOptions } from './config-manager';
+import { findProfileIndex, getProfile, hasProfile, isInheritedName, optionsOf, profileRef, putProfileEntry, renameProfileEntry, type SetProfileOptions } from './config-manager';
 import { putCredentials } from '../auth/token-store';
 import { grantProfileToKey, keyAllows, keyInConfig, pruneDanglingScopes, renameProfileInScopes } from '../auth/api-keys';
 import { updateVault, type VaultContents } from '../vault/vault';
@@ -91,12 +91,13 @@ function saveInVault(
 
 /**
  * A name is one path segment on the hub and one half of a key's allow-list
- * entry, so it cannot be empty or contain "/". Checked once, here, for the
- * local and the remote add alike.
+ * entry, so it cannot be empty or contain "/"; nor can it be a name every object
+ * already has (see isInheritedName). Checked once, here, for the local and the
+ * remote add alike.
  */
 export function validateProfileName(profileName: string): void {
-  if (!profileName.trim() || profileName.includes('/')) {
-    throw new CliError('INVALID_PARAMS', `Invalid profile name "${profileName}"`, 'A name cannot be empty or contain "/"');
+  if (!profileName.trim() || profileName.includes('/') || isInheritedName(profileName)) {
+    throw new CliError('INVALID_PARAMS', `Invalid profile name "${profileName}"`, 'A name cannot be empty, contain "/", or be a reserved word such as "constructor"');
   }
 }
 

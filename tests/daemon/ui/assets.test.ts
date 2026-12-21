@@ -417,6 +417,7 @@ describe('the assembled admin page', () => {
     expect(script).toContain('Approve this sign-in?');
     expect(script).toContain("displayPanel('Code', req.userCode)");
     expect(script).toContain('Is this the code on the machine signing in? If not, deny it.');
+    expect(script).toContain('Requested ${relativeTime(req.createdAt, now)} from <b>${req.from}</b>');
     expect(script).toContain('data-countdown="${req.expiresAt}"');
     expect(script).toMatch(/name="\$\{prefix\}-preset" value="read-all" checked/);
     expect(script).toContain('This sign-in request has ended or was already answered. Run agentio login again on the machine.');

@@ -6,7 +6,7 @@ import { SoftAuthenticator } from '../helpers/authenticator';
 import { startStubPager, type StubPager } from '../helpers/stub-pager';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
-import { unlockLimiter, passkeyOptionsLimiter } from '../../src/daemon/routes-ui';
+import { unlockLimiter, passkeyOptionsLimiter, passphraseFailures } from '../../src/daemon/routes-ui';
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration, resetCeremonies, ceremonyCounts, setClock,
 } from '../../src/daemon/passkeys';
@@ -28,6 +28,8 @@ function call(path: string, init: RequestInit & { ip?: string } = {}): Promise<R
   const { ip = '198.51.100.1', ...rest } = init;
   const headers = new Headers(rest.headers);
   headers.set('x-forwarded-for', ip);
+  // As the admin page sends every write.
+  if (rest.method && rest.method !== 'GET' && !headers.has('content-type')) headers.set('content-type', 'application/json');
   return handle(new Request(`${ORIGIN}${path}`, { ...rest, headers }), peer);
 }
 
@@ -47,6 +49,7 @@ beforeEach(() => {
   lockVault();
   clearSessions();
   unlockLimiter.reset();
+  passphraseFailures.reset();
   passkeyOptionsLimiter.reset();
   resetCeremonies();
 });

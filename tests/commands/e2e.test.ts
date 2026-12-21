@@ -78,7 +78,7 @@ describe('e2e: headless command fails fast with VAULT_LOCKED when no passphrase 
     await runCli([
       'vault', 'init',
       '--path', join(tempHome, '.config', 'agentio', 'vault.enc'),
-      '--passphrase', 'daemon-pw-12345',
+      '--passphrase', 'daemon-passphrase-12345',
     ]);
 
     // Run a non-bypass command (gmail list) with an EMPTY store file —
@@ -96,7 +96,7 @@ describe('e2e: headless command fails fast with VAULT_LOCKED when no passphrase 
     // e.g. PROFILE_NOT_FOUND — that is fine, we only assert NOT VAULT_LOCKED).
     const res2 = await runCli(['gmail', 'list'], {
       AGENTIO_PASSPHRASE_STORE: `memory:${emptyStore}`,
-      AGENTIO_PASSPHRASE: 'daemon-pw-12345',
+      AGENTIO_PASSPHRASE: 'daemon-passphrase-12345',
     });
     // exit code may be non-zero but it MUST NOT be VAULT_LOCKED
     expect(res2.stderr).not.toContain('VAULT_LOCKED');

@@ -1,5 +1,6 @@
 import { readFileSync, unlinkSync } from 'fs';
-import { mkdir, writeFile } from 'fs/promises';
+import { mkdir } from 'fs/promises';
+import { writePrivateFile } from '../vault/private-file';
 import { join } from 'path';
 import { assertTestWritable, configDir } from '../vault/pointer';
 import { absentAsOutcome, hub, hubCall, hubDownload, isRemoteMode, remoteToken, type HubCallOptions, type HubFile } from '../auth/remote';
@@ -31,7 +32,7 @@ export async function recordDaemon(record: DaemonRecord): Promise<void> {
   const path = daemonRecordPath();
   assertTestWritable(path, 'daemon record');
   await mkdir(configDir(), { recursive: true, mode: 0o700 });
-  await writeFile(path, JSON.stringify(record) + '\n', { mode: 0o600 });
+  await writePrivateFile(path, JSON.stringify(record) + '\n');
 }
 
 /** Remove the record, but only when it is this daemon's: a later one may have replaced it. */

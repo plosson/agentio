@@ -55,6 +55,7 @@ VIEWS.authorize = (route) => {
       <h1>Approve this sign-in?</h1>
       <div class="mt-16">${displayPanel('Code', req.userCode)}</div>
       <p class="note">Is this the code on the machine signing in? If not, deny it.</p>
+      <p class="note">Requested ${relativeTime(req.createdAt, now)} from <b>${req.from}</b></p>
       <p class="mt-16"><b>${req.name}</b> ${req.scopes ? 'asks to:' : 'asks'} · <span data-countdown="${req.expiresAt}">${countdown(req.expiresAt, now)}</span></p>
       ${replaces}
       <form data-submit="auth-approve">

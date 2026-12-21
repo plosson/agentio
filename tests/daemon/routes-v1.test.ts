@@ -251,6 +251,45 @@ describe('managing profiles over /v1', () => {
     expect(got.credentials).toEqual({ botToken: 'n', channelId: '2' });
   });
 
+  describe('names every object already has are refused, never stored or crashed on', () => {
+    const inherited = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf'];
+
+    test('as a profile name: PUT and a rename to one are 400, and nothing is stored', async () => {
+      for (const name of inherited) {
+        const res = await put(`/v1/profiles/discourse/${name}`, addToken, { credentials: { botToken: 'x', channelId: '9' } });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: 'INVALID_PARAMS' });
+        expect((await patch('/v1/profiles/discourse/bot', addToken, { name })).status).toBe(400);
+      }
+      const listed = await (await call('/v1/profiles', { token: allToken })).json();
+      expect(listed.profiles.map((p: { name: string }) => p.name)).not.toContain('__proto__');
+      expect(listed.profiles.map((p: { name: string }) => p.name)).not.toContain('constructor');
+      const bot = await (await creds('/v1/profiles/discourse/bot/credentials', allToken)).json();
+      expect(bot.credentials).toEqual({ botToken: 'bot-secret', channelId: '1' });
+    });
+
+    test('as a service id: every profile and service route is 404, never a 500', async () => {
+      for (const [method, path] of [
+        ['GET', '/v1/profiles/constructor/x'],
+        ['POST', '/v1/profiles/constructor/x/credentials'],
+        ['PUT', '/v1/profiles/constructor/x'],
+        ['DELETE', '/v1/profiles/constructor/x'],
+        ['GET', '/v1/services/constructor'],
+        ['PUT', '/v1/services/constructor'],
+        ['DELETE', '/v1/services/constructor'],
+      ] as const) {
+        const res = await call(path, { method, token: allToken, headers: { 'content-type': 'application/json' }, body: method === 'GET' || method === 'DELETE' ? undefined : '{}' });
+        expect(`${method} ${path} ${res.status}`).toBe(`${method} ${path} 404`);
+      }
+    });
+
+    test('a profile name that only looks like one is fine', async () => {
+      expect((await put('/v1/profiles/discourse/proto', addToken, { credentials: { botToken: 'p', channelId: '3' } })).status).toBe(201);
+      expect((await put('/v1/profiles/discourse/Constructor', addToken, { credentials: { botToken: 'c', channelId: '4' } })).status).toBe(201);
+      expect((await (await creds('/v1/profiles/discourse/Constructor/credentials', addToken)).json()).credentials).toEqual({ botToken: 'c', channelId: '4' });
+    });
+  });
+
   test('PUT replaces a profile the key reaches, which is how an agent repairs its own credentials', async () => {
     const res = await put('/v1/profiles/discourse/bot', addToken, { credentials: { botToken: 'refreshed', channelId: '1' } });
     expect(res.status).toBe(201);
