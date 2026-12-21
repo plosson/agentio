@@ -259,7 +259,12 @@ describe('session supervisor', () => {
 describe('session supervisor through the admin UI', () => {
   const handle = createRequestHandler({ version: 'test' });
   const peer = { requestIP: () => ({ address: '10.0.0.9' }) };
-  const call = (path: string, init: RequestInit = {}) => handle(new Request(`http://hub${path}`, init), peer);
+  // As the admin page sends every write.
+  const call = (path: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    if (init.method && init.method !== 'GET' && !headers.has('content-type')) headers.set('content-type', 'application/json');
+    return handle(new Request(`http://hub${path}`, { ...init, headers }), peer);
+  };
 
   async function unlock(): Promise<string> {
     const res = await call('/ui/api/unlock', {

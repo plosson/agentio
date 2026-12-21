@@ -490,6 +490,26 @@ export function iconPng(): Response {
 }
 
 /**
+ * Refuses a write that a browser sent from another origin. SameSite=Strict keeps the
+ * session cookie from other sites, but every app on a sibling subdomain is the same
+ * site, so the cookie goes along from there: without this, such a page could approve
+ * a login it started and receive a token. A browser names where a request came from
+ * in Sec-Fetch-Site. One too old to say still cannot POST JSON across origins without
+ * a CORS preflight, which the hub never grants, and other write methods always need
+ * one; so a POST must also be JSON, as the page sends every body.
+ */
+function assertSameOriginWrite(request: Request): void {
+  const site = request.headers.get('sec-fetch-site');
+  if (site === 'same-site' || site === 'cross-site') {
+    throw new CliError('PERMISSION_DENIED', 'The hub accepts changes only from its own page');
+  }
+  const type = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (request.method === 'POST' && type !== 'application/json') {
+    throw new CliError('INVALID_PARAMS', 'Send the body as JSON, with Content-Type: application/json');
+  }
+}
+
+/**
  * Routes under /ui. Returns null for anything else so the caller can keep
  * matching. The page and the session probe are public; the rest needs a
  * session, and the vault-reading routes additionally need it unlocked.
@@ -504,6 +524,8 @@ export async function handleUiRequest(request: Request, ip: string, ctx: UiConte
     if (method === 'GET' && (pathname === '/ui' || pathname === '/ui/')) return page(ctx);
     if (method === 'GET' && pathname === '/ui/icon.svg') return icon();
     if (method === 'GET' && pathname === '/ui/icon.png') return iconPng();
+
+    if (method !== 'GET' && method !== 'HEAD') assertSameOriginWrite(request);
 
     if (method === 'GET' && pathname === '/ui/api/session') {
       // The passphrase always works: an unreadable passkey file only hides the passkey button.
