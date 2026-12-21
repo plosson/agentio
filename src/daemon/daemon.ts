@@ -5,7 +5,7 @@ import { startKeepalive, stopKeepalive } from './keepalive';
 import { startSessions, stopSessions } from './sessions';
 import { DAEMON_HOST, DAEMON_PORT, type DaemonAddress } from './types';
 import { getPassphrase, memoryOnlyProvider, setPassphraseProvider } from '../vault/passphrase';
-import { isVaultUnlocked, unlockVault } from '../vault/vault';
+import { isVaultUnlocked, lockVault, unlockVault } from '../vault/vault';
 import { CliError } from '../utils/errors';
 import { printJson } from '../utils/output';
 import { issueLocalToken } from '../auth/api-keys';
@@ -72,6 +72,10 @@ export async function startDaemon(options: { version: string; address: DaemonAdd
   // env var or nothing. Once verified, the env var is dropped so the resident
   // copy is the single source of lock state and lockVault() can undo it.
   setPassphraseProvider(memoryOnlyProvider());
+  // The CLI's startup may already have read the vault with the stored passphrase
+  // (to load MCP servers); that copy and the decrypted contents must not survive,
+  // or the daemon would come up unlocked from a file it promises never to read.
+  lockVault();
   followStoredMcpDefinitions();
   const envPassphrase = await getPassphrase();
   if (envPassphrase) {
