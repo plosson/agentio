@@ -416,7 +416,8 @@ describe('daemon HTTP surface', () => {
     const typed = userCode.toLowerCase().replace('-', ' ');
     const shown = await call(`/ui/api/authorize/${encodeURIComponent(typed)}`, { headers: { cookie } });
     expect(shown.status).toBe(200);
-    expect(await shown.json()).toMatchObject({ userCode, name: 'laptop' });
+    // The address the hub saw, so a request the owner did not start stands out.
+    expect(await shown.json()).toMatchObject({ userCode, name: 'laptop', from: '203.0.113.20' });
     expect((await call('/ui/api/authorize/ZZZZ-ZZZZ', { headers: { cookie } })).status).toBe(404);
 
     const approved = await call(`/ui/api/authorize/${userCode}`, {

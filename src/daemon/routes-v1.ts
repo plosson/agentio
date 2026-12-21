@@ -62,9 +62,9 @@ export const v1KeyLimiter = new RateLimiter(
 export const deviceLimiter = new RateLimiter(40, 60_000, 'Too many login requests from this address, slow down');
 
 /** `agentio login` starts here: no token yet, so no bearer check, and the vault may still be locked. */
-async function handleDeviceStart(request: Request): Promise<Response> {
+async function handleDeviceStart(request: Request, ip: string): Promise<Response> {
   const body = await readJson<{ name?: unknown; scopes?: unknown; replaces?: unknown; nameIsDefault?: unknown }>(request);
-  return json(startDeviceAuth(body.name, Date.now(), body), 201);
+  return json(startDeviceAuth(body.name, Date.now(), body, ip), 201);
 }
 
 async function handleDevicePoll(request: Request): Promise<Response> {
@@ -427,7 +427,7 @@ export async function handleV1Request(request: Request, ip: string): Promise<Res
   try {
     if (method === 'POST' && (pathname === '/v1/device' || pathname === '/v1/device/token')) {
       deviceLimiter.check(ip);
-      return pathname === '/v1/device' ? await handleDeviceStart(request) : await handleDevicePoll(request);
+      return pathname === '/v1/device' ? await handleDeviceStart(request, ip) : await handleDevicePoll(request);
     }
 
     if (!isVaultUnlocked()) throw new CliError('VAULT_LOCKED', 'Vault is locked on the hub');

@@ -32,6 +32,8 @@ export interface DeviceRequestView {
   userCode: string;
   /** The new key's name: what the CLI said, or the replaced key's name when the CLI only defaulted it. */
   name: string;
+  /** The address the hub saw the request come from (an IPv6 /64), or `unknown`; never what the client says. */
+  from: string;
   createdAt: string;
   expiresAt: string;
   /** What the client asks for; the owner approves exactly this or denies. Absent: the owner picks. */
@@ -68,6 +70,7 @@ interface PendingRequest {
   userCode: string;
   deviceCode: string;
   name: string;
+  from: string;
   createdAt: number;
   scopes?: Scope[];
   /** Never the token: its key id and secret hash. */
@@ -107,7 +110,8 @@ function liveRequest(userCode: string, now: number): PendingRequest {
   throw unknownCode();
 }
 
-export function startDeviceAuth(name: unknown, now = Date.now(), access: DeviceAccessInput = {}): DeviceStart {
+/** `from` is the address the hub saw (clientIp), shown to the owner beside the name the client chose. */
+export function startDeviceAuth(name: unknown, now = Date.now(), access: DeviceAccessInput = {}, from = 'unknown'): DeviceStart {
   const machine = validateName(name);
   const scopes = access.scopes === undefined ? undefined : validateScopes(access.scopes);
   const nameIsDefault = access.nameIsDefault === undefined ? false : validateFlag('nameIsDefault', access.nameIsDefault);
@@ -122,6 +126,7 @@ export function startDeviceAuth(name: unknown, now = Date.now(), access: DeviceA
     userCode,
     deviceCode: randomBytes(32).toString('base64url'),
     name: machine,
+    from,
     createdAt: now,
     scopes,
     replaces: tokenProof(access.replaces),
@@ -155,6 +160,7 @@ async function viewOf(req: PendingRequest): Promise<DeviceRequestView> {
   return {
     userCode: req.userCode,
     name: keyName(req, replaced),
+    from: req.from,
     createdAt: new Date(req.createdAt).toISOString(),
     expiresAt: new Date(req.createdAt + DEVICE_AUTH_TTL_MS).toISOString(),
     ...(req.scopes && { scopes: req.scopes }),
