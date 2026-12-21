@@ -40,16 +40,34 @@ export function keyDerivations(): number {
   return derivations;
 }
 
+let inFlight = 0;
+let peak = 0;
+
+/** Tests: the most derivations that ever ran at the same time in this process. */
+export function peakConcurrentDerivations(): number {
+  return peak;
+}
+
+// One derivation at a time per process. Each takes 128 MiB, so ten guesses sent at
+// once took a hub from 240 MiB to 1.4 GiB in the lab; queued, they cost one
+// derivation's memory. The owner's own unlock waits behind at most a few of them.
+let queue: Promise<unknown> = Promise.resolve();
+
 // Key derivation runs on the thread pool so the daemon keeps serving requests
 // while a vault write or unlock is in flight.
 function deriveKey(passphrase: string, salt: Buffer, { logN, r, p }: Cost): Promise<Buffer> {
-  derivations += 1;
   const N = 2 ** logN;
-  return new Promise((resolve, reject) => {
-    scrypt(passphrase, salt, KEY_LEN, { N, r, p, maxmem: 2 * 128 * N * r }, (err, key) =>
-      err ? reject(err) : resolve(key),
-    );
-  });
+  const run = queue.then(() => new Promise<Buffer>((resolve, reject) => {
+    derivations += 1;
+    peak = Math.max(peak, ++inFlight);
+    scrypt(passphrase, salt, KEY_LEN, { N, r, p, maxmem: 2 * 128 * N * r }, (err, key) => {
+      inFlight -= 1;
+      if (err) reject(err);
+      else resolve(key);
+    });
+  }));
+  queue = run.catch(() => {});
+  return run;
 }
 
 /**

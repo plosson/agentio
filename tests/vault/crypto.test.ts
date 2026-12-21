@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { createCipheriv, randomBytes, scryptSync } from 'crypto';
-import { encryptVault, decryptVault, clearKeyCache, keyDerivations, CURRENT_VERSION, VAULT_PREFIX } from '../../src/vault/crypto';
+import { encryptVault, decryptVault, clearKeyCache, keyDerivations, peakConcurrentDerivations, CURRENT_VERSION, VAULT_PREFIX } from '../../src/vault/crypto';
 
 /** The bytes after the text prefix of a v2 blob. */
 const body = (blob: string) => Buffer.from(blob.slice(VAULT_PREFIX.length), 'base64');
@@ -93,6 +93,23 @@ describe('vault crypto: the cost settings in the header', () => {
       expect(performance.now() - started).toBeLessThan(50);
     }
   });
+});
+
+describe('vault crypto: one derivation at a time', () => {
+  test('guesses sent at once are derived one after another, so memory stays at one derivation\'s worth', async () => {
+    const blob = await encryptVault('{"k":"v"}', 'pw');
+    const results = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => decryptVault(blob, `guess-${i}`)));
+    expect(results.every((r) => r.status === 'rejected')).toBe(true);
+    expect(peakConcurrentDerivations()).toBe(1);
+  }, 30_000);
+
+  test('a derivation that fails does not block the ones queued after it', async () => {
+    const blob = await encryptVault('{"k":"v"}', 'pw');
+    clearKeyCache();
+    const [bad, good] = await Promise.allSettled([decryptVault(blob, 'wrong'), decryptVault(blob, 'pw')]);
+    expect(bad.status).toBe('rejected');
+    expect(good).toEqual({ status: 'fulfilled', value: '{"k":"v"}' });
+  }, 30_000);
 });
 
 describe('vault crypto: the derived key is cached for writes, and only that', () => {
