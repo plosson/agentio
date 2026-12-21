@@ -82,7 +82,7 @@ Writes are atomic: a temp file with a random name beside the vault, created excl
 
 1. `AGENTIO_PASSPHRASE` env var.
 2. Process memory cache (set on first successful resolve in the process).
-3. OS keychain entry (`service: agentio`, `account: vault`).
+3. The passphrase store: on macOS the login keychain (`service: agentio-vault`, `account: vault@<config dir>`), written through `/usr/bin/security -i` on stdin so the passphrase never appears on a command line, and stored as `b64:` plus base64 so any passphrase reads back as written. Because the item trusts `/usr/bin/security` rather than the agentio binary, an upgraded agentio reads it without a permission dialog. When the keychain cannot be used (locked over SSH, say), and on other systems, the store is `vault.passphrase` in the config dir, mode 0600. A passphrase found only in that file is moved into the keychain on first read and the file deleted, once the keychain holds it. Tests never use the keychain.
 4. Fail with `VAULT_LOCKED`. No prompt.
 
 Interactive passphrase prompts happen **only** in `agentio setup`.

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from '
 import { join, dirname } from 'path';
 import { assertTestWritable, configDir } from './pointer';
 import { writePrivateFile } from './private-file';
+import { keychainWithFileFallback, macKeychain } from './keychain';
 
 export interface PassphraseProvider {
   get(account: string): Promise<string | null>;
@@ -18,7 +19,8 @@ function passphraseFilePath(): string {
   return join(configDir(), 'vault.passphrase');
 }
 
-function fileProvider(): PassphraseProvider {
+/** The passphrase in `vault.passphrase` in the config directory, mode 0600. */
+export function fileProvider(): PassphraseProvider {
   return {
     async get() {
       const p = passphraseFilePath();
@@ -89,10 +91,18 @@ export function memoryOnlyProvider(): PassphraseProvider {
   };
 }
 
+/**
+ * On macOS the login keychain, with the file as fallback; elsewhere the file. Tests
+ * never reach the real keychain: it is shared by every HOME, so a test writing it
+ * would replace the owner's passphrase. They get the file, under their temp HOME.
+ */
 function defaultProvider(): PassphraseProvider {
   const test = process.env.AGENTIO_PASSPHRASE_STORE;
   if (test && test.startsWith('memory:')) {
     return memoryFileProvider(test.slice('memory:'.length));
+  }
+  if (process.platform === 'darwin' && process.env.NODE_ENV !== 'test') {
+    return keychainWithFileFallback(macKeychain(), fileProvider());
   }
   return fileProvider();
 }
