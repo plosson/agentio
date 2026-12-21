@@ -84,7 +84,7 @@ describe('agentio vault init — first-time path', () => {
     expect((await readStore()).vault).toBe('piped-passphrase-123');
   });
 
-  test('refuses to run if passphrase shorter than 8 chars', async () => {
+  test('refuses to run if passphrase shorter than 16 chars', async () => {
     const res = await runCli([
       'vault', 'init', '--path', join(tempHome, '.config', 'agentio', 'vault.enc'), '--passphrase', 'short',
     ]);
@@ -101,10 +101,10 @@ describe('agentio vault init — first-time path', () => {
   });
 
   test('refuses to overwrite an already-configured vault', async () => {
-    await initVault('first-pw-12345');
+    await initVault('first-passphrase-12345');
 
     const res = await runCli([
-      'vault', 'init', '--path', join(tempHome, 'second.enc'), '--passphrase', 'second-pw-12345',
+      'vault', 'init', '--path', join(tempHome, 'second.enc'), '--passphrase', 'second-passphrase-12345',
     ]);
 
     expect(res.exitCode).not.toBe(0);
@@ -148,7 +148,7 @@ describe('agentio vault init — migration path', () => {
     writeLegacyTokensEnc(legacyTokensPath, { gmail: { work: { token: 'xyz' } } });
 
     const vaultPath = join(cfgDir, 'vault.enc');
-    const res = await runCli(['vault', 'init', '--path', vaultPath, '--passphrase', 'migration-pw-123']);
+    const res = await runCli(['vault', 'init', '--path', vaultPath, '--passphrase', 'migration-passphrase-123']);
 
     expect(res.exitCode).toBe(0);
     expect(existsSync(vaultPath)).toBe(true);
@@ -157,7 +157,7 @@ describe('agentio vault init — migration path', () => {
     expect(existsSync(legacyTokensPath + '.bak')).toBe(true);
 
     const statusRes = await runCli(['status', '--no-test', '--json'], {
-      env: { AGENTIO_PASSPHRASE: 'migration-pw-123' },
+      env: { AGENTIO_PASSPHRASE: 'migration-passphrase-123' },
     });
     expect(statusRes.exitCode).toBe(0);
     expect(statusRes.stdout).toContain('work');
@@ -177,7 +177,7 @@ describe('agentio vault init — migration path', () => {
     );
 
     const res = await runCli([
-      'vault', 'init', '--path', join(cfgDir, 'vault.enc'), '--passphrase', 'migration-pw-123',
+      'vault', 'init', '--path', join(cfgDir, 'vault.enc'), '--passphrase', 'migration-passphrase-123',
     ]);
     expect(res.exitCode).toBe(0);
     expect(res.stderr).toContain('credentials could not be recovered');
@@ -189,7 +189,7 @@ describe('agentio vault init — migration path', () => {
     await writeFile(legacyConfigPath, JSON.stringify({ profiles: { gmail: [{ name: 'work' }] } }), { mode: 0o600 });
 
     const res = await runCli([
-      'vault', 'init', '--path', join(cfgDir, 'vault.enc'), '--passphrase', 'migration-pw-123', '--no-migrate',
+      'vault', 'init', '--path', join(cfgDir, 'vault.enc'), '--passphrase', 'migration-passphrase-123', '--no-migrate',
     ]);
 
     expect(res.exitCode).toBe(0);
@@ -216,12 +216,12 @@ describe('agentio vault init — a new vault drops the previous vault\'s passkey
   }
 
   test('init at the same path as a vault that was deleted removes passkeys.json', async () => {
-    const vaultPath = await initVault('first-pw-12345');
+    const vaultPath = await initVault('first-passphrase-12345');
     const passkeys = await writeOldPasskeys(vaultPath);
     // The old vault file is gone (deleted by hand); the pointer still names its path.
     await rm(vaultPath);
 
-    const res = await runCli(['vault', 'init', '--path', vaultPath, '--passphrase', 'second-pw-12345']);
+    const res = await runCli(['vault', 'init', '--path', vaultPath, '--passphrase', 'second-passphrase-12345']);
     expect(res.exitCode).toBe(0);
     expect(existsSync(vaultPath)).toBe(true);
     expect(existsSync(passkeys)).toBe(false);
@@ -233,7 +233,7 @@ describe('agentio vault init — a new vault drops the previous vault\'s passkey
     const passkeys = await writeOldPasskeys(vaultPath);
     await writeFile(join(cfgDir, 'config.json'), JSON.stringify({ profiles: { gmail: [{ name: 'work' }] } }), { mode: 0o600 });
 
-    const res = await runCli(['vault', 'init', '--path', vaultPath, '--passphrase', 'migration-pw-123']);
+    const res = await runCli(['vault', 'init', '--path', vaultPath, '--passphrase', 'migration-passphrase-123']);
     expect(res.exitCode).toBe(0);
     expect(existsSync(join(cfgDir, 'config.json.bak'))).toBe(true);
     expect(existsSync(passkeys)).toBe(false);
@@ -242,25 +242,25 @@ describe('agentio vault init — a new vault drops the previous vault\'s passkey
 
 describe('agentio vault passphrase', () => {
   test('re-encrypts the vault and updates the passphrase store', async () => {
-    await initVault('old-pw-12345');
+    await initVault('old-passphrase-12345');
 
-    const res = await runCli(['vault', 'passphrase', '--passphrase', 'new-pw-67890']);
+    const res = await runCli(['vault', 'passphrase', '--passphrase', 'new-passphrase-67890']);
     expect(res.exitCode).toBe(0);
-    expect((await readStore()).vault).toBe('new-pw-67890');
+    expect((await readStore()).vault).toBe('new-passphrase-67890');
 
     const resOld = await runCli(['status', '--no-test', '--json'], {
-      env: { AGENTIO_PASSPHRASE: 'old-pw-12345' },
+      env: { AGENTIO_PASSPHRASE: 'old-passphrase-12345' },
     });
     expect(resOld.exitCode).not.toBe(0);
 
     const resNew = await runCli(['status', '--no-test', '--json'], {
-      env: { AGENTIO_PASSPHRASE: 'new-pw-67890' },
+      env: { AGENTIO_PASSPHRASE: 'new-passphrase-67890' },
     });
     expect(resNew.exitCode).toBe(0);
   });
 
-  test('rejects a new passphrase shorter than 8 chars', async () => {
-    await initVault('old-pw-12345');
+  test('rejects a new passphrase shorter than 16 chars', async () => {
+    await initVault('old-passphrase-12345');
     const res = await runCli(['vault', 'passphrase', '--passphrase', 'tiny']);
     expect(res.exitCode).not.toBe(0);
   });
@@ -268,7 +268,7 @@ describe('agentio vault passphrase', () => {
 
 describe('agentio vault reset', () => {
   test('wipes vault, pointer, and passphrase store entry', async () => {
-    const vaultPath = await initVault('pw-12345');
+    const vaultPath = await initVault('reset-passphrase-12345');
 
     const res = await runCli(['vault', 'reset', '--force']);
     expect(res.exitCode).toBe(0);
@@ -278,7 +278,7 @@ describe('agentio vault reset', () => {
   });
 
   test('refuses to reset without --force when there is no terminal to confirm', async () => {
-    const vaultPath = await initVault('pw-12345');
+    const vaultPath = await initVault('reset-passphrase-12345');
 
     const res = await runCli(['vault', 'reset'], { stdin: '' });
     expect(res.exitCode).not.toBe(0);
@@ -288,7 +288,7 @@ describe('agentio vault reset', () => {
 
 describe('agentio vault status', () => {
   test('reports the active vault path and profile count', async () => {
-    const vaultPath = await initVault('pw-12345');
+    const vaultPath = await initVault('reset-passphrase-12345');
 
     const res = await runCli(['vault', 'status']);
     expect(res.exitCode).toBe(0);
@@ -308,7 +308,7 @@ describe('agentio vault init — directory path normalization', () => {
     const dir = join(tempHome, 'my-vault-dir');
     await mkdir(dir, { recursive: true });
 
-    const res = await runCli(['vault', 'init', '--path', dir, '--passphrase', 'test-pw-12345']);
+    const res = await runCli(['vault', 'init', '--path', dir, '--passphrase', 'test-passphrase-12345']);
     expect(res.exitCode).toBe(0);
 
     const expected = join(dir, 'agentio.vault');
@@ -319,7 +319,7 @@ describe('agentio vault init — directory path normalization', () => {
 
   test('trailing slash is treated as a directory intent', async () => {
     const dir = join(tempHome, 'new-dir') + '/';
-    const res = await runCli(['vault', 'init', '--path', dir, '--passphrase', 'test-pw-12345']);
+    const res = await runCli(['vault', 'init', '--path', dir, '--passphrase', 'test-passphrase-12345']);
     expect(res.exitCode).toBe(0);
     expect(existsSync(join(tempHome, 'new-dir', 'agentio.vault'))).toBe(true);
   });
@@ -335,7 +335,7 @@ describe('agentio vault init — rollback on failure', () => {
 
     // Parent is a file, so mkdir cannot create it and the vault write fails.
     const res = await runCli([
-      'vault', 'init', '--path', '/dev/null/vault.enc', '--passphrase', 'migration-pw-123',
+      'vault', 'init', '--path', '/dev/null/vault.enc', '--passphrase', 'migration-passphrase-123',
     ]);
     expect(res.exitCode).not.toBe(0);
 
@@ -349,7 +349,7 @@ describe('agentio vault init — rollback on failure', () => {
 
   test('first-time init also cleans up the pointer on vault write failure', async () => {
     const res = await runCli([
-      'vault', 'init', '--path', '/dev/null/vault.enc', '--passphrase', 'test-pw-12345',
+      'vault', 'init', '--path', '/dev/null/vault.enc', '--passphrase', 'test-passphrase-12345',
     ]);
     expect(res.exitCode).not.toBe(0);
     expect(existsSync(pointerFile())).toBe(false);

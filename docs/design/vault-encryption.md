@@ -100,7 +100,7 @@ Detects state on run and dispatches:
 ### First-time path
 
 - Prompt: vault location (default `~/.config/agentio/vault.enc`).
-- Prompt: passphrase (twice, masked, min 8 chars).
+- Prompt: passphrase (twice, masked, at least 16 characters with at least 6 different ones).
 - Create empty vault payload, encrypt, write.
 - Write pointer file. Write passphrase to keychain.
 

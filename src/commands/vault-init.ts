@@ -51,8 +51,14 @@ async function promptNewPassphrase(): Promise<string> {
   const passphrase = await password({
     message: `Create a passphrase (min ${MIN_PASSPHRASE_LEN} chars):`,
     mask: true,
-    validate: (v) =>
-      v.length >= MIN_PASSPHRASE_LEN || `Passphrase must be at least ${MIN_PASSPHRASE_LEN} characters`,
+    validate: (v) => {
+      try {
+        validatePassphrase(v);
+        return true;
+      } catch (err) {
+        return (err as Error).message;
+      }
+    },
   });
   const confirmPw = await password({ message: 'Confirm passphrase:', mask: true });
   if (passphrase !== confirmPw) {
