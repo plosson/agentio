@@ -118,18 +118,28 @@ export interface WaSocket {
   end(error: Error | undefined): void;
 }
 
+/** WhatsApp Web protocol version tuple: `[major, minor, revision]`. */
+export type WaVersion = [number, number, number];
+
 /** The auth state a socket is opened with, in Baileys' shape. */
 export interface WaAuthState {
   creds: Record<string, any>;
   keys: {
     get(type: string, ids: string[]): Promise<Record<string, any>>;
     set(data: Record<string, Record<string, any>>): Promise<void>;
+    listIds?(type: string): Promise<string[]>;
   };
 }
 
 /** The parts of Baileys the session needs, loaded on demand. */
 export interface BaileysApi {
-  makeSocket(options: { auth: WaAuthState; getMessage: (key: { id?: string | null }) => Promise<any> }): WaSocket;
+  makeSocket(options: {
+    auth: WaAuthState;
+    getMessage: (key: { id?: string | null; fromMe?: boolean | null }) => Promise<any>;
+    version?: WaVersion;
+  }): WaSocket;
+  /** Fetch the current WhatsApp Web version so outdated defaults do not fail with 405. */
+  fetchVersion?(): Promise<WaVersion | undefined>;
   initAuthCreds(): Record<string, any>;
   /** Encode a value, Buffers included, as plain JSON; and back. */
   toJson(value: unknown): unknown;

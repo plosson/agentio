@@ -37,8 +37,8 @@
   ],
   "scripts": {
     "dev": "AGENTIO_HOME=.dev-home bun run src/index.ts",
-    "build": "bun build src/index.ts --outdir dist --target bun",
-    "build:native": "bun build src/index.ts --compile --minify --bytecode --define BUILD_VERSION=\"\\\"$(bun -e 'console.log(require(\"./package.json\").version)')\\\"\" --outfile dist/agentio",
+    "build": "bun build src/index.ts --outdir dist --target bun --external better-sqlite3",
+    "build:native": "bun run scripts/build-native.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "bun test --timeout 30000"
   },
@@ -64,7 +64,7 @@
     "@inquirer/prompts": "^8.2.0",
     "@mixmark-io/domino": "2.2.0",
     "@simplewebauthn/server": "14.1.0",
-    "baileys": "7.0.0-rc14",
+    "baileys": "7.2.4",
     "commander": "^14.0.2",
     "fast-xml-parser": "^5.11.1",
     "google-auth-library": "^10.0.0",

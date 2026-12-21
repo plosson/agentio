@@ -21,7 +21,8 @@ export const MAX_MESSAGES_PER_CHAT = 100;
 export const PREVIEW_LENGTH = 100;
 
 export const CREDS_KEY = 'auth:creds';
-export const keyRecord = (type: string, id: string) => `auth:key:${type}:${id}`;
+export const keyPrefix = (type: string) => `auth:key:${type}:`;
+export const keyRecord = (type: string, id: string) => `${keyPrefix(type)}${id}`;
 export const chatRecord = (jid: string) => `chat:${jid}`;
 export const messagesRecord = (jid: string) => `msgs:${jid}`;
 export const nameRecord = (jid: string) => `name:${jid}`;

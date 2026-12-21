@@ -105,6 +105,14 @@ describe('pairing with a QR code', () => {
     expect(pair.status().state).toBe('error');
   });
 
+  test('fetches the live WhatsApp Web version before opening the pairing socket', async () => {
+    const api = new FakeBaileys();
+    api.fetchVersion = async () => [2, 3000, 999];
+    const pair = await WhatsAppSession.pair(api, fakeHost(), { backoffMs: 1 });
+    expect(api.last.version).toEqual([2, 3000, 999]);
+    await pair.cancel();
+  });
+
   test('the QR code never reaches the session log', async () => {
     const { api, host, pair } = await pairing();
     api.last.emit('connection.update', { qr: 'QR-SECRET' });

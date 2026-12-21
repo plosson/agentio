@@ -8,6 +8,7 @@ import {
   isGroupJid,
   isLidJid,
   isPhoneJid,
+  keyPrefix,
   keyRecord,
   MAX_MESSAGES_PER_CHAT,
   mediaFileName,
@@ -27,7 +28,7 @@ import {
   type NameRecord,
   type StoredMessage,
 } from './records';
-import type { BaileysApi, ChatSummary, ContactView, MediaView, MessageView, ReadResult, SendResult, WaAuthState, WaSocket } from './types';
+import type { BaileysApi, ChatSummary, ContactView, MediaView, MessageView, ReadResult, SendResult, WaAuthState, WaSocket, WaVersion } from './types';
 
 /**
  * The daemon's side of a WhatsApp profile: one Baileys socket, kept open while
@@ -56,6 +57,8 @@ export const DEFAULT_READ = 20;
 const MAX_LIMIT = 500;
 const MAX_TEXT = 65_536;
 const MAX_BACKOFF_MS = 60_000;
+/** How long to wait when fetching the live WhatsApp Web version before falling back to Baileys' bundled default. */
+const VERSION_FETCH_TIMEOUT_MS = 5_000;
 /** Sent messages kept in memory, so WhatsApp's retry requests can be answered. */
 const SENT_KEPT = 200;
 /** How long to wait for the phone to send a message again, with its media details. */
@@ -97,6 +100,7 @@ function limitParam(params: Record<string, unknown>, name: string, fallback: num
 export class WhatsAppSession implements Session {
   private sock: WaSocket | null = null;
   private creds: Record<string, any> = {};
+  private version?: WaVersion;
   private state: SessionStatus['state'] = 'connecting';
   private detail?: string;
   private account?: string;
@@ -134,6 +138,7 @@ export class WhatsAppSession implements Session {
     }
     session.creds = creds;
     session.account = accountOf(creds.me.id);
+    await session.refreshVersion();
     session.connect();
     return session;
   }
@@ -144,6 +149,7 @@ export class WhatsAppSession implements Session {
     const done = new Promise<{ session: Session; account?: string } | null>((resolve) => { session.settle = resolve; });
     session.creds = api.initAuthCreds();
     await host.store.set(CREDS_KEY, api.toJson(session.creds));
+    await session.refreshVersion();
     session.connect();
     return {
       status: () => session.pairState,
@@ -188,7 +194,22 @@ export class WhatsAppSession implements Session {
           }
         }
       },
+      listIds: async (type) => {
+        const prefix = keyPrefix(type);
+        const rows = await store.list(prefix);
+        return rows.map((row) => row.key.slice(prefix.length));
+      },
     };
+  }
+
+  private async refreshVersion(): Promise<void> {
+    if (!this.api.fetchVersion) return;
+    try {
+      const version = await this.api.fetchVersion();
+      if (version) this.version = version;
+    } catch (err) {
+      this.host.log({ outcome: 'version_fetch_failed', reason: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   private connect(): void {
@@ -196,7 +217,8 @@ export class WhatsAppSession implements Session {
     this.state = 'connecting';
     const sock = this.api.makeSocket({
       auth: { creds: this.creds, keys: this.keyStore() },
-      getMessage: async (key) => this.sent.get(key.id ?? ''),
+      getMessage: async (key) => (key.fromMe === false ? undefined : this.sent.get(key.id ?? '')),
+      ...(this.version ? { version: this.version } : {}),
     });
     this.sock = sock;
     const on = (event: string, handle: (payload: any) => Promise<void>) =>
@@ -299,7 +321,11 @@ export class WhatsAppSession implements Session {
     this.host.log({ outcome: 'reconnecting', code, delay_ms: delay });
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.connect();
+      if (this.api.fetchVersion) {
+        void this.refreshVersion().then(() => this.connect());
+      } else {
+        this.connect();
+      }
     }, delay);
     this.timer.unref?.();
   }
@@ -736,7 +762,8 @@ async function loadBaileys(): Promise<BaileysApi> {
   const silent: any = { level: 'silent', trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} };
   silent.child = () => silent;
   return {
-    makeSocket: ({ auth, getMessage }) => makeSocket({
+    makeSocket: ({ auth, getMessage, version }) => makeSocket({
+      ...(version ? { version } : {}),
       auth: { creds: auth.creds as any, keys: baileys.makeCacheableSignalKeyStore(auth.keys as any, silent) },
       logger: silent,
       browser: baileys.Browsers.macOS('Chrome'),
@@ -745,6 +772,10 @@ async function loadBaileys(): Promise<BaileysApi> {
       syncFullHistory: false,
       getMessage: getMessage as any,
     }) as unknown as WaSocket,
+    fetchVersion: async () => {
+      const { version } = await baileys.fetchLatestWaWebVersion({ signal: AbortSignal.timeout(VERSION_FETCH_TIMEOUT_MS) });
+      return version;
+    },
     initAuthCreds: () => baileys.initAuthCreds() as any,
     toJson: (value) => JSON.parse(JSON.stringify(value, baileys.BufferJSON.replacer)),
     fromJson: (value) => JSON.parse(JSON.stringify(value), baileys.BufferJSON.reviver),

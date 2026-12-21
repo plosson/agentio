@@ -85,6 +85,41 @@ describe('connection', () => {
     await socket.auth.keys.set({ 'pre-key': { '1': null } });
     expect(await socket.auth.keys.get('pre-key', ['1'])).toEqual({});
     expect(await host.store.list('auth:key:pre-key:')).toHaveLength(1);
+    expect(await socket.auth.keys.listIds?.('pre-key')).toEqual(['2']);
+    await socket.auth.keys.set({ 'message-secret': { m1: { secret: 's1' }, m2: { secret: 's2' } } });
+    expect(await socket.auth.keys.listIds?.('message-secret')).toEqual(['m1', 'm2']);
+  });
+
+  test('fetches the live WhatsApp Web version on start and refreshes it on reconnect', async () => {
+    const api = new FakeBaileys();
+    const versions: Array<[number, number, number]> = [[2, 3000, 100], [2, 3000, 200]];
+    api.fetchVersion = async () => versions.shift();
+    const session = await WhatsAppSession.start(api, fakeHost(await linkedStore()), { backoffMs: 1 });
+    expect(api.last.version).toEqual([2, 3000, 100]);
+    api.last.close(405);
+    await tick(15);
+    expect(api.sockets).toHaveLength(2);
+    expect(api.last.version).toEqual([2, 3000, 200]);
+    await session.stop();
+  });
+
+  test('a failed version fetch logs and still opens the socket with the default version', async () => {
+    const api = new FakeBaileys();
+    api.fetchVersion = async () => { throw new Error('offline'); };
+    const host = fakeHost(await linkedStore());
+    const session = await WhatsAppSession.start(api, host, { backoffMs: 1 });
+    expect(api.sockets).toHaveLength(1);
+    expect(api.last.version).toBeUndefined();
+    expect(host.logs.some((l) => l.outcome === 'version_fetch_failed')).toBe(true);
+    await session.stop();
+  });
+
+  test('getMessage only answers fromMe keys for messages we sent', async () => {
+    const { session, socket } = await connected();
+    socket.registered.set('33611111111', ALICE);
+    const sent = await call<SendResult>(session, 'send', { to: '+33611111111', text: 'hello' });
+    expect(await socket.getMessage({ id: sent.id, fromMe: true })).toEqual({ conversation: 'hello' });
+    expect(await socket.getMessage({ id: sent.id, fromMe: false })).toBeUndefined();
   });
 
   test('a dropped connection reconnects with a delay that grows', async () => {
