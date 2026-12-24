@@ -94,7 +94,9 @@ export function printTrackList(
 ): void {
   emit(mode, { title, total: total ?? tracks.length, items: tracks }, () => {
     if (title) console.log(title);
-    tracks.forEach((t, i) => printTrack(t, {}, offset + i + 1));
+    tracks.forEach((t, i) => {
+      printTrack(t, {}, offset + i + 1);
+    });
     maybeMore(total, offset, tracks.length);
   }, tracks.map((t) => t.uri));
 }

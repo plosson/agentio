@@ -1,8 +1,9 @@
-import { createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { required } from '../utils/required';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getProfileName, loadConfig, updateConfig, listProfileRefs, profileRef } from '../config/config-manager';
 import { CliError } from '../utils/errors';
 import type { ApiKey, ApiKeyScope, Config, ServiceName } from '../types/config';
-import { decodeToken, encodeToken } from './token';
+import { decodeToken, encodeToken, type TokenParts } from './token';
 
 /** What callers may see: everything but the hash, with every flag a plain boolean. */
 export type ApiKeyView = Omit<ApiKey, 'secretHash' | 'canManageProfiles' | 'canAddProfiles' | 'requestsPerMinute'> & {
@@ -252,7 +253,8 @@ export async function createApiKey(
   const secret = newSecret();
   const { key, replaced } = await updateConfig((config) => {
     const old = replaces ? provenKey(config, replaces) : undefined;
-    const keys = (config.apiKeys = (config.apiKeys ?? []).filter((k) => k !== old));
+    const keys = (config.apiKeys ?? []).filter((k) => k !== old);
+    config.apiKeys = keys;
     let id = newKeyId();
     while (id === old?.id || keys.some((k) => k.id === id)) id = newKeyId();
     const created: ApiKey = { id, name, secretHash: hashSecret(secret), hint: hintOf(secret), allowedProfiles, readOnly, canManageProfiles, createdAt: new Date().toISOString() };
@@ -289,7 +291,7 @@ export function rotateApiKey(id: string, hubUrl: unknown): Promise<IssuedKey> {
 /** Revoking deletes the record; there is no revoked state to keep or prune. */
 export function revokeApiKey(id: string): Promise<void> {
   return withKey(id, (key, config) => {
-    config.apiKeys = config.apiKeys!.filter((k) => k !== key);
+    config.apiKeys = required(config.apiKeys).filter((k) => k !== key);
   });
 }
 
@@ -353,7 +355,7 @@ export function renameProfileInScopes(config: Config, service: ServiceName, from
 
 /** The key a token proves possession of, or null. Malformed tokens are null too. */
 export async function authenticateToken(token: string): Promise<ApiKeyView | null> {
-  let parts;
+  let parts: TokenParts;
   try {
     parts = decodeToken(token);
   } catch {

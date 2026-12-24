@@ -153,7 +153,7 @@ export class MemoryClient implements ServiceClient {
 
   /** The groups a search covers: every `--group`, else the default group, else all groups (null). */
   groups(given: string[] | undefined): string[] | null {
-    if (given && given.length) return [...new Set(given.map((g) => parseGroup(g)))];
+    if (given?.length) return [...new Set(given.map((g) => parseGroup(g)))];
     return this.defaultGroup ? [this.defaultGroup] : null;
   }
 

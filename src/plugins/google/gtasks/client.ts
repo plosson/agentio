@@ -1,3 +1,4 @@
+import { required } from '../../../utils/required';
 import { tasks, type tasks_v1 } from '@googleapis/tasks';
 import type { OAuth2Client } from 'google-auth-library';
 import type {
@@ -12,10 +13,9 @@ import { CliError } from '../../../utils/errors';
 
 export class GTasksClient implements ServiceClient {
   private tasks: tasks_v1.Tasks;
-  private userEmail: string | null = null;
 
   constructor(auth: OAuth2Client) {
-    this.tasks = tasks({ version: 'v1', auth: auth as any });
+    this.tasks = tasks({ version: 'v1', auth: auth });
   }
 
   async validate(): Promise<ValidationResult> {
@@ -40,7 +40,7 @@ export class GTasksClient implements ServiceClient {
       });
 
       const taskLists: GTaskList[] = (response.data.items || []).map((tl) => ({
-        id: tl.id!,
+        id: required(tl.id, 'ID in Google response'),
         title: tl.title || '',
         updated: tl.updated || undefined,
         selfLink: tl.selfLink || undefined,
@@ -63,7 +63,7 @@ export class GTasksClient implements ServiceClient {
       });
 
       return {
-        id: response.data.id!,
+        id: required(response.data.id, 'ID in Google response'),
         title: response.data.title || '',
         updated: response.data.updated || undefined,
         selfLink: response.data.selfLink || undefined,
@@ -276,7 +276,7 @@ export class GTasksClient implements ServiceClient {
 
   private parseTask(task: tasks_v1.Schema$Task): GTask {
     return {
-      id: task.id!,
+      id: required(task.id, 'ID in Google response'),
       title: task.title || '',
       status: (task.status as 'needsAction' | 'completed') || 'needsAction',
       notes: task.notes || undefined,

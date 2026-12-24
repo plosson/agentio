@@ -1,12 +1,12 @@
 import { chat as gchat, type chat_v1 } from '@googleapis/chat';
 import { OAuth2Client } from 'google-auth-library';
-import { stat } from 'fs/promises';
-import { createReadStream } from 'fs';
-import { basename, extname } from 'path';
+import { stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { basename, extname } from 'node:path';
 import { CliError, httpStatusToErrorCode, type ErrorCode } from '../../../utils/errors';
 import type { ServiceClient, ValidationResult } from '../../../types/service';
 import { GOOGLE_OAUTH_CONFIG } from '../../../config/credentials';
-import { GChatDirectory } from './directory';
+import { GChatDirectory, type Person } from './directory';
 import {
   exportAttachments,
   grantAllowsDrive,
@@ -87,7 +87,7 @@ export class GChatClient implements ServiceClient {
   private getOAuthChatApi(): { auth: OAuth2Client; chat: ReturnType<typeof gchat> } {
     const oauthCreds = this.credentials as GChatOAuthCredentials;
     const auth = this.createOAuthClient(oauthCreds);
-    const chat = gchat({ version: 'v1', auth: auth as any });
+    const chat = gchat({ version: 'v1', auth: auth });
     return { auth, chat };
   }
 
@@ -315,7 +315,7 @@ export class GChatClient implements ServiceClient {
       );
     }
 
-    const data = await res.json() as Record<string, any>;
+    const data = await res.json() as { name?: string; displayName?: string };
 
     // Enrich displayName from the directory when the API leaves it blank (1:1 DMs)
     let displayName: string | undefined = typeof data.displayName === 'string' ? data.displayName : undefined;
@@ -457,8 +457,9 @@ export class GChatClient implements ServiceClient {
 
   private async sendViaOAuth(options: GChatSendOptions & { spaceId?: string }): Promise<GChatSendResult> {
     const { chat } = this.getOAuthChatApi();
+    const { spaceId } = options;
 
-    if (!options.spaceId) {
+    if (!spaceId) {
       throw new CliError(
         'INVALID_PARAMS',
         'spaceId is required for OAuth profiles',
@@ -467,11 +468,11 @@ export class GChatClient implements ServiceClient {
     }
 
     // Checked before any upload, so a thread from another space posts nothing.
-    const threadName = options.threadId ? threadResourceName(options.spaceId, options.threadId) : undefined;
+    const threadName = options.threadId ? threadResourceName(spaceId, options.threadId) : undefined;
 
     // Upload file attachments first (in parallel) to obtain attachmentDataRefs
     const attachmentRefs = options.attachments?.length
-      ? await Promise.all(options.attachments.map(p => this.uploadAttachment(options.spaceId!, p, chat)))
+      ? await Promise.all(options.attachments.map(p => this.uploadAttachment(spaceId, p, chat)))
       : [];
 
     // Use raw payload if provided, otherwise construct simple text message
@@ -523,7 +524,7 @@ export class GChatClient implements ServiceClient {
   ): Promise<chat_v1.Schema$AttachmentDataRef> {
     try {
       await stat(filePath);
-    } catch (err) {
+    } catch {
       throw new CliError(
         'INVALID_PARAMS',
         `Failed to read attachment: ${filePath}`,
@@ -773,10 +774,10 @@ export class GChatClient implements ServiceClient {
         { headers: { Authorization: `Bearer ${token.token}` } }
       );
       if (!res.ok) return this.fallbackToDirectory(userResourceName, auth);
-      const data = await res.json() as Record<string, any>;
+      const data = await res.json() as Person & Record<string, unknown>;
 
-      let displayName = data.names?.[0]?.displayName;
-      let email = data.emailAddresses?.[0]?.value;
+      const displayName = data.names?.[0]?.displayName;
+      const email = data.emailAddresses?.[0]?.value;
       const phoneNumbers = (data.phoneNumbers as Array<{ value?: string }> | undefined)
         ?.map(p => p.value).filter((v): v is string => !!v);
       const organizations = (data.organizations as Array<{ name?: string; title?: string; department?: string }> | undefined)
@@ -910,7 +911,7 @@ export class GChatClient implements ServiceClient {
           { headers: { Authorization: `Bearer ${token.token}` } }
         );
         if (!res.ok) return;
-        const data = await res.json() as Record<string, any>;
+        const data = await res.json() as Person & Record<string, unknown>;
         const name = data.names?.[0]?.displayName;
         const email = data.emailAddresses?.[0]?.value;
         if (name) {

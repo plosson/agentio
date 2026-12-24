@@ -13,14 +13,14 @@ export function checkMcpUrl(url: string): void {
   try {
     parsed = new URL(url);
   } catch {
-    throw new CliError('INVALID_PARAMS', 'Not a URL: ' + url);
+    throw new CliError('INVALID_PARAMS', `Not a URL: ${url}`);
   }
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname))) {
     throw new CliError('INVALID_PARAMS', 'MCP servers must use https (http only for localhost)');
   }
 }
 
-const bad = (what: string) => new CliError('INVALID_PARAMS', 'Invalid MCP definition: ' + what);
+const bad = (what: string) => new CliError('INVALID_PARAMS', `Invalid MCP definition: ${what}`);
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function text(value: unknown, what: string, max: number, { empty = false } = {}): string {
@@ -34,30 +34,30 @@ function optionalText(value: unknown, what: string, max: number): string | undef
 
 function annotations(value: unknown, where: string): McpToolAnnotations | undefined {
   if (value === undefined) return undefined;
-  if (!isObject(value)) throw bad(where + ' annotations');
+  if (!isObject(value)) throw bad(`${where} annotations`);
   const out: McpToolAnnotations = {};
   for (const hint of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'] as const) {
     if (value[hint] === undefined) continue;
-    if (typeof value[hint] !== 'boolean') throw bad(where + ' ' + hint);
+    if (typeof value[hint] !== 'boolean') throw bad(`${where} ${hint}`);
     out[hint] = value[hint];
   }
-  const title = optionalText(value.title, where + ' annotation title', 256);
+  const title = optionalText(value.title, `${where} annotation title`, 256);
   if (title !== undefined) out.title = title;
   return out;
 }
 
 function tool(value: unknown, index: number): McpTool {
-  const where = 'tool ' + index;
+  const where = `tool ${index}`;
   if (!isObject(value)) throw bad(where);
-  if (value.access !== 'read' && value.access !== 'write') throw bad(where + ' access');
-  if (value.held !== undefined && typeof value.held !== 'boolean') throw bad(where + ' held');
-  if (!isObject(value.inputSchema)) throw bad(where + ' inputSchema');
-  if (value.outputSchema !== undefined && !isObject(value.outputSchema)) throw bad(where + ' outputSchema');
-  const slug = text(value.slug, where + ' slug', 64);
-  if (!SLUG.test(slug)) throw bad(where + ' slug');
-  const out: McpTool = { name: text(value.name, where + ' name', 256), slug, inputSchema: value.inputSchema, access: value.access };
-  const title = optionalText(value.title, where + ' title', 256);
-  const description = optionalText(value.description, where + ' description', 20_000);
+  if (value.access !== 'read' && value.access !== 'write') throw bad(`${where} access`);
+  if (value.held !== undefined && typeof value.held !== 'boolean') throw bad(`${where} held`);
+  if (!isObject(value.inputSchema)) throw bad(`${where} inputSchema`);
+  if (value.outputSchema !== undefined && !isObject(value.outputSchema)) throw bad(`${where} outputSchema`);
+  const slug = text(value.slug, `${where} slug`, 64);
+  if (!SLUG.test(slug)) throw bad(`${where} slug`);
+  const out: McpTool = { name: text(value.name, `${where} name`, 256), slug, inputSchema: value.inputSchema, access: value.access };
+  const title = optionalText(value.title, `${where} title`, 256);
+  const description = optionalText(value.description, `${where} description`, 20_000);
   const hints = annotations(value.annotations, where);
   if (title !== undefined) out.title = title;
   if (description !== undefined) out.description = description;

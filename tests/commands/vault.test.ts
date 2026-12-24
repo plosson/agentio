@@ -1,8 +1,9 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, readFile, mkdir, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { mkdtemp, rm, readFile, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { encryptVault } from '../../src/vault/crypto';
 
 let tempHome = '';
@@ -37,8 +38,8 @@ async function runCli(
     },
   });
   if (opts.stdin !== undefined) {
-    proc.stdin!.write(opts.stdin);
-    proc.stdin!.end();
+    required(proc.stdin).write(opts.stdin);
+    required(proc.stdin).end();
   }
   const exitCode = await proc.exited;
   const stdout = await new Response(proc.stdout).text();

@@ -1,5 +1,6 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
-import { dirname } from 'path';
+import { dirname } from 'node:path';
 import { confluenceProfileAdd } from '../../../src/plugins/confluence/commands';
 import confluencePlugin from '../../../src/plugins/confluence';
 import { performConfluenceOAuthFlow } from '../../../src/plugins/confluence/oauth';
@@ -57,7 +58,7 @@ describe('performConfluenceOAuthFlow', () => {
     const url = new URL(seen[0].authorizationUrl(REDIRECT));
     expect(url.host).toBe('auth.atlassian.com');
     expect(url.searchParams.get('redirect_uri')).toBe(REDIRECT);
-    expect(url.searchParams.get('state')).toBe(seen[0].expectedState!);
+    expect(url.searchParams.get('state')).toBe(required(seen[0].expectedState));
     // 128 random bits, as GitHub's flow uses; not Math.random.
     expect(seen[0].expectedState).toMatch(/^[0-9a-f]{32}$/);
     expect(url.searchParams.get('scope')).toContain('read:page:confluence');
@@ -66,7 +67,7 @@ describe('performConfluenceOAuthFlow', () => {
   test('the exchange posts the redirect_uri that oauth returned', async () => {
     const calls: Call[] = [];
     await performConfluenceOAuthFlow(context({ 'Confluence site': 'c-1' }, SITES, calls));
-    const body = JSON.parse(String(calls[0].init!.body));
+    const body = JSON.parse(String(required(calls[0].init).body));
     expect(body.redirect_uri).toBe(REDIRECT);
     expect(body.code).toBe('c');
   });
@@ -98,12 +99,12 @@ describe('Confluence setup and sign in again', () => {
 
   test('reauth does not read the existing refresh token: credentials without it still give a fresh one', async () => {
     const redacted = { accessToken: 'old', cloudId: 'c-1', siteUrl: 'https://acme.atlassian.net', expiryDate: 1 } as never;
-    const result = await confluencePlugin.profile!.reauthenticate!(redacted, 'p', context({ 'Confluence site': 'c-2' }));
+    const result = await confluencePlugin.profile.reauthenticate(redacted, 'p', context({ 'Confluence site': 'c-2' }));
     expect(result).toMatchObject({ accessToken: 'new-access', refreshToken: 'new-refresh', cloudId: 'c-2', siteUrl: 'https://beta.atlassian.net' });
   });
 
   test('reauth from nothing gives a complete set', async () => {
-    const result = await confluencePlugin.profile!.reauthenticate!(null, 'p', context({}, [SITES[0]]));
+    const result = await confluencePlugin.profile.reauthenticate(null, 'p', context({}, [SITES[0]]));
     expect(result.refreshToken).toBe('new-refresh');
     expect(result.expiryDate).toBeGreaterThan(Date.now());
   });
@@ -115,7 +116,7 @@ describe('confluence profile add', () => {
     const run = spawnCli(['confluence', 'profile', 'add'], { ...vault.env(), PATH: dirname(process.execPath) });
     const url = new URL((await run.printed(/visit:\n(\S+)/))[1]);
     expect(url.host).toBe('auth.atlassian.com');
-    const redirect = url.searchParams.get('redirect_uri')!;
+    const redirect = required(url.searchParams.get('redirect_uri'));
     expect(redirect).toBe('http://localhost:9999/callback');
     expect((await fetch(`${redirect}?error=access_denied`)).status).toBe(200);
     const res = await run.finish();

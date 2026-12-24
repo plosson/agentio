@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { withTempVault } from '../helpers/vault';
@@ -40,7 +41,7 @@ function creds(path: string, headers: Record<string, string> = {}): Promise<Resp
 }
 
 async function events(): Promise<Array<Record<string, unknown>>> {
-  const db = new Database((await usageDbPath())!, { create: true });
+  const db = new Database(required((await usageDbPath())), { create: true });
   try {
     db.exec('CREATE TABLE IF NOT EXISTS events (ts INTEGER)');
     return db.query('SELECT * FROM events').all() as Array<Record<string, unknown>>;

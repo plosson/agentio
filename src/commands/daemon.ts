@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { handleError } from '../utils/errors';
 import { resolveDaemonAddress, startDaemon } from '../daemon/daemon';
 import { getDaemonHealth, localDaemonUrl } from '../daemon/client';

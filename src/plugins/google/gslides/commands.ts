@@ -1,5 +1,5 @@
-import { Command } from 'commander';
-import { readFile, writeFile } from 'fs/promises';
+import type { Command } from 'commander';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createProfileCommands } from '../../../utils/profile-commands';
 import { addProfileWithSetup } from '../../profile-host';
 import { createClientGetter } from '../../../utils/client-factory';

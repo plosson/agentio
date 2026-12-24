@@ -1,3 +1,4 @@
+import { required } from '../../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import {
   backoffDelay,
@@ -30,19 +31,19 @@ interface ParsedCall {
 }
 
 function parseRequestBody(body: string, contentType: string): ParsedCall[] {
-  const boundary = boundaryFromContentType(contentType)!;
+  const boundary = required(boundaryFromContentType(contentType));
   return body
     .split(`--${boundary}`)
     .slice(1)
     .filter((p) => !p.startsWith('--'))
     .map((part) => {
-      const contentId = part.match(/Content-ID: <([^>]+)>/)![1];
-      const line = part.match(/^(GET|PATCH) (\S+) HTTP\/1\.1$/m)!;
+      const contentId = required(part.match(/Content-ID: <([^>]+)>/))[1];
+      const line = required(part.match(/^(GET|PATCH) (\S+) HTTP\/1\.1$/m));
       const url = new URL(line[2], 'https://www.googleapis.com');
       return {
         method: line[1],
         path: line[2],
-        fileId: decodeURIComponent(url.pathname.split('/').pop()!),
+        fileId: decodeURIComponent(required(url.pathname.split('/').pop())),
         query: url.searchParams,
         contentId,
       };
@@ -59,7 +60,7 @@ function batchResponse(calls: ParsedCall[], answer: (call: ParsedCall) => Answer
     const json = body === undefined ? '' : JSON.stringify(body);
     return `--${b}\r\nContent-Type: application/http\r\nContent-ID: <response-${call.contentId}>\r\n\r\nHTTP/1.1 ${status} X\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${json}\r\n`;
   });
-  return new Response(parts.join('') + `--${b}--\r\n`, {
+  return new Response(`${parts.join('')}--${b}--\r\n`, {
     status: 200,
     headers: { 'content-type': `multipart/mixed; boundary=${b}` },
   });
@@ -91,7 +92,7 @@ function fakeDrive(parents: Record<string, string[]>, opts: { failOnce?: Record<
           if (!(call.fileId in parents)) return { status: 404, body: { error: { code: 404, message: `File not found: ${call.fileId}.` } } };
           if (call.method === 'GET') return { status: 200, body: { id: call.fileId, name: `name-${call.fileId}`, parents: parents[call.fileId] } };
           const remove = (call.query.get('removeParents') || '').split(',').filter(Boolean);
-          const add = call.query.get('addParents')!;
+          const add = required(call.query.get('addParents'));
           parents[call.fileId] = [...parents[call.fileId].filter((p) => !remove.includes(p)), add];
           return { status: 200, body: { id: call.fileId, name: `name-${call.fileId}`, parents: parents[call.fileId] } };
         },
@@ -170,7 +171,7 @@ describe('parseBatchResponse', () => {
     const out = parseBatchResponse(text, 'b1', 3);
     expect(out[0]).toEqual({ status: 200, body: { id: 'a' } });
     expect(out[1].status).toBe(404);
-    expect(out[1].body.error.message).toBe('nope');
+    expect(out[1].body).toMatchObject({ error: { message: 'nope' } });
     expect(out[2].status).toBe(0); // missing -> retryable placeholder
   });
 
@@ -194,7 +195,7 @@ describe('retry logic', () => {
     expect(isRetryable({ status: 500, body: {} })).toBe(true);
     expect(isRetryable({ status: 503, body: {} })).toBe(true);
     expect(isRetryable({ status: 0, body: {} })).toBe(true);
-    expect(isRetryable(RATE_LIMIT_403 as any)).toBe(true);
+    expect(isRetryable({ ...RATE_LIMIT_403, body: RATE_LIMIT_403.body })).toBe(true);
     expect(isRetryable({ status: 403, body: { error: { errors: [{ reason: 'rateLimitExceeded' }] } } })).toBe(true);
     expect(isRetryable({ status: 403, body: { error: { errors: [{ reason: 'insufficientFilePermissions' }] } } })).toBe(false);
     expect(isRetryable({ status: 404, body: {} })).toBe(false);
@@ -258,7 +259,7 @@ describe('batchMove', () => {
     expect(results.map((r) => r.fileId)).toEqual(['a', 'b', 'c']);
     expect(parents).toEqual({ a: ['D'], b: ['D'], c: ['E'] });
     expect(results[1]).toMatchObject({ status: 'ok', previousParents: ['old1', 'old2'], parents: ['D'], name: 'name-b' });
-    const patch = sent[1].find((c) => c.fileId === 'b')!;
+    const patch = required(sent[1].find((c) => c.fileId === 'b'));
     expect(patch.query.get('removeParents')).toBe('old1,old2');
     expect(patch.query.get('supportsAllDrives')).toBe('true');
   });

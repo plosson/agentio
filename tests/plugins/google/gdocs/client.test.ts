@@ -1,5 +1,6 @@
+import { required } from '../../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
-import type { Readable } from 'stream';
+import type { Readable } from 'node:stream';
 import { GDocsClient } from '../../../../src/plugins/google/gdocs/client';
 import { CliError } from '../../../../src/utils/errors';
 import type { GDocsCredentials } from '../../../../src/plugins/google/gdocs/types';
@@ -56,11 +57,11 @@ function stubbedClient(shape: DocShape = {}) {
   const pages = shape.comments ?? [[]];
   const calls = { probes: [] as UpdateCall[], writes: [] as UpdateCall[], gets: [] as Record<string, unknown>[], commentPages: 0 };
 
-  (client as any).docsApi.documents.get = async (opts: Record<string, unknown>) => {
+  const get = async (opts: Record<string, unknown>) => {
     calls.gets.push(opts);
     return { data: { suggestionsViewMode: 'SUGGESTIONS_INLINE', tabs } };
   };
-  (client as any).drive.comments.list = async (opts: { pageToken?: string }) => {
+  const list = async (opts: { pageToken?: string }) => {
     const index = opts.pageToken ? Number(opts.pageToken) : 0;
     calls.commentPages++;
     return {
@@ -70,12 +71,14 @@ function stubbedClient(shape: DocShape = {}) {
       },
     };
   };
-  (client as any).drive.files.update = async (opts: UpdateCall) => {
+  const update = async (opts: UpdateCall) => {
     (opts.media ? calls.writes : calls.probes).push(opts);
     return { data: { id: opts.fileId, name: 'Doc', webViewLink: `https://docs.google.com/document/d/${opts.fileId}/edit` } };
   };
 
-  return { client, calls };
+  const files: { update: (opts: UpdateCall) => Promise<unknown> } = { update };
+  Object.assign(client, { docsApi: { documents: { get } }, drive: { comments: { list }, files } });
+  return { client, calls, files };
 }
 
 async function streamText(stream: Readable): Promise<string> {
@@ -110,8 +113,8 @@ describe('gdocs updateFromMarkdown: empty content', () => {
 
 describe('gdocs updateFromMarkdown: write access', () => {
   test('an old drive.file profile is refused with a reauth hint, and nothing is written', async () => {
-    const { client, calls } = stubbedClient();
-    (client as any).drive.files.update = async (opts: UpdateCall) => {
+    const { client, calls, files } = stubbedClient();
+    files.update = async (opts: UpdateCall) => {
       if (opts.media) calls.writes.push(opts);
       throw apiError(403, 'appNotAuthorizedToFile');
     };
@@ -126,8 +129,8 @@ describe('gdocs updateFromMarkdown: write access', () => {
   test('--force never skips the write-access check', async () => {
     // Drive applies the content even while answering 403, so forcing past
     // the probe would change the document and still report a failure.
-    const { client, calls } = stubbedClient();
-    (client as any).drive.files.update = async (opts: UpdateCall) => {
+    const { client, calls, files } = stubbedClient();
+    files.update = async (opts: UpdateCall) => {
       if (opts.media) calls.writes.push(opts);
       throw apiError(403, 'appNotAuthorizedToFile');
     };
@@ -138,8 +141,8 @@ describe('gdocs updateFromMarkdown: write access', () => {
   });
 
   test('a viewer or commenter gets an edit-access error, not a reauth hint', async () => {
-    const { client } = stubbedClient();
-    (client as any).drive.files.update = async () => {
+    const { client, files } = stubbedClient();
+    files.update = async () => {
       throw apiError(403, 'insufficientFilePermissions');
     };
 
@@ -151,8 +154,8 @@ describe('gdocs updateFromMarkdown: write access', () => {
   });
 
   test('a missing document maps to NOT_FOUND before any write', async () => {
-    const { client, calls } = stubbedClient();
-    (client as any).drive.files.update = async (opts: UpdateCall) => {
+    const { client, calls, files } = stubbedClient();
+    files.update = async (opts: UpdateCall) => {
       if (opts.media) calls.writes.push(opts);
       throw apiError(404, 'notFound');
     };
@@ -272,7 +275,7 @@ describe('gdocs updateFromMarkdown: what a replace would lose', () => {
     expect(calls.commentPages).toBe(0);
     expect(calls.probes).toHaveLength(1);
     expect(calls.writes).toHaveLength(1);
-    expect(await streamText(calls.writes[0].media!.body)).toBe('');
+    expect(await streamText(required(calls.writes[0].media).body)).toBe('');
   });
 });
 
@@ -284,7 +287,7 @@ describe('gdocs updateFromMarkdown: the write', () => {
 
     expect(calls.writes).toHaveLength(1);
     expect(calls.writes[0].fileId).toBe(DOC_ID);
-    expect(calls.writes[0].media!.mimeType).toBe('text/markdown');
+    expect(required(calls.writes[0].media).mimeType).toBe('text/markdown');
     expect(result.id).toBe(DOC_ID);
   });
 
@@ -306,12 +309,12 @@ describe('gdocs updateFromMarkdown: the write', () => {
 
     await client.updateFromMarkdown(DOC_ID, markdown);
 
-    expect(await streamText(calls.writes[0].media!.body)).toBe(markdown);
+    expect(await streamText(required(calls.writes[0].media).body)).toBe(markdown);
   });
 
   test('maps a failed write to a CliError', async () => {
-    const { client } = stubbedClient();
-    (client as any).drive.files.update = async (opts: UpdateCall) => {
+    const { client, files } = stubbedClient();
+    files.update = async (opts: UpdateCall) => {
       if (opts.media) throw Object.assign(new Error('rate'), { code: 429 });
       return { data: { id: opts.fileId } };
     };

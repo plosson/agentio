@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync, statSync } from 'fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
-import { networkInterfaces, tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { encryptVault } from '../../src/vault/crypto';
 import { resolveDaemonAddress } from '../../src/daemon/daemon';
 import { daemonRecordPath, daemonUrlFor, forgetDaemon, localDaemon, localDaemonUrl, recordDaemon } from '../../src/daemon/client';

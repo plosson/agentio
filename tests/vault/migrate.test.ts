@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile, mkdir, readFile } from 'fs/promises';
-import { tmpdir, hostname, userInfo } from 'os';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { createCipheriv, randomBytes, scryptSync } from 'crypto';
+import { mkdtemp, rm, writeFile, mkdir, } from 'node:fs/promises';
+import { tmpdir, hostname, userInfo } from 'node:os';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
 import {
   detectLegacy,
   migrateLegacy,
@@ -89,8 +89,8 @@ describe('migrate', () => {
 
     expect(existsSync(configPath)).toBe(false);
     expect(existsSync(tokensPath)).toBe(false);
-    expect(existsSync(configPath + '.bak')).toBe(true);
-    expect(existsSync(tokensPath + '.bak')).toBe(true);
+    expect(existsSync(`${configPath}.bak`)).toBe(true);
+    expect(existsSync(`${tokensPath}.bak`)).toBe(true);
   });
 
   test('migrateLegacy returns tokensRecovered:false when tokens.enc is undecryptable', async () => {

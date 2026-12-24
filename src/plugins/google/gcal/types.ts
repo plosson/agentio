@@ -44,8 +44,8 @@ export interface GCalEvent {
   created?: string;
   updated?: string;
   colorId?: string;
-  creator?: { email: string; displayName?: string };
-  organizer?: { email: string; displayName?: string };
+  creator?: { email?: string | null; displayName?: string };
+  organizer?: { email?: string | null; displayName?: string };
   attendees?: GCalAttendee[];
   recurrence?: string[];
   recurringEventId?: string;

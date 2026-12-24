@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import type { ServiceClient, ValidationResult } from '../../types/service';
 import { CliError } from '../../utils/errors';
 import type { PagerioCredentials, PagerioPageInput, PagerioSentPage } from './types';
@@ -26,7 +27,7 @@ export function parsePagerUrl(input: string): string {
   if (!ok) {
     throw new CliError('INVALID_PARAMS', 'That is not a pager URL. It looks like https://pagerio.chuut.com/p/ followed by 16 letters and digits', PROFILE_ADD);
   }
-  return `${url!.origin}${url!.pathname}`;
+  return `${required(url).origin}${required(url).pathname}`;
 }
 
 export class PagerioClient implements ServiceClient {

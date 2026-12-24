@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { buildDraftPayload } from '../../../src/plugins/falco/billing-document';
 import { computeDocument, format, parseFixed } from '../../../src/plugins/falco/billing-math';
@@ -26,8 +27,8 @@ describe('parseLineOption', () => {
 describe('parseLinesJson', () => {
   test('accepts numbers or numeric strings, and optional fields', () => {
     const [line] = parseLinesJson('[{"label":"Hosting","quantity":"12","unitPrice":25,"vat":21,"discount":10,"unit":"month"}]');
-    expect(line!.unit).toBe('month');
-    expect(format(line!.discountPercent!, 0)).toBe('10');
+    expect(line.unit).toBe('month');
+    expect(format(required(line.discountPercent), 0)).toBe('10');
   });
 
   test('refuses what is not an array of complete lines', () => {
@@ -128,7 +129,7 @@ describe('buildDraftPayload', () => {
   test('VAT rates go out as fractions with four decimals, as the server stores them', () => {
     const payload = build();
     const [row] = payload.DocumentRows as Array<Record<string, unknown>>;
-    expect(row!.VatRate).toBe('0.2100');
+    expect(row.VatRate).toBe('0.2100');
     expect((payload.VatRows as Array<Record<string, unknown>>)[0]).toEqual({
       VatRate: '0.2100',
       BaseAmount: '200.00',
@@ -139,9 +140,9 @@ describe('buildDraftPayload', () => {
 
   test('the line text goes in the article reference, and lines stay out of the catalogue', () => {
     const [row] = build().DocumentRows as Array<Record<string, unknown>>;
-    expect(row!.ArticleReference).toBe('Consulting');
-    expect(row!.ArticleDescription).toBeNull();
-    expect(row!.DoNotSaveArticle).toBe(true);
+    expect(row.ArticleReference).toBe('Consulting');
+    expect(row.ArticleDescription).toBeNull();
+    expect(row.DoNotSaveArticle).toBe(true);
   });
 
   test('credit notes hide payment details and default the country to BE', () => {

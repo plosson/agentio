@@ -1,4 +1,5 @@
-import { Command } from 'commander';
+import { required } from '../../utils/required';
+import type { Command } from 'commander';
 import { createClientGetter } from '../../utils/client-factory';
 import { CliError, handleError } from '../../utils/errors';
 import { addExamples } from '../../utils/command-tree';
@@ -59,11 +60,29 @@ function leaf(parent: Command, name: string, description: string): Command {
   );
 }
 
+interface CommandOptions<Group = string> {
+  group?: Group;
+  json?: boolean;
+  keepFacts?: boolean;
+  limit: string;
+  name?: string;
+  profile?: string;
+  readOnly?: boolean;
+  ref?: string;
+  scan: string;
+  text?: string;
+  time?: string;
+  token?: string;
+  tokenStdin?: boolean;
+  url?: string;
+  yes?: boolean;
+}
+
 /**
  * Run a command's action with its options read through `optsWithGlobals()`, so an option that a parent
  * command also declares (Commander gives it to the parent) still reaches the subcommand.
  */
-function run(action: (args: string[], options: Record<string, any>) => Promise<void>) {
+function run<Group = string>(action: (args: string[], options: CommandOptions<Group>) => Promise<void>) {
   return async (...received: unknown[]) => {
     const command = received[received.length - 1] as Command;
     const args = received.slice(0, -2) as string[];
@@ -164,7 +183,7 @@ export function registerMemoryCommands(program: Command): void {
       .option('--name <name>', 'Episode name (default: ref:<id>)')
       .option('--time <when>', 'When the facts were true or the document was written, ISO 8601 (default: now)')
       .action(run(async (_args, options) => {
-        const ref = optionalText(options.ref, '--ref')!;
+        const ref = required(optionalText(options.ref, '--ref'));
         const url = options.url !== undefined ? parseDocumentUrl(options.url) : undefined;
         const name = optionalText(options.name, '--name');
         const time = parseTime(options.time);
@@ -192,7 +211,7 @@ source_description as "ref:<id> url:<url>" (the id percent-encoded).`,
       .option('--group <id>', 'Group to search; repeat for several (default: the profile\'s default group, else all)', collect)
       .option('--limit <n>', `Most facts to return, 1 to ${MAX_FACTS}`, '10')
       .option('--scan <n>', `Recent episodes read per group to find each fact's document, 1 to ${MAX_EPISODES}`, String(DEFAULT_SCAN))
-      .action(run(async ([query], options) => {
+      .action(run<string[]>(async ([query], options) => {
         if (!query?.trim()) throw new CliError('INVALID_PARAMS', 'A search query is required');
         const limit = parseCount(options.limit, '--limit', MAX_FACTS);
         const scan = parseCount(options.scan, '--scan', MAX_EPISODES);
@@ -265,7 +284,7 @@ facts around that node.`,
       .option('--keep-facts', 'Delete the episodes only, and leave the facts extracted from them')
       .option('-y, --yes', 'Do not ask for confirmation')
       .action(run(async (_args, options) => {
-        const ref = optionalText(options.ref, '--ref')!;
+        const ref = required(optionalText(options.ref, '--ref'));
         const scan = parseCount(options.scan, '--scan', MAX_EPISODES);
         const client = await getWritableClient(options.profile, 'forget a document');
         const group = client.group(options.group);

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join, resolve } from 'path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { attachmentOutputPaths, safeAttachmentName, FALLBACK_ATTACHMENT_NAME } from '../../../../src/plugins/google/gmail/attachment-path';
 
 const out = '/tmp/agentio-gmail-out';

@@ -1,21 +1,21 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'fs';
-import { join } from 'path';
-import { MODEL_SCRIPT } from '../../../src/daemon/ui/assets';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { classicScript, MODEL_SCRIPT } from '../../../src/daemon/ui/assets';
 
 // Runs the page's own source (model.ts as the page gets it, then core.js) in a
 // sandbox whose browser globals are stubs, and returns the two functions under test.
 
-const CORE = readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/core.js'), 'utf8');
+const CORE = classicScript(readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/core.js'), 'utf8'));
 
 type Reply = { status?: number; json?: unknown; reject?: boolean; badJson?: boolean };
-type Api = (path: string, options?: any) => Promise<any>;
-type Ceremony = (kind: 'create' | 'get', options: any) => Promise<any>;
+type Api = (path: string, options?: RequestInit) => Promise<{ ok: boolean; lost: boolean; error: string; body: unknown; status: number }>;
+type Ceremony = (kind: 'create' | 'get', options: unknown) => Promise<{ credential?: Record<string, unknown>; error?: string; cancelled?: boolean }>;
 
 interface Sandbox {
   api: Api;
   passkeyCeremony: Ceremony;
-  calls: Array<{ url: string; init?: any }>;
+  calls: Array<{ url: string; init?: RequestInit }>;
   unlocks: unknown[];
   jsonReads: number;
 }
@@ -24,7 +24,7 @@ function sandbox(opts: { replies?: Record<string, Reply>; navigator?: unknown } 
   const calls: Sandbox['calls'] = [];
   const unlocks: unknown[] = [];
   const box = { jsonReads: 0 } as { jsonReads: number };
-  const fetchStub = async (url: string, init?: any) => {
+  const fetchStub = async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
     const reply = opts.replies?.[url] ?? { status: 200, json: {} };
     if (reply.reject) throw new TypeError('network down');
@@ -205,10 +205,10 @@ describe('page script: api()', () => {
   test('requests carry JSON Content-Type, caller headers win, other options pass through', async () => {
     const s = sandbox();
     await s.api('/ui/api/x', { method: 'POST', body: '{}', headers: { 'X-Extra': '1' } });
-    expect(s.calls[0].init.headers).toEqual({ 'Content-Type': 'application/json', 'X-Extra': '1' });
+    expect(s.calls[0].init?.headers).toEqual({ 'Content-Type': 'application/json', 'X-Extra': '1' });
     expect(s.calls[0].init).toMatchObject({ method: 'POST', body: '{}' });
     await s.api('/ui/api/y', { headers: { 'Content-Type': 'text/plain' } });
-    expect(s.calls[1].init.headers['Content-Type']).toBe('text/plain');
+    expect(s.calls[1].init?.headers && new Headers(s.calls[1].init.headers).get('Content-Type')).toBe('text/plain');
   });
 });
 
@@ -239,17 +239,24 @@ const getOptions = { challenge: b64(1, 2), allowCredentials: [{ type: 'public-ke
 
 const domError = (name: string) => Object.assign(new Error(name), { name });
 
-function nav(impl: { create?: (o: any) => unknown; get?: (o: any) => unknown }) {
-  return { credentials: { create: async (o: any) => impl.create?.(o), get: async (o: any) => impl.get?.(o) } };
+type Prompt = { publicKey: {
+  challenge: Uint8Array;
+  user: { id: Uint8Array };
+  extensions: { prf: { eval: { first: Uint8Array } } };
+  allowCredentials: { id: Uint8Array }[];
+} };
+
+function nav(impl: { create?: (o: Prompt) => unknown; get?: (o: Prompt) => unknown }) {
+  return { credentials: { create: async (o: Prompt) => impl.create?.(o), get: async (o: Prompt) => impl.get?.(o) } };
 }
 
 describe('page script: passkeyCeremony()', () => {
   test('create: decodes options, returns a JSON-safe credential', async () => {
-    let seen: any;
+    let seen: Prompt | undefined;
     const s = sandbox({ navigator: nav({ create: (o) => { seen = o; return registration(); } }) });
     const r = await s.passkeyCeremony('create', createOptions);
-    expect(seen.publicKey.challenge).toBeInstanceOf(Uint8Array);
-    expect(seen.publicKey.user.id).toBeInstanceOf(Uint8Array);
+    expect(seen?.publicKey.challenge).toBeInstanceOf(Uint8Array);
+    expect(seen?.publicKey.user.id).toBeInstanceOf(Uint8Array);
     const json = JSON.parse(JSON.stringify(r.credential));
     expect(json).toEqual(r.credential);
     expect(json.rawId).toBe(b64(1, 2, 3));
@@ -260,22 +267,22 @@ describe('page script: passkeyCeremony()', () => {
   });
 
   test('create: the PRF eval salt reaches the browser as bytes; a bad one never calls it', async () => {
-    let seen: any;
+    let seen: Prompt | undefined;
     let called = 0;
     const s = sandbox({ navigator: nav({ create: (o) => { called++; seen = o; return registration(); } }) });
     const r = await s.passkeyCeremony('create', { ...createOptions, extensions: { prf: { eval: { first: b64(7, 8, 9) } } } });
     expect(r.credential).toBeDefined();
-    expect(seen.publicKey.extensions.prf.eval.first).toEqual(new Uint8Array([7, 8, 9]));
+    expect(seen?.publicKey.extensions.prf.eval.first).toEqual(new Uint8Array([7, 8, 9]));
     expect(await s.passkeyCeremony('create', { ...createOptions, extensions: { prf: { eval: { first: 'AQ==' } } } })).toHaveProperty('error');
     expect(called).toBe(1);
   });
 
   test('get: decodes salts and ids, PRF results survive JSON as base64url', async () => {
-    let seen: any;
+    let seen: Prompt | undefined;
     const s = sandbox({ navigator: nav({ get: (o) => { seen = o; return assertion(); } }) });
     const r = await s.passkeyCeremony('get', getOptions);
-    expect(seen.publicKey.allowCredentials[0].id).toBeInstanceOf(Uint8Array);
-    expect(seen.publicKey.extensions.prf.eval.first).toEqual(new Uint8Array([7, 8]));
+    expect(seen?.publicKey.allowCredentials[0].id).toBeInstanceOf(Uint8Array);
+    expect(seen?.publicKey.extensions.prf.eval.first).toEqual(new Uint8Array([7, 8]));
     const json = JSON.parse(JSON.stringify(r.credential));
     expect(json.clientExtensionResults.prf.results).toEqual({ first: b64(251, 255, 254), second: b64(250) });
     expect(json.clientExtensionResults.prf.results.first).toMatch(/^[A-Za-z0-9_-]+$/);
@@ -312,7 +319,7 @@ describe('page script: passkeyCeremony()', () => {
   test('a name that is not a plain token (spaces, markup, a URL, too long, not a string) is left out', async () => {
     for (const name of ['Not Allowed', '<b>x</b>', 'https://evil.example', 'x'.repeat(41), '', 42, null, { toString: () => 'X' }]) {
       const s = sandbox({ navigator: nav({ get: () => { throw { name, message: 'secret' }; } }) });
-      expect([name, await s.passkeyCeremony('get', getOptions)]).toEqual([name, { error: 'The passkey could not be used here.' }]);
+      expect<unknown[]>([name, await s.passkeyCeremony('get', getOptions)]).toEqual([name, { error: 'The passkey could not be used here.' }]);
     }
   });
 

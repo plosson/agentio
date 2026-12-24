@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { createCipheriv, randomBytes, scryptSync } from 'crypto';
+import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { encryptVault, decryptVault, clearKeyCache, keyDerivations, peakConcurrentDerivations, CURRENT_VERSION, VAULT_PREFIX } from '../../src/vault/crypto';
 
 /** The bytes after the text prefix of a v2 blob. */
@@ -50,7 +50,7 @@ describe('vault crypto', () => {
     await expect(decryptVault('not-valid-base64-!!!', 'pw')).rejects.toThrow();
     await expect(decryptVault('YWJj', 'pw')).rejects.toThrow(); // too short
     await expect(decryptVault(VAULT_PREFIX, 'pw')).rejects.toThrow();
-    await expect(decryptVault(VAULT_PREFIX + 'YWJj', 'pw')).rejects.toThrow();
+    await expect(decryptVault(`${VAULT_PREFIX}YWJj`, 'pw')).rejects.toThrow();
   });
 });
 

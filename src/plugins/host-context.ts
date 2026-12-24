@@ -4,7 +4,7 @@ import { CliError } from '../utils/errors';
 import { interactiveSelect } from '../utils/interactive';
 import { confirm, prompt } from '../utils/stdin';
 import { checkAnswer } from './setup-inputs';
-import type { OAuthSetupOptions, RunContext, SetupContext } from '../plugin-sdk';
+import type { RunContext, SetupContext } from '../plugin-sdk';
 
 function fail(code: Parameters<SetupContext['fail']>[0], message: string, suggestion?: string): never {
   throw new CliError(code, message, suggestion);

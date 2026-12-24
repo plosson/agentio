@@ -1,3 +1,4 @@
+import { required } from '../../../utils/required';
 import type { drive_v3 } from '@googleapis/drive';
 import { CliError } from '../../../utils/errors';
 import type { GDriveFile, GDriveRecursiveOptions } from './types';
@@ -74,12 +75,12 @@ export async function walkFolder(
   };
 
   while (queue.length) {
-    const folder = queue.shift()!;
+    const folder = required(queue.shift());
     folders++;
     const descend = folder.depth < maxDepth;
     const enqueue = (f: drive_v3.Schema$File, path: string) => {
       if (!descend) return;
-      const target = isFolder(f) ? f.id : opts.followShortcuts && isFolderShortcut(f) ? f.shortcutDetails!.targetId : null;
+      const target = isFolder(f) ? f.id : opts.followShortcuts && isFolderShortcut(f) ? f.shortcutDetails?.targetId : null;
       if (!target || visited.has(target)) return;
       visited.add(target);
       queue.push({ id: target, path, depth: folder.depth + 1 });

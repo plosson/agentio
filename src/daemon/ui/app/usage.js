@@ -124,7 +124,8 @@ function usageCard(id, title, lede, rows, row) {
 }
 
 ACTIONS['usage-more'] = (el) => {
-  const all = state.ui.usageAll || (state.ui.usageAll = new Set());
+  state.ui.usageAll ||= new Set();
+  const all = state.ui.usageAll;
   if (!all.delete(el.dataset.card)) all.add(el.dataset.card);
   render();
 };

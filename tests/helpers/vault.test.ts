@@ -1,7 +1,8 @@
+import { required } from '../../src/utils/required';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, mkdtempSync } from 'fs';
-import { homedir, tmpdir } from 'os';
-import { join, relative, isAbsolute } from 'path';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, relative, isAbsolute } from 'node:path';
 import { withTempVault } from './vault';
 import { configDir } from '../../src/vault/pointer';
 import { isRemoteMode, resetRemoteCache } from '../../src/auth/remote';
@@ -75,7 +76,7 @@ describe('shell values set before the test', () => {
     test('an exported AGENTIO_HOME does not win, and the decoy stays empty', () => {
       expect(configDir()).not.toBe(decoy);
       expect(isUnderTmp(configDir())).toBe(true);
-      expect(configDir().startsWith(process.env.HOME!)).toBe(true);
+      expect(configDir().startsWith(required(process.env.HOME))).toBe(true);
       expect(readdirSync(decoy)).toEqual([]);
     });
 
@@ -119,7 +120,7 @@ describe('unset variables stay unset', () => {
   describe('inside withTempVault', () => {
     withTempVault('agentio-iso-', () => ({}));
     test('AGENTIO_HOME is set for the test', () => {
-      expect(process.env.AGENTIO_HOME).toBe(join(process.env.HOME!, '.config', 'agentio'));
+      expect(process.env.AGENTIO_HOME).toBe(join(required(process.env.HOME), '.config', 'agentio'));
     });
   });
 

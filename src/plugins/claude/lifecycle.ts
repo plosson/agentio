@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import { CliError } from '../../utils/errors';
 import type { SetupContext } from '../../plugin-sdk';
 import { createSetupContext } from '../host-context';
@@ -16,7 +17,7 @@ export const claudeCredentialLifecycle: CredentialLifecycle<ClaudeCredentials> =
     return credentials.expiresAt === undefined || now + bufferMs >= credentials.expiresAt;
   },
   async refresh(credentials) {
-    return credentialsFromTokens(await refreshTokens(credentials.refreshToken!), credentials);
+    return credentialsFromTokens(await refreshTokens(required(credentials.refreshToken)), credentials);
   },
 };
 

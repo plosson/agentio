@@ -1,4 +1,4 @@
-import { OAuth2Client } from 'google-auth-library';
+import type { OAuth2Client } from 'google-auth-library';
 import { pluginCachePath, readPluginCache, writePluginCache } from '../../../config/plugin-cache';
 
 interface DirectoryEntry {
@@ -118,9 +118,9 @@ export class GChatDirectory {
       if (!res.ok) {
         throw new Error(`listDirectoryPeople failed: ${res.status} ${await res.text()}`);
       }
-      const data = await res.json() as Record<string, any>;
+      const data = await res.json() as PeoplePage;
 
-      for (const person of (data.people || []) as Array<Record<string, any>>) {
+      for (const person of data.people ?? []) {
         ingest(users, person);
       }
       pageToken = data.nextPageToken;
@@ -161,9 +161,9 @@ export class GChatDirectory {
       if (!res.ok) {
         throw new Error(`incremental sync failed: ${res.status}`);
       }
-      const data = await res.json() as Record<string, any>;
+      const data = await res.json() as PeoplePage;
 
-      for (const person of (data.people || []) as Array<Record<string, any>>) {
+      for (const person of data.people ?? []) {
         const userId = personToUserId(person.resourceName);
         if (!userId) continue;
         if (person.metadata?.deleted) {
@@ -191,7 +191,20 @@ function personToUserId(resourceName: string | undefined): string | undefined {
   return id ? `users/${id}` : undefined;
 }
 
-function ingest(users: Record<string, DirectoryEntry>, person: Record<string, any>): void {
+export interface Person {
+  resourceName?: string;
+  metadata?: { deleted?: boolean };
+  names?: { displayName?: string }[];
+  emailAddresses?: { value?: string }[];
+}
+
+interface PeoplePage {
+  people?: Person[];
+  nextPageToken?: string;
+  nextSyncToken?: string;
+}
+
+function ingest(users: Record<string, DirectoryEntry>, person: Person): void {
   const userId = personToUserId(person.resourceName);
   if (!userId) return;
   const displayName = person.names?.[0]?.displayName;

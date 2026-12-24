@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { Command } from 'commander';
 import { abbrHome, addJsonOption, boldStderr, logThroughStdout, outputOf } from '../../src/utils/output';
@@ -90,7 +91,7 @@ describe('logThroughStdout', () => {
 
   test('a write well over 64 KiB goes to the stream in one piece', () => {
     const big = 'x'.repeat(300_000);
-    expect(capture(() => console.log(big))).toEqual([big + '\n']);
+    expect(capture(() => console.log(big))).toEqual([`${big}\n`]);
   });
 
   test('format strings, several arguments, objects and an empty call print as console.log would', () => {
@@ -137,13 +138,13 @@ describe('outputOf', () => {
     const seen = outputOf(cmd);
     expect(seen).toEqual({ output: 'events', events });
     events.progress.push('mutated');
-    expect(outputOf(cmd).events!.progress).toEqual(['code']);
+    expect(required(outputOf(cmd).events).progress).toEqual(['code']);
   });
 
   test('the events outputOf hands out cannot be mutated', () => {
     const cmd = addJsonOption(new Command('login'), 'events', { progress: ['code'], success: ['approved'] });
-    expect(() => outputOf(cmd).events!.progress.push('x')).toThrow();
-    expect(() => { outputOf(cmd).events!.success = ['x']; }).toThrow();
+    expect(() => required(outputOf(cmd).events).progress.push('x')).toThrow();
+    expect(() => { required(outputOf(cmd).events).success = ['x']; }).toThrow();
     expect(outputOf(cmd).events).toEqual({ progress: ['code'], success: ['approved'] });
   });
 

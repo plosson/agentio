@@ -1,3 +1,4 @@
+import { required } from '../../../utils/required';
 import { script, type script_v1 } from '@googleapis/script';
 import { drive, type drive_v3 } from '@googleapis/drive';
 import { OAuth2Client } from 'google-auth-library';
@@ -23,8 +24,8 @@ export class GScriptClient implements ServiceClient {
   constructor(credentials: GScriptCredentials) {
     this.credentials = credentials;
     const auth = this.createOAuthClient();
-    this.script = script({ version: 'v1', auth: auth as any });
-    this.drive = drive({ version: 'v3', auth: auth as any });
+    this.script = script({ version: 'v1', auth: auth });
+    this.drive = drive({ version: 'v3', auth: auth });
   }
 
   async validate(): Promise<ValidationResult> {
@@ -78,7 +79,7 @@ export class GScriptClient implements ServiceClient {
       });
 
       return (response.data.files || []).map((file) => ({
-        scriptId: file.id!,
+        scriptId: required(file.id, 'ID in Google response'),
         title: file.name || 'Untitled',
         parentId: file.parents?.[0],
         modifiedTime: file.modifiedTime || undefined,
@@ -128,7 +129,7 @@ export class GScriptClient implements ServiceClient {
   }
 
   private toProject(data: script_v1.Schema$Project): GScriptProject {
-    const scriptId = data.scriptId!;
+    const scriptId = required(data.scriptId, 'script ID in Google response');
     return {
       scriptId,
       title: data.title || 'Untitled',

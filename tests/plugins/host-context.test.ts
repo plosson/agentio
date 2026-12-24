@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { createSetupContext } from '../../src/plugins/host-context';
 import { CliError } from '../../src/utils/errors';
@@ -38,7 +39,7 @@ test('oauth: the callback server listens before the address is printed, and its 
     authorizationUrl: (redirectUri) => `https://provider.example/auth?redirect_uri=${encodeURIComponent(redirectUri)}`,
   });
   // The server listens before the address is printed: fetch the callback as soon as it appears.
-  const redirectUri = new URL(await openedUrl()).searchParams.get('redirect_uri')!;
+  const redirectUri = required(new URL(await openedUrl()).searchParams.get('redirect_uri'));
   expect(redirectUri).toMatch(/^http:\/\/localhost:30(0\d|10)\/callback$/);
   await fetch(`${redirectUri}?code=abc&state=st8`);
   expect(await result).toEqual({ code: 'abc', state: 'st8', redirectUri });
@@ -48,7 +49,7 @@ test('oauth: a wrong state is refused', async () => {
   const ctx = createSetupContext();
   const result = ctx.oauth({ serviceName: 'Test', expectedState: 'st8', authorizationUrl: (r) => `https://p.example/?r=${encodeURIComponent(r)}` });
   result.catch(() => {});
-  const redirectUri = new URL(await openedUrl()).searchParams.get('r')!;
+  const redirectUri = required(new URL(await openedUrl()).searchParams.get('r'));
   await fetch(`${redirectUri}?code=abc&state=forged`);
   expect(await result.catch((e) => String(e))).toContain('state mismatch');
 });
@@ -56,7 +57,7 @@ test('oauth: a wrong state is refused', async () => {
 test('oauth: a fixed port is used as given', async () => {
   const ctx = createSetupContext();
   const result = ctx.oauth({ serviceName: 'Test', port: 3009, authorizationUrl: (r) => `https://p.example/?r=${encodeURIComponent(r)}` });
-  const redirectUri = new URL(await openedUrl()).searchParams.get('r')!;
+  const redirectUri = required(new URL(await openedUrl()).searchParams.get('r'));
   expect(redirectUri).toBe('http://localhost:3009/callback');
   await fetch(`${redirectUri}?code=c`);
   expect((await result).code).toBe('c');
@@ -68,7 +69,7 @@ test('oauth: a state mismatch rejects with an AUTH_FAILED CliError', async () =>
   const ctx = createSetupContext();
   const result = ctx.oauth({ serviceName: 'Test', expectedState: 'st8', authorizationUrl: authUrl });
   const rejected = result.then(() => null, (e) => e);
-  const redirectUri = new URL(await openedUrl()).searchParams.get('r')!;
+  const redirectUri = required(new URL(await openedUrl()).searchParams.get('r'));
   await fetch(`${redirectUri}?code=abc&state=forged`);
   const error = await rejected;
   expect(error).toBeInstanceOf(CliError);
@@ -81,7 +82,7 @@ test('oauth: a refused access (access_denied) rejects with an AUTH_FAILED CliErr
   const ctx = createSetupContext();
   const result = ctx.oauth({ serviceName: 'Test', authorizationUrl: authUrl });
   const rejected = result.then(() => null, (e) => e);
-  const redirectUri = new URL(await openedUrl()).searchParams.get('r')!;
+  const redirectUri = required(new URL(await openedUrl()).searchParams.get('r'));
   await fetch(`${redirectUri}?error=access_denied`);
   const error = await rejected;
   expect(error).toBeInstanceOf(CliError);
@@ -107,14 +108,14 @@ test('oauth: a busy fixed port rejects with a CONFIG_ERROR CliError naming the p
 /** A port nothing listens on: taken from the OS, then released. */
 function freePort(): number {
   const probe = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response() });
-  const port = probe.port!;
+  const port = required(probe.port);
   probe.stop(true);
   return port;
 }
 
 test('oauth: a busy fixed port on 127.0.0.1 is CONFIG_ERROR, and no address is printed', async () => {
   const blocker = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('busy') });
-  const port = blocker.port!;
+  const port = required(blocker.port);
   try {
     const error = await createSetupContext().oauth({ serviceName: 'Test', port, host: '127.0.0.1', authorizationUrl: authUrl }).then(() => null, (e) => e);
     expect(error).toBeInstanceOf(CliError);
@@ -133,7 +134,7 @@ test('oauth: with host 127.0.0.1, the redirect names it and the callback is reac
   const ctx = createSetupContext();
   const result = ctx.oauth({ serviceName: 'Test', port, host: '127.0.0.1', authorizationUrl: authUrl });
   const rejected = result.then(() => null, (e) => e);
-  const redirectUri = new URL(await openedUrl()).searchParams.get('r')!;
+  const redirectUri = required(new URL(await openedUrl()).searchParams.get('r'));
   expect(redirectUri).toBe(`http://127.0.0.1:${port}/callback`);
   await fetch(`${redirectUri}?error=access_denied`);
   const error = await rejected;
@@ -146,7 +147,7 @@ test('oauth: without host, the redirect stays on localhost', async () => {
   const port = freePort();
   const ctx = createSetupContext();
   const result = ctx.oauth({ serviceName: 'Test', port, authorizationUrl: authUrl });
-  const redirectUri = new URL(await openedUrl()).searchParams.get('r')!;
+  const redirectUri = required(new URL(await openedUrl()).searchParams.get('r'));
   expect(redirectUri).toBe(`http://localhost:${port}/callback`);
   await fetch(`${redirectUri}?code=c`);
   expect(await result).toEqual({ code: 'c', state: undefined, redirectUri });
@@ -155,9 +156,9 @@ test('oauth: without host, the redirect stays on localhost', async () => {
 test('oauth: a provider\'s own callback path is listened on, and only it', async () => {
   const ctx = createSetupContext();
   const result = ctx.oauth({ serviceName: 'Test', path: '/auth/callback', authorizationUrl: authUrl });
-  const redirectUri = new URL(await openedUrl()).searchParams.get('r')!;
+  const redirectUri = required(new URL(await openedUrl()).searchParams.get('r'));
   expect(redirectUri).toMatch(/^http:\/\/localhost:\d+\/auth\/callback$/);
-  expect((await fetch(redirectUri.replace('/auth/callback', '/callback') + '?code=x')).status).toBe(404);
+  expect((await fetch(`${redirectUri.replace('/auth/callback', '/callback')}?code=x`)).status).toBe(404);
   await fetch(`${redirectUri}?code=c`);
   expect((await result).code).toBe('c');
 });

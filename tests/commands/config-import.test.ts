@@ -1,12 +1,13 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { seedVault } from '../helpers/vault';
 import { loadVault, clearVaultCache } from '../../src/vault/vault';
 import { decryptVault, encryptVault } from '../../src/vault/crypto';
 import { generateExportData } from '../../src/commands/vault-config';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 
 /**
  * Subprocess tests for `agentio config import` — specifically the fix
@@ -47,7 +48,7 @@ async function writeConfig(content: unknown): Promise<void> {
   process.env.AGENTIO_PASSPHRASE = TEST_PASSPHRASE;
   clearVaultCache();
   await seedVault({
-    config: content as any,
+    config: content as import('../../src/types/config').Config,
     passphrase: TEST_PASSPHRASE,
   });
 }
@@ -314,7 +315,7 @@ describe('export and import keep profile entries as stored', () => {
     const file = join(tempHome, 'export.enc');
     const res = await runCli(['vault', 'export', '--all', '--file', file]);
     expect(res.exitCode).toBe(0);
-    return { key: res.stdout.match(/AGENTIO_KEY=(\S+)/)![1], file };
+    return { key: required(res.stdout.match(/AGENTIO_KEY=(\S+)/))[1], file };
   }
 
   test('--file writes read-only flags and unknown keys, not bare names', async () => {

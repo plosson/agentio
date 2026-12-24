@@ -1,5 +1,5 @@
-import { randomBytes } from 'crypto';
-import { URL } from 'url';
+import { randomBytes } from 'node:crypto';
+import { URL } from 'node:url';
 import { GITHUB_OAUTH_CONFIG } from '../../config/credentials';
 import { CliError } from '../../utils/errors';
 import type { SetupContext } from '../../plugin-sdk';

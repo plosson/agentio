@@ -1,8 +1,8 @@
-import { Command } from 'commander';
-import { readFileSync } from 'fs';
-import { join } from 'path';
-import { homedir } from 'os';
-import { createPrivateKey, randomUUID } from 'crypto';
+import type { Command } from 'commander';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { createPrivateKey, randomUUID } from 'node:crypto';
 import { createProfileCommands } from '../../utils/profile-commands';
 import { addProfileWithSetup } from '../profile-host';
 import { createClientGetter } from '../../utils/client-factory';
@@ -357,7 +357,7 @@ export function registerRevolutCommands(program: Command): void {
       .action(async (options) => {
         try {
           const count = parseInt(options.count, 10);
-          if (isNaN(count) || count < 1) {
+          if (Number.isNaN(count) || count < 1) {
             throw new CliError('INVALID_PARAMS', '--count must be a positive number');
           }
 
@@ -434,7 +434,7 @@ export function registerRevolutCommands(program: Command): void {
       .action(async (options) => {
         try {
           const count = parseInt(options.count, 10);
-          if (isNaN(count) || count < 1) {
+          if (Number.isNaN(count) || count < 1) {
             throw new CliError('INVALID_PARAMS', '--count must be a positive number');
           }
 
@@ -872,7 +872,7 @@ export function registerRevolutCommands(program: Command): void {
       .action(async (options) => {
         try {
           const limit = parseInt(options.limit, 10);
-          if (isNaN(limit) || limit < 1) {
+          if (Number.isNaN(limit) || limit < 1) {
             throw new CliError('INVALID_PARAMS', '--limit must be a positive number');
           }
 

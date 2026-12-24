@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { CliError } from '../../src/utils/errors';
@@ -42,12 +43,12 @@ describe('getProfileStatuses', () => {
       'discourse/bot', 'jira/dead', 'slack/nocreds',
     ]);
 
-    const dead = statuses.find((s) => s.profile === 'dead')!;
+    const dead = required(statuses.find((s) => s.profile === 'dead'));
     expect(dead.status).toBe('invalid');
     expect(dead.error).toBe('refresh token rejected, re-authenticate');
 
     // The profile with nothing stored is reported as such, not as a failure.
-    expect(statuses.find((s) => s.profile === 'nocreds')!.status).toBe('no-creds');
+    expect(required(statuses.find((s) => s.profile === 'nocreds')).status).toBe('no-creds');
   });
 
   test('--no-test still lists every profile without touching a provider', async () => {
@@ -82,8 +83,8 @@ describe('getProfileStatuses', () => {
 describe('descriptions in status', () => {
   test('every row carries its profile\'s description, the rows that failed included', async () => {
     const statuses = await getProfileStatuses({ test: false });
-    expect(statuses.find((s) => s.profile === 'nocreds')!.description).toBe('Team workspace');
-    expect(statuses.find((s) => s.profile === 'bot')!.description).toBeUndefined();
+    expect(required(statuses.find((s) => s.profile === 'nocreds')).description).toBe('Team workspace');
+    expect(required(statuses.find((s) => s.profile === 'bot')).description).toBeUndefined();
   });
 
   test('a row ends with its description, after the details', () => {

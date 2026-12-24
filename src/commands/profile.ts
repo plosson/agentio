@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import type { ServiceName } from '../types/config';
 import { listProfileRefs, resolveProfile, type ProfileRef } from '../config/config-manager';
 import { handleError, CliError, multipleProfilesError } from '../utils/errors';

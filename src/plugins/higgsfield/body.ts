@@ -2,9 +2,9 @@
  * The JSON body of a generation or estimate: `--json-body` with `--arg` merged over it, and local media
  * files swapped for the URLs Higgsfield gives them once uploaded.
  */
-import { existsSync, readFileSync, statSync } from 'fs';
-import { homedir } from 'os';
-import { extname, resolve } from 'path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { extname, resolve } from 'node:path';
 import { CliError } from '../../utils/errors';
 
 /** What `POST /files/generate-upload-url` accepts (docs.higgsfield.ai/docs/concepts/file-uploads), by extension. */

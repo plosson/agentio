@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { claudeCredentialLifecycle as life, reauthenticateClaude } from '../../../src/plugins/claude/lifecycle';
 import type { ClaudeCredentials } from '../../../src/plugins/claude/types';
@@ -31,7 +32,7 @@ test('refresh replaces the access and rotating refresh token, and keeps the emai
   auth.answer({ status: 200, body: { access_token: 'sk-ant-oat01-A2', refresh_token: 'r2', expires_in: 3600 } });
   const next = await life.refresh(SIGNED_IN);
   expect(next).toMatchObject({ kind: 'account', token: 'sk-ant-oat01-A2', refreshToken: 'r2', email: 'me@example.com', model: 'opus' });
-  expect(next.expiresAt!).toBeGreaterThan(Date.now() + 59 * 60_000);
+  expect(required(next.expiresAt)).toBeGreaterThan(Date.now() + 59 * 60_000);
   expect((auth.log[0].body as Record<string, string>).refresh_token).toBe('r1');
 });
 

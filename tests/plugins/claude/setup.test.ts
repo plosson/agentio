@@ -1,6 +1,7 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { InputSpec } from '../../../src/plugin-sdk';
-import { join } from 'path';
+import { join } from 'node:path';
 import { withTempVault } from '../../helpers/vault';
 import { fakeSetupContext } from '../../helpers/setup-context';
 import { claudeProfileAdd, claudeMethodInput } from '../../../src/plugins/claude/commands';
@@ -81,7 +82,7 @@ test('the question defaults to the account sign-in, and offers setup-token only 
       { value: 'paste', label: 'Paste a token or API key I already have' },
     ],
   });
-  expect(claudeMethodInput(false).choices!.map((c) => c.value)).toEqual(['account', 'paste']);
+  expect(required(claudeMethodInput(false).choices).map((c) => c.value)).toEqual(['account', 'paste']);
 });
 
 test('pasting a token runs nothing', async () => {
@@ -152,7 +153,7 @@ describe('the account sign-in', () => {
       ...base.context,
       openUrl: (url: string) => { opened = url; return true; },
       async ask(spec: InputSpec) {
-        if (spec.label === 'Code shown after signing in') { base.context.asked.push(spec); return paste(new URL(opened).searchParams.get('state')!); }
+        if (spec.label === 'Code shown after signing in') { base.context.asked.push(spec); return paste(required(new URL(opened).searchParams.get('state'))); }
         return base.context.ask(spec);
       },
     };

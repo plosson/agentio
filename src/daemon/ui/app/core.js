@@ -23,9 +23,9 @@ const LISTS = {};
 /** data-action -> handler(element, event), for clicks. */
 const ACTIONS = {};
 /** data-change -> handler(input, event), for checkboxes, radios and selects. */
-const CHANGES = {};
+export const CHANGES = {};
 /** data-submit -> handler(form, event), for forms. */
-const SUBMITS = {};
+export const SUBMITS = {};
 /** data-input -> handler(input, event), for text typed into a field. */
 const INPUTS = {};
 
@@ -34,18 +34,18 @@ const displayName = (service) => PLUGIN_METADATA[service]?.displayName || ICONS[
 const serviceColour = (service) => PLUGIN_METADATA[service]?.color || ICONS[service]?.[1] || '';
 const isSession = (service) => Boolean(PLUGIN_METADATA[service]?.session);
 /** The stored MCP server behind a service, or undefined for a built-in one. */
-const mcpOf = (service) => PLUGIN_METADATA[service]?.mcp;
+export const mcpOf = (service) => PLUGIN_METADATA[service]?.mcp;
 /** Replace what the page knew about services with the hub's current view: MCP servers appear once the vault is open. */
 function setServices(services) {
   for (const id of Object.keys(PLUGIN_METADATA)) delete PLUGIN_METADATA[id];
   Object.assign(PLUGIN_METADATA, services);
 }
 /** The services `agentio <service> profile add` exists for on this hub. */
-function addableServices() {
+export function addableServices() {
   return Object.entries(PLUGIN_METADATA).filter(([, m]) => m.addable).map(([id]) => id);
 }
 /** True inside AgentIO Companion, whose bridge exists before the page's scripts run. */
-function inApp() {
+export function inApp() {
   return window.agentioCompanion?.present === true;
 }
 
@@ -53,7 +53,7 @@ function inApp() {
  * Inside AgentIO Companion, a service is added by the app, in its terminal sheet. True when the app
  * took it; false when the page should show the command instead.
  */
-function addInApp(service) {
+export function addInApp(service) {
   if (window.agentioCompanion?.canManageProfiles !== true) return false;
   if (typeof window.agentioCompanion.addProfile !== 'function') return false;
   window.agentioCompanion.addProfile(service, displayName(service));
@@ -76,8 +76,8 @@ ACTIONS['reauth-in-app'] = (el) => {
   const i = ref.indexOf('/');
   if (i > 0) reauthInApp(ref.slice(0, i), ref.slice(i + 1));
 };
-const allRefs = () => state.rows.map(refOf).sort();
-const rowByRef = (ref) => state.rows.find((r) => refOf(r) === ref);
+export const allRefs = () => state.rows.map(refOf).sort();
+export const rowByRef = (ref) => state.rows.find((r) => refOf(r) === ref);
 const keyById = (id) => state.keys.find((k) => k.id === id);
 /** `service/name` as the profile routes want it: each part encoded on its own. */
 const refPath = (ref) => {
@@ -97,7 +97,7 @@ function icon(service, cls = '') {
 }
 
 /** A service's logo in white on its colour, or in full colour on white, as a rounded square: the lead of a profile row, and the top of its page. */
-function tile(service, cls = '') {
+export function tile(service, cls = '') {
   const entry = ICONS[service];
   const colour = serviceColour(service);
   const rect = `<rect width="24" height="24" rx="5.5"${colour ? ` fill="${escapeHtml(colour)}"` : ''}/>`;
@@ -138,7 +138,7 @@ function statusMarkup(sw) {
   return html`<span class="status ${sw.tone}"><span aria-hidden="true">${sw.symbol}</span> ${sw.word}</span>`;
 }
 
-function statusText(status, service) {
+export function statusText(status, service) {
   return statusMarkup(statusWord(status, isSession(service)));
 }
 
@@ -147,14 +147,14 @@ function copyButton(text) {
 }
 
 /** A command people copy: monospace, wrapping, with its Copy button. */
-function command(text) {
+export function command(text) {
   return html`<div class="command"><code>${text}</code>${copyButton(text)}</div>`;
 }
 
 // ---------- Components (brand document, section 06): each exists once ----------
 
 /** The dark panel holding the one value the owner came for. At most one per screen. */
-function displayPanel(label, value, second) {
+export function displayPanel(label, value, second) {
   return html`<div class="display"><span class="label">${label}</span><span class="value">${value}</span>${second ? html`<span class="second">${second}</span>` : ''}</div>`;
 }
 
@@ -163,7 +163,7 @@ function displayPanel(label, value, second) {
  * out of sight), the H1 with its count after it, and the pane's actions. It stays at the top while the
  * pane scrolls. With `rename`, the H1 can be edited in place: Enter saves, Esc cancels.
  */
-function pageHead({ path = [], title, count, actions = '', rename = null }) {
+export function pageHead({ path = [], title, count, actions = '', rename = null }) {
   const up = [...path].reverse().find((p) => p.href);
   const back = up ? html`<a class="back" href="${up.href}"><span aria-hidden="true">‹</span> ${up.label}</a>` : '';
   const editing = rename && state.ui.renaming === rename.key;
@@ -206,7 +206,7 @@ ACTIONS['cancel-rename'] = () => {
  * `dot` is true or false (new or active, or not), or a status word, whose word screen readers read.
  * A link with `href`; `current` marks the row whose details are open. `menuRef` gives a profile row its right-click menu.
  */
-function listItem({ href, dot, lead = '', title, message = '', meta = '', current = false, menuRef = '' }) {
+export function listItem({ href, dot, lead = '', title, message = '', meta = '', current = false, menuRef = '' }) {
   const cls = `item${dot === undefined ? ' no-dot' : ''}${lead ? ' lead' : ''}`;
   const mark = dot === undefined ? ''
     : typeof dot === 'object'
@@ -273,7 +273,7 @@ async function api(path, options = {}) {
       showUnlock(probe.locked);
     }
   }
-  return { ok: res.ok, status: res.status, body, lost, error: (body && body.error) || `The hub answered ${res.status}.`, suggestion: (body && body.suggestion) || '' };
+  return { ok: res.ok, status: res.status, body, lost, error: (body?.error) || `The hub answered ${res.status}.`, suggestion: (body?.suggestion) || '' };
 }
 
 /**
@@ -282,7 +282,7 @@ async function api(path, options = {}) {
  * { cancelled: true } when the owner closed the sheet, or { error }. Never
  * throws: decoding the options and encoding the result are inside the try.
  */
-async function passkeyCeremony(kind, options) {
+export async function passkeyCeremony(kind, options) {
   try {
     const publicKey = kind === 'create' ? creationOptionsFromJSON(options) : requestOptionsFromJSON(options);
     const credential = await navigator.credentials[kind]({ publicKey });
@@ -296,7 +296,7 @@ async function passkeyCeremony(kind, options) {
 }
 
 /** Profiles (without testing them), machines and waiting sign-ins. */
-async function loadAll() {
+export async function loadAll() {
   const [status, keys, pending, services] = await Promise.all([api('/ui/api/status?test=false'), api('/ui/api/keys'), api('/ui/api/authorize'), api('/ui/api/services')]);
   if (status.lost || keys.lost || pending.lost || services.lost) return false;
   if (!state.loaded && status.status === 0) { showUnreachable(); return false; }
@@ -353,7 +353,7 @@ function formOpen() {
  * they arrive, but the page is redrawn only once at the end, and not at all
  * over a form the owner is filling in (the next redraw picks up the results).
  */
-async function testProfiles(refs) {
+export async function testProfiles(refs) {
   for (const ref of refs) state.results.set(ref, { status: 'testing', detail: '', at: Date.now() });
   render();
   const queue = refs.slice();
@@ -384,7 +384,7 @@ function currentRoute() {
   return parseRoute(location.hash);
 }
 
-function go(route) {
+export function go(route) {
   const hash = routeHash(route);
   if (location.hash === hash) render();
   else location.hash = hash;
@@ -392,7 +392,7 @@ function go(route) {
 
 function setTabs(route) {
   const tab = tabOf(route);
-  document.querySelectorAll('[data-tab]').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+  for (const a of document.querySelectorAll('[data-tab]')) a.classList.toggle('on', a.dataset.tab === tab);
 }
 
 /** The browser title follows the H1, as "Profiles · agentio". */
@@ -428,7 +428,7 @@ function render() {
   $('hub-host').textContent = location.host;
   // Redrawing replaces every element: put focus, and the caret of a text field, back where they were.
   const active = document.activeElement;
-  const focused = active && active.id;
+  const focused = active?.id;
   const caret = active && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
   // The same list keeps its scroll when a row is chosen; another list starts at the top. The scroll is
   // kept in state (main.js stores it): a narrow window hides the list once a row is chosen, and a hidden pane loses it.
@@ -526,9 +526,9 @@ ACTIONS['deny-sign-in'] = async (el) => {
 // ---------- Filtering profiles (Profiles, Who can use what) ----------
 
 /** The rows that match the filter box; the filter is kept across screens for the session. */
-const filteredRows = (rows) => rows.filter((r) => matchesFilter(r, state.ui.filter || '', displayName));
+export const filteredRows = (rows) => rows.filter((r) => matchesFilter(r, state.ui.filter || '', displayName));
 
-function filterBox(shown, total) {
+export function filterBox(shown, total) {
   const query = state.ui.filter || '';
   return html`<div class="search">${glyph('search')}
     <input type="search" id="profile-filter" class="input" data-input="filter" value="${query}"
@@ -537,7 +537,7 @@ function filterBox(shown, total) {
   </div>`;
 }
 
-const noMatch = () => emptyState(html`No profile matches “${state.ui.filter}”.`, html`<button class="button" data-action="clear-filter">Clear filter</button>`);
+export const noMatch = () => emptyState(html`No profile matches “${state.ui.filter}”.`, html`<button class="button" data-action="clear-filter">Clear filter</button>`);
 
 INPUTS.filter = (input) => { state.ui.filter = input.value; render(); };
 ACTIONS['clear-filter'] = () => { state.ui.filter = ''; render(); };
@@ -546,7 +546,7 @@ ACTIONS['clear-filter'] = () => { state.ui.filter = ''; render(); };
 
 function toast(message, kind, link) {
   const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.className = `toast${kind ? ` ${kind}` : ''}`;
   el.textContent = message;
   if (link) {
     const a = document.createElement('a');
@@ -558,7 +558,7 @@ function toast(message, kind, link) {
   setTimeout(() => el.remove(), kind === 'error' ? 7000 : 4000);
 }
 
-const clearToasts = () => { $('toasts').textContent = ''; };
+export const clearToasts = () => { $('toasts').textContent = ''; };
 
 /** Opens a <dialog> and resolves with the value of the button that closed it. */
 function modal(id) {
@@ -584,7 +584,7 @@ const LEAVE_KEY = {
 };
 
 /** True when leaving is fine: no key is on screen, it was copied, or the owner chose to leave. */
-async function confirmLeaveKey() {
+export async function confirmLeaveKey() {
   const key = state.ui.shownKey;
   if (!key || key.copied) return true;
   return confirmDialog(LEAVE_KEY);
@@ -621,7 +621,7 @@ function profileChecks(prefix, selected) {
 }
 
 /** "All profiles" or "Choose profiles…", for changing what a machine can use. */
-function profileChooser(prefix, selected) {
+export function profileChooser(prefix, selected) {
   const all = selected === '*';
   return html`
     <label class="radio-card"><input type="radio" name="${prefix}-scope" value="all" ${all ? raw('checked') : ''}>
@@ -630,13 +630,13 @@ function profileChooser(prefix, selected) {
       <span class="grow"><span class="title">Choose profiles…</span>${profileChecks(prefix, selected)}</span></label>`;
 }
 
-function readProfileChoice(form, prefix) {
+export function readProfileChoice(form, prefix) {
   if (form.querySelector(`input[name="${prefix}-scope"]:checked`).value === 'all') return '*';
   return [...form.querySelectorAll(`input[name="${prefix}-ref"]:checked`)].map((i) => i.value);
 }
 
 /** The three presets. "Read everything" is the default (read-only). */
-function accessChooser(prefix) {
+export function accessChooser(prefix) {
   const others = [...state.keys].sort((a, b) => a.name.localeCompare(b.name));
   return html`
     <label class="radio-card"><input type="radio" name="${prefix}-preset" value="read-all" checked>
@@ -651,7 +651,7 @@ function accessChooser(prefix) {
 }
 
 /** The chosen preset, ready for `presetInput`. */
-function readAccessChoice(form, prefix) {
+export function readAccessChoice(form, prefix) {
   const kind = form.querySelector(`input[name="${prefix}-preset"]:checked`).value;
   if (kind === 'same-as') return { kind, key: keyById(form.querySelector(`select[name="${prefix}-same"]`).value) };
   if (kind === 'choose') {

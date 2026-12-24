@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { SpotifyClient } from '../../../src/plugins/spotify/client';
 import type { SpotifyCredentials } from '../../../src/plugins/spotify/types';
@@ -60,7 +61,7 @@ describe('library batching', () => {
       expect(putCalls[0].body).toBeUndefined();
       const url = new URL(putCalls[0].url);
       expect(url.pathname).toBe('/v1/me/library');
-      const queryUris = url.searchParams.get('uris')!.split(',');
+      const queryUris = required(url.searchParams.get('uris')).split(',');
       expect(queryUris.length).toBe(Math.min(n, LIBRARY_BATCH_SIZE));
       expect(queryUris[0]).toBe(uris[0]);
     }
@@ -100,8 +101,8 @@ describe('library batching', () => {
     const uris = Array.from({ length: 101 }, (_, i) => `spotify:track:${String(i).padStart(22, 'a')}`);
     const result = await client().addPlaylistItems('pl', uris);
     expect(calls.length).toBe(2);
-    expect(JSON.parse(calls[0].body!).uris.length).toBe(PLAYLIST_BATCH_SIZE);
-    expect(JSON.parse(calls[1].body!).uris.length).toBe(1);
+    expect(JSON.parse(required(calls[0].body)).uris.length).toBe(PLAYLIST_BATCH_SIZE);
+    expect(JSON.parse(required(calls[1].body)).uris.length).toBe(1);
     expect(result.added).toBe(101);
     expect(result.snapshotId).toBe('s2');
   });

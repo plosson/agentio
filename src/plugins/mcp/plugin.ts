@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import { saveMcpDefinition } from '../../config/config-manager';
 import { CliError } from '../../utils/errors';
 import { enforceWriteAccess } from '../../utils/read-only';
@@ -36,7 +37,7 @@ export function parseHeaders(values: readonly string[] = []): Record<string, str
   const headers: Record<string, string> = {};
   for (const value of values) {
     const index = value.indexOf(':');
-    if (index <= 0) throw new CliError('INVALID_PARAMS', 'Header must look like "Name: value": ' + value);
+    if (index <= 0) throw new CliError('INVALID_PARAMS', `Header must look like "Name: value": ${value}`);
     headers[value.slice(0, index).trim()] = value.slice(index + 1).trim();
   }
   return headers;
@@ -44,7 +45,7 @@ export function parseHeaders(values: readonly string[] = []): Record<string, str
 
 export function transportFor(url: string, creds: McpCredentials, entry?: McpServerEntry, fetchImpl?: typeof fetch): McpTransport {
   const headers = { ...(creds.headers ?? {}) };
-  if (creds.auth === 'bearer' && creds.bearerToken) headers.Authorization = 'Bearer ' + creds.bearerToken;
+  if (creds.auth === 'bearer' && creds.bearerToken) headers.Authorization = `Bearer ${creds.bearerToken}`;
   return new HttpMcpTransport({
     url,
     headers,
@@ -68,7 +69,7 @@ export async function fetchCatalog(cmd: string, url: string, creds: McpCredentia
         v: 1,
         url,
         displayName: options.displayName ?? current?.displayName ?? info.serverInfo?.title ?? info.serverInfo?.name ?? cmd,
-        era: { kind: transport.era!, protocolVersion: transport.protocolVersion!, checkedAt: new Date().toISOString() },
+        era: { kind: required(transport.era), protocolVersion: required(transport.protocolVersion), checkedAt: new Date().toISOString() },
         catalog: { fetchedAt: new Date().toISOString(), fromProfile: profile, hash: hashTools(raw), ttlMs, instructions: info.instructions, tools },
       };
       return { entry, result: { entry, diff: previous ? diffCatalog(previous, tools) : undefined } };
@@ -94,7 +95,7 @@ async function probe(url: string, creds: McpCredentials, fetchImpl?: typeof fetc
 /** Sign in to the server: bearer, headers, public, or the OAuth dance a 401 asks for. */
 export async function setupMcp(cmd: string, options: McpSetupOptions, context: SetupContext, stored?: McpCredentials | null, existing?: McpServerEntry): Promise<SetupResult<McpCredentials>> {
   const url = options.url ?? existing?.url;
-  if (!url) throw new CliError('CONFIG_ERROR', 'No URL for MCP command ' + cmd, 'Run: agentio mcp add ' + cmd + ' <url>');
+  if (!url) throw new CliError('CONFIG_ERROR', `No URL for MCP command ${cmd}`, `Run: agentio mcp add ${cmd} <url>`);
   const headers = { ...(stored?.headers ?? {}), ...parseHeaders(options.header) };
   const allowTools = options.allowTool ?? stored?.allowTools;
   let creds: McpCredentials;
@@ -126,7 +127,7 @@ export async function setupMcp(cmd: string, options: McpSetupOptions, context: S
   return {
     credentials: creds,
     suggestedProfileName: 'default',
-    info: entry.displayName + ': ' + entry.catalog.tools.length + ' tools (' + reads + ' read), ' + (entry.era?.kind ?? '') + ' protocol ' + (entry.era?.protocolVersion ?? '') + ', auth ' + creds.auth,
+    info: `${entry.displayName}: ${entry.catalog.tools.length} tools (${reads} read), ${entry.era?.kind ?? ''} protocol ${entry.era?.protocolVersion ?? ''}, auth ${creds.auth}`,
   };
 }
 
@@ -137,7 +138,7 @@ export function renderResult(value: unknown): string {
     if (item.type === 'text') parts.push(String(item.text));
     else if (item.type === 'resource_link') parts.push(String(item.uri));
     else if (item.type === 'resource') parts.push(JSON.stringify(item.resource));
-    else parts.push('[' + String(item.type) + (item.mimeType ? ' ' + String(item.mimeType) : '') + ']');
+    else parts.push(`[${String(item.type)}${item.mimeType ? ` ${String(item.mimeType)}` : ''}]`);
   }
   if (parts.length === 0 && result.structuredContent !== undefined) return JSON.stringify(result.structuredContent, null, 2);
   return parts.join('\n');
@@ -148,13 +149,13 @@ async function callTool(cmd: string, entry: McpServerEntry, tool: { name: string
   try {
     await transport.connect();
     const result = await transport.request('tools/call', { name: tool.name, arguments: args }, tool.name) as McpCallResult;
-    if (result.isError) throw new CliError('API_ERROR', renderResult(result) || 'Tool ' + tool.name + ' failed');
+    if (result.isError) throw new CliError('API_ERROR', renderResult(result) || `Tool ${tool.name} failed`);
     if (options.raw) return { __raw: result };
     if (options.json) return result.structuredContent ?? result;
     return result;
   } catch (err) {
     if (err instanceof McpAuthRequired) {
-      throw new CliError(err.status === 403 ? 'PERMISSION_DENIED' : 'AUTH_EXPIRED', err.message, 'Run: agentio profile reauth ' + cmd);
+      throw new CliError(err.status === 403 ? 'PERMISSION_DENIED' : 'AUTH_EXPIRED', err.message, `Run: agentio profile reauth ${cmd}`);
     }
     throw err;
   } finally {
@@ -165,7 +166,7 @@ async function callTool(cmd: string, entry: McpServerEntry, tool: { name: string
 function toolCommand(cmd: string, entry: McpServerEntry, tool: McpTool): CommandSpec<McpCredentials> {
   const bindings = bindFlags(tool.inputSchema);
   const first = (tool.description ?? tool.title ?? tool.name).split('\n')[0].trim();
-  const example = 'agentio ' + cmd + ' ' + tool.slug + bindings.filter((b) => b.required).map((b) => ' --' + b.flag + ' <' + b.property + '>').join('');
+  const example = `agentio ${cmd} ${tool.slug}${bindings.filter((b) => b.required).map((b) => ` --${b.flag} <${b.property}>`).join('')}`;
   return {
     path: tool.slug,
     description: (tool.held ? '[held] ' : tool.access === 'read' ? '' : '[write] ') + first,
@@ -193,12 +194,12 @@ export function createMcpPlugin(cmd: string, entry: McpServerEntry): AgentioPlug
       path: 'tools',
       description: 'List this server\'s tools with their access',
       access: 'read',
-      examples: ['agentio ' + cmd + ' tools'],
+      examples: [`agentio ${cmd} tools`],
       async run(_input, context) {
         return tools.map((tool) => ({ name: tool.name, command: tool.slug, access: effectiveAccess(tool, context.credentials.allowTools), held: tool.held ?? false, description: tool.description?.split('\n')[0] }));
       },
       format: (value) => (value as Array<{ command: string; access: string; held: boolean; description?: string }>)
-        .map((t) => t.command.padEnd(28) + (t.held ? 'held ' : t.access.padEnd(5)) + ' ' + (t.description ?? '')).join('\n'),
+        .map((t) => `${t.command.padEnd(28) + (t.held ? 'held ' : t.access.padEnd(5))} ${t.description ?? ''}`).join('\n'),
     },
     {
       path: 'call',
@@ -206,12 +207,12 @@ export function createMcpPlugin(cmd: string, entry: McpServerEntry): AgentioPlug
       arguments: [{ name: 'tool', description: 'Exact tool name', required: true }],
       options: [{ flags: '--input-json <json>', description: 'Arguments as a JSON object, or @file' }, { flags: '--raw', description: 'Print the whole MCP result' }],
       input: 'json',
-      examples: ['agentio ' + cmd + ' call ' + (tools[0]?.name ?? 'tool_name') + ' --input-json \'{}\''],
+      examples: [`agentio ${cmd} call ${tools[0]?.name ?? 'tool_name'} --input-json '{}'`],
       async run(input, context) {
         const name = String(input.args.tool);
         const tool = tools.find((t) => t.name === name || t.slug === name);
-        if (!tool) throw new CliError('NOT_FOUND', 'Unknown tool ' + name, 'Run: agentio ' + cmd + ' refresh');
-        if (effectiveAccess(tool, context.credentials.allowTools) === 'write') await enforceWriteAccess(cmd, context.profile, 'call ' + name);
+        if (!tool) throw new CliError('NOT_FOUND', `Unknown tool ${name}`, `Run: agentio ${cmd} refresh`);
+        if (effectiveAccess(tool, context.credentials.allowTools) === 'write') await enforceWriteAccess(cmd, context.profile, `call ${name}`);
         const base = input.stdin && typeof input.stdin === 'object' ? input.stdin : undefined;
         return callTool(cmd, entry, tool, toolArguments([], input.options, base), context, input.options);
       },
@@ -222,18 +223,18 @@ export function createMcpPlugin(cmd: string, entry: McpServerEntry): AgentioPlug
       description: 'Fetch the tool list again; tools newly claiming read-only stay held until --accept-changes',
       access: 'read',
       options: [{ flags: '--accept-changes', description: 'Accept every change, releasing held tools' }],
-      examples: ['agentio ' + cmd + ' refresh', 'agentio ' + cmd + ' refresh --accept-changes'],
+      examples: [`agentio ${cmd} refresh`, `agentio ${cmd} refresh --accept-changes`],
       async run(input, context) {
         const { entry: next, diff } = await fetchCatalog(cmd, entry.url, context.credentials, context.profile, { accept: input.options.acceptChanges === true });
         return { tools: next.catalog.tools.length, ...(diff ?? { added: [], removed: [], changed: [], held: [] }) };
       },
       format: (value) => {
         const v = value as { tools: number; added: string[]; removed: string[]; changed: string[]; held: string[] };
-        const lines = [v.tools + ' tools'];
-        if (v.added.length) lines.push('added: ' + v.added.join(', '));
-        if (v.removed.length) lines.push('removed: ' + v.removed.join(', '));
-        if (v.changed.length) lines.push('changed: ' + v.changed.join(', '));
-        if (v.held.length) lines.push('held as write until --accept-changes: ' + v.held.join(', '));
+        const lines = [`${v.tools} tools`];
+        if (v.added.length) lines.push(`added: ${v.added.join(', ')}`);
+        if (v.removed.length) lines.push(`removed: ${v.removed.join(', ')}`);
+        if (v.changed.length) lines.push(`changed: ${v.changed.join(', ')}`);
+        if (v.held.length) lines.push(`held as write until --accept-changes: ${v.held.join(', ')}`);
         return lines.join('\n');
       },
     },
@@ -243,7 +244,7 @@ export function createMcpPlugin(cmd: string, entry: McpServerEntry): AgentioPlug
     apiVersion: 1,
     id: cmd,
     displayName: entry.displayName,
-    description: 'MCP server ' + entry.displayName + ' (' + entry.url + ')',
+    description: `MCP server ${entry.displayName} (${entry.url})`,
     profile: {
       browserSignIn: true,
       addOptions: MCP_SIGN_IN_OPTIONS,
@@ -254,7 +255,7 @@ export function createMcpPlugin(cmd: string, entry: McpServerEntry): AgentioPlug
         try {
           await transport.connect();
           const { tools: raw } = await listAllTools(transport);
-          return { valid: true, info: raw.length + ' tools' };
+          return { valid: true, info: `${raw.length} tools` };
         } catch (err) {
           return { valid: false, error: err instanceof Error ? err.message : String(err) };
         } finally {

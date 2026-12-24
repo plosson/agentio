@@ -1,5 +1,5 @@
-import * as fs from 'fs';
-import * as path from 'path';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { assertTestWritable, configDir } from '../vault/pointer';
 import {
   checkForUpdate,
@@ -52,7 +52,7 @@ function writeLastCheck(time: number): void {
   const file = statePath();
   assertTestWritable(file, 'update state');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ lastCheck: time }) + '\n');
+  fs.writeFileSync(file, `${JSON.stringify({ lastCheck: time })}\n`);
 }
 
 /** Takes the update lock, or returns false when another process holds it. */

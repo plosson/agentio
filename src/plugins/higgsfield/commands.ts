@@ -1,5 +1,5 @@
-import { Command } from 'commander';
-import { randomUUID } from 'crypto';
+import type { Command } from 'commander';
+import { randomUUID } from 'node:crypto';
 import { createClientGetter } from '../../utils/client-factory';
 import { addExamples } from '../../utils/command-tree';
 import { CliError, handleError } from '../../utils/errors';

@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { getValidTokens } from '../profile-tokens';
 import { createGoogleAuth } from '../token-manager';
 import { createProfileCommands } from '../../../utils/profile-commands';
@@ -7,7 +7,6 @@ import { googleSnakeSetup } from '../shared';
 import { GTasksClient } from './client';
 import {
   printGTasksList,
-  printGTaskList,
   printGTaskListCreated,
   printGTaskListDeleted,
   printGTasks,

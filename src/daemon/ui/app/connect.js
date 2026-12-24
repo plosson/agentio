@@ -67,7 +67,8 @@ function connectPanel(tab) {
 function connectLive(connected) {
   if (state.pending.length) {
     const now = Date.now();
-    const seen = state.ui.seenRequests || (state.ui.seenRequests = new Set());
+    state.ui.seenRequests ||= new Set();
+    const seen = state.ui.seenRequests;
     const rows = state.pending.map((req) => {
       const fresh = !seen.has(req.userCode);
       seen.add(req.userCode);
@@ -94,7 +95,7 @@ ACTIONS['connect-tab'] = (el) => {
   state.ui.connectTab = tab;
   const seg = el.closest('.seg');
   seg.dataset.on = tab;
-  seg.querySelectorAll('[role="tab"]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  for (const b of seg.querySelectorAll('[role="tab"]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   seg.parentElement.querySelector('.connect-panel').innerHTML = connectPanel(tab).__html;
 };
 
@@ -108,7 +109,7 @@ ACTIONS['connect-close'] = () => { state.ui.connectOpen = false; render(); };
 const WAIT_POLL_MS = 3000;
 let waitPoll = null;
 
-function syncWaiting() {
+export function syncWaiting() {
   const waiting = Boolean(document.querySelector('[data-waiting], .request'));
   if (waiting && !waitPoll) waitPoll = setInterval(pollWaiting, WAIT_POLL_MS);
   if (!waiting && waitPoll) { clearInterval(waitPoll); waitPoll = null; }

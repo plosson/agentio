@@ -1,4 +1,4 @@
-import { Command, type Option } from 'commander';
+import type { Command, Option } from 'commander';
 import { outputOf, type JsonEvents } from './output';
 
 export interface OptionInfo {

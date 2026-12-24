@@ -40,13 +40,13 @@ function readValue(afterEquals: string, fail: (reason: string) => CliError): str
 
   let value = '';
   for (let i = 1; i < rest.length; i++) {
-    const char = rest[i]!;
+    const char = rest[i];
     if (char === quote) {
       if (!/^(\s*|\s+#.*)$/.test(rest.slice(i + 1))) throw fail('text after the closing quote');
       return value;
     }
     if (quote === '"' && char === '\\' && i + 1 < rest.length) {
-      const next = rest[++i]!;
+      const next = rest[++i];
       value += ESCAPES[next] ?? `\\${next}`;
       continue;
     }

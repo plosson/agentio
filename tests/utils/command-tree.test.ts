@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { describe, expect, it, test } from 'bun:test';
 import { Command } from 'commander';
 import { addJsonOption } from '../../src/utils/output';
@@ -51,11 +52,11 @@ describe('command-tree', () => {
     svc.command('send').option('--json [file]', 'Block Kit input');
     addJsonOption(program.command('login'), 'events', { progress: ['code'], success: ['approved'] });
     const byPath = Object.fromEntries(collectCommands(program, 'agentio').map((c) => [c.fullPath, c]));
-    expect(byPath['agentio svc list']!.output).toBe('json');
-    expect(byPath['agentio svc send']!.output).toBe('text');
-    expect(byPath['agentio login']!.output).toBe('events');
-    expect(byPath['agentio login']!.events).toEqual({ progress: ['code'], success: ['approved'] });
-    expect(byPath['agentio svc list']!.events).toBeUndefined();
+    expect(byPath['agentio svc list'].output).toBe('json');
+    expect(byPath['agentio svc send'].output).toBe('text');
+    expect(byPath['agentio login'].output).toBe('events');
+    expect(byPath['agentio login'].events).toEqual({ progress: ['code'], success: ['approved'] });
+    expect(byPath['agentio svc list'].events).toBeUndefined();
   });
   test('options whose parser collects values are repeatable; others are not', () => {
     const program = new Command('agentio');
@@ -69,7 +70,7 @@ describe('command-tree', () => {
       .option('--names <list>', 'comma splitter', (v: string) => v.split(','))
       .option('--odd <v>', 'throws a non-Error', () => { throw 'nope'; })
       .option('--flag', 'switch');
-    const go = collectCommands(program, 'agentio').find((c) => c.fullPath === 'agentio svc go')!;
+    const go = required(collectCommands(program, 'agentio').find((c) => c.fullPath === 'agentio svc go'));
     const repeatable = Object.fromEntries(go.options.map((o) => [o.long, o.repeatable]));
     expect(repeatable).toEqual({ '--to': true, '--group': true, '--limit': false, '--mode': false, '--plain': false, '--tags': false, '--names': false, '--odd': false, '--flag': false });
   });

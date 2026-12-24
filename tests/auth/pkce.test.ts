@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { createPkcePair } from '../../src/auth/pkce';
 
 test('the challenge is the S256 of the verifier, and pairs never repeat', () => {

@@ -1,6 +1,7 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { existsSync, readdirSync } from 'fs';
-import { dirname } from 'path';
+import { existsSync, readdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { withTempVault } from '../helpers/vault';
 import { lockVault, unlockVault } from '../../src/vault/vault';
 import { saveProfile } from '../../src/config/profile-store';
@@ -267,16 +268,16 @@ describe('pairing', () => {
     const started = await start(manager, 'new');
     expect(started.status).toBe(202);
     expect((await poll(manager, 'new')).body).toEqual({ state: 'waiting', qr: 'QR-SECRET-1' });
-    current!.rotate('QR-SECRET-2');
+    required(current).rotate('QR-SECRET-2');
     expect((await poll(manager, 'new')).body).toEqual({ state: 'waiting', qr: 'QR-SECRET-2' });
 
-    await current!.link('+33600000001');
+    await required(current).link('+33600000001');
     await whenPairingEnds('fakechat', 'new');
     expect((await poll(manager, 'new')).body).toEqual({ state: 'paired', account: '+33600000001' });
     const credentials = await getCredentials<Record<string, string>>('fakechat', 'new');
-    expect(Object.keys(credentials!)).toEqual([STORE_KEY_FIELD]);
+    expect(Object.keys(required(credentials))).toEqual([STORE_KEY_FIELD]);
     // The store the pairing wrote to is the one the vault's key opens.
-    const store = await openStore('fakechat', 'new', credentials![STORE_KEY_FIELD]);
+    const store = await openStore('fakechat', 'new', required(credentials)[STORE_KEY_FIELD]);
     expect(await store.get('generation')).toBe('new');
     store.close();
     expect(sessionStatus('fakechat', 'new').state).toBe('open');
@@ -287,7 +288,7 @@ describe('pairing', () => {
     try {
       await start(manager, 'new');
       await poll(manager, 'new');
-      await current!.link('+33600000001');
+      await required(current).link('+33600000001');
       await whenPairingEnds('fakechat', 'new');
       expect(log.mock.calls.flat().join('\n')).not.toContain('QR-SECRET');
     } finally {
@@ -305,7 +306,7 @@ describe('pairing', () => {
     expect((await start(scoped, 'a')).status).toBe(403);
     expect(current).toBeNull();
     expect((await start(scoped, 'fresh')).status).toBe(202);
-    await current!.link('+1');
+    await required(current).link('+1');
     await whenPairingEnds('fakechat', 'fresh');
     expect((await call('/v1/sessions/fakechat/fresh', scoped)).status).toBe(200);
   });
@@ -326,7 +327,7 @@ describe('pairing', () => {
 
   test('an expired pairing records nothing and leaves no store behind', async () => {
     await start(manager, 'new');
-    current!.expire();
+    required(current).expire();
     await whenPairingEnds('fakechat', 'new');
     expect((await poll(manager, 'new')).body).toEqual({ state: 'expired' });
     expect(await getCredentials('fakechat', 'new')).toBeNull();
@@ -352,10 +353,10 @@ describe('pairing', () => {
     await start(owner, 'a');
     // The old session stops while the new account is linked.
     expect(stops).toEqual(['a']);
-    await current!.link('+33600000002');
+    await required(current).link('+33600000002');
     await whenPairingEnds('fakechat', 'a');
     const after = await getCredentials<Record<string, string>>('fakechat', 'a');
-    expect(after![STORE_KEY_FIELD]).not.toBe(before![STORE_KEY_FIELD]);
+    expect(required(after)[STORE_KEY_FIELD]).not.toBe(required(before)[STORE_KEY_FIELD]);
     const res = await call('/v1/sessions/fakechat/a/echo', owner, { method: 'POST', body: {} });
     expect(await res.json()).toEqual({ profile: 'a', generation: 'new' });
     // Nothing set aside is left over.
@@ -364,7 +365,7 @@ describe('pairing', () => {
 
   test('pairing an existing profile again that fails gives it back its old store and session', async () => {
     await start(owner, 'a');
-    current!.expire();
+    required(current).expire();
     await whenPairingEnds('fakechat', 'a');
     const res = await call('/v1/sessions/fakechat/a/echo', owner, { method: 'POST', body: {} });
     expect(await res.json()).toEqual({ profile: 'a', generation: 'old' });
@@ -384,7 +385,7 @@ describe('pairing', () => {
   test('a link that lands once the vault is locked is logged out rather than kept', async () => {
     await start(owner, 'new');
     lockVault();
-    await current!.link('+1');
+    await required(current).link('+1');
     await whenPairingEnds('fakechat', 'new');
     expect(stops).toEqual(['new:logout']);
     await stopSessions();
@@ -424,7 +425,7 @@ describe('pairing', () => {
 
   test('a pairing asked for read-only records a read-only profile', async () => {
     expect((await start(owner, 'new', { readOnly: true })).status).toBe(202);
-    await current!.link('+1');
+    await required(current).link('+1');
     await whenPairingEnds('fakechat', 'new');
     expect(await (await call('/v1/sessions/fakechat/new', owner)).json()).toMatchObject({ readOnly: true });
     expect((await start(owner, 'other', { readOnly: 'yes' })).status).toBe(400);

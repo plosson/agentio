@@ -1,6 +1,5 @@
-import { Command } from 'commander';
-import { writeFile, readFile } from 'fs/promises';
-import { createGoogleAuth } from '../token-manager';
+import type { Command } from 'commander';
+import { writeFile, readFile } from 'node:fs/promises';
 import { createProfileCommands } from '../../../utils/profile-commands';
 import { addProfileWithSetup } from '../../profile-host';
 import { createClientGetter } from '../../../utils/client-factory';

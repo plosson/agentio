@@ -16,7 +16,7 @@ export function printRssArticleList(articles: RssArticle[], feedName: string): v
     if (article.link) console.log(`    Link: ${article.link}`);
     if (article.description) {
       const snippet = article.description.length > 150
-        ? article.description.substring(0, 150) + '...'
+        ? `${article.description.substring(0, 150)}...`
         : article.description;
       console.log(`    > ${snippet}`);
     }

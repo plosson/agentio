@@ -57,7 +57,7 @@ export function printGTasks(tasks: GTask[], nextPageToken?: string): void {
     console.log(`    ID: ${task.id}`);
     console.log(`    Status: ${task.status}`);
     if (task.notes) {
-      const preview = task.notes.length > 60 ? task.notes.slice(0, 60) + '...' : task.notes;
+      const preview = task.notes.length > 60 ? `${task.notes.slice(0, 60)}...` : task.notes;
       console.log(`    > ${preview}`);
     }
     console.log('');

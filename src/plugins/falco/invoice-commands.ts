@@ -1,4 +1,5 @@
-import { Command } from 'commander';
+import { required } from '../../utils/required';
+import type { Command } from 'commander';
 import { readFile } from 'node:fs/promises';
 import { addExamples } from '../../utils/command-tree';
 import { CliError, handleError } from '../../utils/errors';
@@ -28,7 +29,30 @@ function leaf(parent: Command, name: string, description: string): Command {
   return addJsonOption(parent.command(name).description(description).option('--profile <name>', PROFILE_OPTION));
 }
 
-function run(action: (args: string[], options: Record<string, any>) => Promise<void>) {
+interface CommandOptions {
+  cc?: string;
+  comment?: string;
+  creditNote?: boolean;
+  customer?: string;
+  date?: string;
+  dryRun?: boolean;
+  due?: string;
+  dueIn?: string;
+  email?: boolean;
+  footer?: string;
+  from?: string;
+  json?: boolean;
+  line?: string[];
+  lines?: string;
+  message?: string;
+  peppol?: boolean;
+  po?: string;
+  profile?: string;
+  to?: string;
+  vatIncluded?: boolean;
+}
+
+function run(action: (args: string[], options: CommandOptions) => Promise<void>) {
   return async (...received: unknown[]) => {
     const command = received[received.length - 1] as Command;
     try {
@@ -78,9 +102,9 @@ export function parseLineOption(value: string, number: number): LineInput {
   if (!label) throw new CliError('INVALID_PARAMS', `--line ${number} has no label`);
   return {
     label,
-    quantity: parseFixed(quantity!, `Line ${number} quantity`),
-    unitPrice: parseFixed(price!, `Line ${number} unit price`),
-    vatPercent: parseFixed(vat!, `Line ${number} VAT %`),
+    quantity: parseFixed(quantity, `Line ${number} quantity`),
+    unitPrice: parseFixed(price, `Line ${number} unit price`),
+    vatPercent: parseFixed(vat, `Line ${number} VAT %`),
   };
 }
 
@@ -114,9 +138,9 @@ export function parseLinesJson(text: string): LineInput[] {
       label,
       details: typeof line.details === 'string' && line.details ? line.details : undefined,
       unit: typeof line.unit === 'string' && line.unit ? line.unit : undefined,
-      quantity: number('quantity', true)!,
-      unitPrice: number('unitPrice', true)!,
-      vatPercent: number('vat', true)!,
+      quantity: required(number('quantity', true)),
+      unitPrice: required(number('unitPrice', true)),
+      vatPercent: required(number('vat', true)),
       discountPercent: number('discount', false),
     };
   });
@@ -150,15 +174,15 @@ async function resolveCustomer(client: FalcoClient, ref: string): Promise<Billin
   const vat = normalizeVat(ref);
   if (/^[A-Z]{2}\d{8,12}$/.test(vat)) {
     const hits = (await client.searchCustomers({ vat })).filter((c) => normalizeVat(String(c.VatNumber ?? '')) === vat);
-    if (hits.length === 1) return hits[0]!;
+    if (hits.length === 1) return hits[0];
     if (hits.length > 1) throw ambiguous(ref, hits);
   }
   const all = await client.listAllCustomers(ref);
   const needle = ref.toLowerCase();
   const exact = all.filter((c) => String(c.Name ?? '').toLowerCase() === needle);
-  if (exact.length === 1) return exact[0]!;
+  if (exact.length === 1) return exact[0];
   const partial = all.filter((c) => String(c.Name ?? '').toLowerCase().includes(needle));
-  if (exact.length === 0 && partial.length === 1) return partial[0]!;
+  if (exact.length === 0 && partial.length === 1) return partial[0];
   if (exact.length > 1 || partial.length > 1) throw ambiguous(ref, exact.length > 1 ? exact : partial);
   throw new CliError('NOT_FOUND', `No customer matches "${ref}"`, 'Run: agentio falco customers list');
 }
@@ -258,7 +282,7 @@ export function registerInvoiceCommands(invoices: Command): void {
       .action(
         run(async ([id], options) => {
           const { client } = await getFalcoClient(options.profile);
-          const document = await client.getBillingDocument(id!);
+          const document = await client.getBillingDocument(id);
           if (options.json) return writeJson(document);
           printDocument(document);
         }),
@@ -275,11 +299,11 @@ export function registerInvoiceCommands(invoices: Command): void {
         run(async ([id], options) => {
           const { client, profile } = await getFalcoClient(options.profile);
           await enforceWriteAccess('falco', profile, 'delete a draft');
-          const document = await client.getBillingDocument(id!);
+          const document = await client.getBillingDocument(id);
           if (document.Status !== 'Draft') {
             throw new CliError('INVALID_PARAMS', `Document ${id} is ${document.Status}, not a draft; only drafts can be deleted`);
           }
-          await client.deleteBillingDocument(id!);
+          await client.deleteBillingDocument(id);
           if (options.json) return writeJson({ deleted: id });
           console.log(`Deleted draft ${id}`);
         }),
@@ -298,7 +322,7 @@ export function registerInvoiceCommands(invoices: Command): void {
       .option('--cc <addresses>', 'Other email addresses, comma-separated (default: the customer\'s)')
       .option('--message <text>', 'Email text (default: the organization\'s template)')
       .option('--dry-run', 'Show the number and reference it would get, without sending')
-      .action(run(async ([id], options) => runSend(id!, options))),
+      .action(run(async ([id], options) => runSend(id, options))),
     `Examples:
 
   # see the number it would get
@@ -315,7 +339,7 @@ export function registerInvoiceCommands(invoices: Command): void {
   );
 }
 
-async function readLines(options: Record<string, any>, source: BillingDocumentDetails | null): Promise<LineInput[]> {
+async function readLines(options: CommandOptions, source: BillingDocumentDetails | null): Promise<LineInput[]> {
   const lines: LineInput[] = (options.line ?? []).map((value: string, i: number) => parseLineOption(value, i + 1));
   if (options.lines) {
     const text = options.lines === '-' ? await readStdinRaw() : await readFile(options.lines, 'utf8').catch(() => {
@@ -329,7 +353,7 @@ async function readLines(options: Record<string, any>, source: BillingDocumentDe
   return lines;
 }
 
-async function runCreate(options: Record<string, any>): Promise<void> {
+async function runCreate(options: CommandOptions): Promise<void> {
   const kind: SalesDocumentKind = options.creditNote ? 'credit-note' : 'invoice';
   const date = options.date ? parseDay(options.date, '--date') : today();
   if (options.due && options.dueIn) throw new CliError('INVALID_PARAMS', 'Give --due or --due-in, not both');
@@ -396,7 +420,7 @@ function emailList(value: string | undefined): string {
     .join(';');
 }
 
-async function runSend(id: string, options: Record<string, any>): Promise<void> {
+async function runSend(id: string, options: CommandOptions): Promise<void> {
   const { client, profile } = await getFalcoClient(options.profile);
   if (!options.dryRun) await enforceWriteAccess('falco', profile, 'send an invoice');
 

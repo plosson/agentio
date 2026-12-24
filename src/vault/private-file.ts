@@ -1,5 +1,5 @@
-import { open, rename, unlink } from 'fs/promises';
-import { randomBytes } from 'crypto';
+import { open, rename, unlink } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 
 /**
  * Writes `data` to `path` so that only the owner can ever read it, and a crash

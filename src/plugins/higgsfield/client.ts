@@ -1,7 +1,7 @@
-import { createWriteStream, existsSync, mkdirSync } from 'fs';
-import { dirname } from 'path';
-import { Readable } from 'stream';
-import { pipeline } from 'stream/promises';
+import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { ServiceClient, ValidationResult } from '../../types/service';
 import { CliError, type ErrorCode } from '../../utils/errors';
 import { REQUEST_STATES, type HiggsfieldCredentials, type RequestStatus, type SubmitResponse, type UploadTicket } from './types';

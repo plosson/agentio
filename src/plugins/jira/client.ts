@@ -68,7 +68,7 @@ interface RawIssue {
 }
 
 export function mapUser(user: RawUser | null | undefined): JiraUser | undefined {
-  if (!user || !user.accountId) return undefined;
+  if (!user?.accountId) return undefined;
   return {
     accountId: user.accountId,
     displayName: user.displayName ?? '',

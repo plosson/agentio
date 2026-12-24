@@ -71,7 +71,7 @@ test.skipIf(!available)('closing the real sign-in window ends setup without wait
 
 test.skipIf(!available)('a callback on a different origin is not accepted as a Picsi session', async () => {
   const other = provider({ code: 0, data: { token: TOKEN } }, 'text/plain');
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null, { status: 302, headers: { location: other.origin + '/user/callback' } }) });
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null, { status: 302, headers: { location: `${other.origin}/user/callback` } }) });
   servers.push(server);
   try { await capturePicsiSignIn({ origin: `http://127.0.0.1:${server.port}`, headless: true, timeoutMs: 1200 }); throw new Error('expected timeout'); }
   catch (error) {

@@ -1,6 +1,6 @@
-import { mkdtemp, rm } from 'fs/promises';
-import { constants, tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { constants, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { CliError } from './errors';
 
 /** A vendor CLI agentio runs with a profile's credentials; never installed by agentio. */

@@ -54,8 +54,8 @@ export function registerGitHubVaultSecretCommands(program: Command): void {
           console.log(`\nInstalled AGENTIO_KEY and AGENTIO_CONFIG to ${repo}`);
           console.log('\nIn your GitHub Actions workflow, use:');
           console.log('  env:');
-          console.log('    AGENTIO_KEY: ${{ secrets.AGENTIO_KEY }}');
-          console.log('    AGENTIO_CONFIG: ${{ secrets.AGENTIO_CONFIG }}');
+          console.log(`    AGENTIO_KEY: \${{ secrets.AGENTIO_KEY }}`);
+          console.log(`    AGENTIO_CONFIG: \${{ secrets.AGENTIO_CONFIG }}`);
         } catch (error) {
           handleError(error);
         }

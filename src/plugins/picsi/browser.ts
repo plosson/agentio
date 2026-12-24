@@ -1,7 +1,8 @@
-import { access, mkdtemp, readFile, rm } from 'fs/promises';
-import { constants } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { required } from '../../utils/required';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { CliError } from '../../utils/errors';
 import { parseSessionToken, PICSI_URL } from './client';
 
@@ -16,7 +17,7 @@ export function parsePicsiCallback(body: string): string {
   } catch {
     throw new CliError('AUTH_FAILED', 'Could not read the Picsi sign-in response', IMPORT_SESSION);
   }
-  if (!response || response.code !== 0) throw new CliError('AUTH_FAILED', 'Picsi sign-in was refused or did not complete', 'Try signing in again');
+  if (response?.code !== 0) throw new CliError('AUTH_FAILED', 'Picsi sign-in was refused or did not complete', 'Try signing in again');
   try { return parseSessionToken(response.data?.token); }
   catch { throw new CliError('AUTH_FAILED', 'Picsi did not return a valid session', IMPORT_SESSION); }
 }
@@ -35,11 +36,16 @@ export async function findPicsiBrowser(): Promise<string | undefined> {
   }
 }
 
-type BrowserEvent = { method: string; params: Record<string, any>; sessionId?: string };
+type TargetInfo = { type: string; targetId: string };
+type BrowserEvent = { sessionId?: string } & (
+  | { method: 'Target.attachedToTarget'; params: { targetInfo: TargetInfo; sessionId: string } }
+  | { method: 'Target.targetDestroyed'; params: { targetId: string } }
+  | { method: 'Fetch.requestPaused'; params: { requestId: string; request: { url: string } } }
+);
 
 class BrowserConnection {
   private nextId = 0;
-  private readonly pending = new Map<number, { resolve(value: any): void; reject(error: unknown): void }>();
+  private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: unknown): void }>();
   onEvent: (event: BrowserEvent) => void = () => {};
 
   constructor(private readonly socket: WebSocket, signal: AbortSignal) {
@@ -55,7 +61,10 @@ class BrowserConnection {
     signal.addEventListener('abort', () => this.rejectPending(signal.reason), { once: true });
   }
 
-  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<any> {
+  send(method: 'Target.getTargets'): Promise<{ targetInfos: TargetInfo[] }>;
+  send(method: 'Fetch.getResponseBody', params: { requestId: string }, sessionId?: string): Promise<{ body: string; base64Encoded: boolean }>;
+  send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const id = ++this.nextId;
       this.pending.set(id, { resolve, reject });
@@ -108,7 +117,7 @@ export async function capturePicsiSignIn(options: SignInOptions = {}): Promise<s
   try {
     browser = Bun.spawn([executable,
       '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-extensions', '--disable-sync',
-      '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--user-data-dir=' + folder, ...(options.headless ? ['--headless=new'] : []), 'about:blank',
+      '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${folder}`, ...(options.headless ? ['--headless=new'] : []), 'about:blank',
     ], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
     void browser.exited.then(() => { if (!closing) fail(new CliError('AUTH_FAILED', 'The Picsi sign-in window was closed before sign-in completed', IMPORT_SESSION)); });
     let portInfo = '';
@@ -131,10 +140,10 @@ export async function capturePicsiSignIn(options: SignInOptions = {}): Promise<s
     let signInTarget: string | undefined;
     const handle = async ({ method, params, sessionId }: BrowserEvent): Promise<void> => {
       if (method === 'Target.attachedToTarget') {
-        const attached = params.sessionId as string;
+        const attached = params.sessionId;
         if (params.targetInfo.type !== 'page') { await protocol.send('Runtime.runIfWaitingForDebugger', {}, attached); return; }
         const ready = (async () => {
-          await protocol.send('Fetch.enable', { patterns: [{ urlPattern: origin + '/user/callback*', requestStage: 'Response' }] }, attached);
+          await protocol.send('Fetch.enable', { patterns: [{ urlPattern: `${origin}/user/callback*`, requestStage: 'Response' }] }, attached);
           await protocol.send('Runtime.runIfWaitingForDebugger', {}, attached);
           return attached;
         })();
@@ -162,12 +171,12 @@ export async function capturePicsiSignIn(options: SignInOptions = {}): Promise<s
     await protocol.send('Target.setDiscoverTargets', { discover: true });
     await protocol.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     const targets = await protocol.send('Target.getTargets');
-    const targetId = targets.targetInfos.find((target: any) => target.type === 'page')?.targetId;
+    const targetId = targets.targetInfos.find((target) => target.type === 'page')?.targetId;
     if (!targetId) throw new CliError('AUTH_FAILED', 'Could not open the Picsi sign-in window', IMPORT_SESSION);
     signInTarget = targetId;
     while (!sessions.has(targetId)) { signal.throwIfAborted(); await Bun.sleep(10); }
-    const sessionId = await sessions.get(targetId)!;
-    await protocol.send('Page.navigate', { url: origin + '/user/login' }, sessionId);
+    const sessionId = await required(sessions.get(targetId));
+    await protocol.send('Page.navigate', { url: `${origin}/user/login` }, sessionId);
     await options.onReady?.({ close: async () => { await protocol.send('Target.closeTarget', { targetId }); } });
     return await result;
   } catch (error) {

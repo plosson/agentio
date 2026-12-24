@@ -1,6 +1,6 @@
-import { existsSync, statSync } from 'fs';
-import { mkdir, writeFile } from 'fs/promises';
-import { basename, dirname, join, resolve, sep } from 'path';
+import { existsSync, statSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { CliError } from '../../utils/errors';
 import type { WhatsAppClient } from './client';
 import { mediaFileName, safeFileName } from './records';

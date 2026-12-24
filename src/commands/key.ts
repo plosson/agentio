@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { handleError, CliError } from '../utils/errors';
 import { addExamples } from '../utils/command-tree';
 import {

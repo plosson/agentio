@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile, readFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { chmodSync, existsSync, lstatSync, statSync, symlinkSync } from 'fs';
-import { join } from 'path';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, lstatSync, statSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   loadVault,
   saveVault,
@@ -86,7 +86,7 @@ describe('vault', () => {
     process.env.AGENTIO_PASSPHRASE = 'pw';
     await writePointer(vaultFile);
     await saveVault({ version: 1, config: { profiles: {} }, credentials: {} });
-    expect(existsSync(vaultFile + '.tmp')).toBe(false);
+    expect(existsSync(`${vaultFile}.tmp`)).toBe(false);
   });
 
   test('a save leaves the vault readable by the owner only, whatever was there, and follows no symlink', async () => {
@@ -95,7 +95,7 @@ describe('vault', () => {
     // A leftover temp file from an older version, planted as a symlink: never followed.
     const victim = join(tempHome, 'victim');
     await writeFile(victim, 'precious');
-    symlinkSync(victim, vaultFile + '.tmp');
+    symlinkSync(victim, `${vaultFile}.tmp`);
     await writeFile(vaultFile, 'stale', { mode: 0o644 });
     chmodSync(vaultFile, 0o644);
     await saveVault({ version: 1, config: { profiles: {} }, credentials: {} });
@@ -160,7 +160,7 @@ describe('vault', () => {
     const bytes = Buffer.from(good.slice(VAULT_PREFIX.length), 'base64');
     const hugeCost = Buffer.from(bytes);
     hugeCost[0] = 40;
-    for (const broken of [VAULT_PREFIX, VAULT_PREFIX + 'YWJj', VAULT_PREFIX + hugeCost.toString('base64')]) {
+    for (const broken of [VAULT_PREFIX, `${VAULT_PREFIX}YWJj`, VAULT_PREFIX + hugeCost.toString('base64')]) {
       clearVaultCache();
       await writeFile(vaultFile, broken);
       await expect(loadVault()).rejects.toMatchObject({ code: 'VAULT_CORRUPT' });

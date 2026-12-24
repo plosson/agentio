@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { Command } from 'commander';
 import { createProgram } from '../../src/cli';
@@ -17,7 +18,7 @@ class StopParse extends Error {}
 
 const spies: Array<{ mockRestore(): void }> = [];
 afterEach(() => {
-  while (spies.length) spies.pop()!.mockRestore();
+  while (spies.length) required(spies.pop()).mockRestore();
 });
 
 /** Parse argv against the real program and capture the profile handed to requireProfile. */

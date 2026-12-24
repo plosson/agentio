@@ -4,7 +4,7 @@ import { findServicePlugin } from '../../src/plugins/registry';
 import type { RegisteredServicePlugin } from '../../src/plugins/types';
 
 /** A minimal in-tree plugin whose describe hook returns whatever the test needs. */
-function plugin(describe?: (credentials: any) => unknown, brandUrl?: string): RegisteredServicePlugin {
+function plugin(describe?: (credentials: object) => unknown, brandUrl?: string): RegisteredServicePlugin {
   return {
     apiVersion: 1,
     id: 'fake',

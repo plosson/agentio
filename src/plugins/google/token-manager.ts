@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import { OAuth2Client } from 'google-auth-library';
 import { GOOGLE_OAUTH_CONFIG } from '../../config/credentials';
 import type { OAuthTokens } from './tokens';
@@ -13,7 +14,7 @@ export async function refreshGoogleAccessToken(tokens: OAuthTokens): Promise<OAu
 
   const { credentials } = await oauth2Client.refreshAccessToken();
   return {
-    access_token: credentials.access_token!,
+    access_token: required(credentials.access_token, 'access token in Google response'),
     refresh_token: credentials.refresh_token || tokens.refresh_token,
     expiry_date: credentials.expiry_date || undefined,
     token_type: credentials.token_type || 'Bearer',

@@ -1,6 +1,6 @@
 /** Submitting, waiting for and saving generation requests, written against a client so tests can use a fake API. */
-import { existsSync, statSync } from 'fs';
-import { basename, dirname, extname, join, resolve } from 'path';
+import { existsSync, statSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { readPluginCache, writePluginCache } from '../../config/plugin-cache';
 import { CliError } from '../../utils/errors';
 import { HiggsfieldApiError, type HiggsfieldClient } from './client';

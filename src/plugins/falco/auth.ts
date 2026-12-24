@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import type { SetupContext } from '../../plugin-sdk';
 import { CliError } from '../../utils/errors';
 import { FALCO_CODE_INPUT } from './setup-questions';
@@ -38,10 +39,10 @@ function requireTokens(raw: Partial<RawTokens>): FalcoTokens {
     );
   }
   return {
-    accessToken: raw.access_token!,
-    refreshToken: raw.refresh_token!,
-    expiresIn: raw.expires_in!,
-    refreshTokenExpiresIn: raw.refresh_token_expires_in!,
+    accessToken: required(raw.access_token),
+    refreshToken: required(raw.refresh_token),
+    expiresIn: required(raw.expires_in),
+    refreshTokenExpiresIn: required(raw.refresh_token_expires_in),
   };
 }
 

@@ -39,6 +39,8 @@
     "dev": "AGENTIO_HOME=.dev-home bun run src/index.ts",
     "build": "bun build src/index.ts --outdir dist --target bun --external better-sqlite3",
     "build:native": "bun run scripts/build-native.ts",
+    "lint": "biome lint --diagnostic-level=error",
+    "format": "biome format --write",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "bun test --timeout 30000"
   },
@@ -46,6 +48,7 @@
     "bun": ">=1.0.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@types/bun": "latest",
     "@types/node": "^25.0.3",
     "@types/turndown": "5.0.6",

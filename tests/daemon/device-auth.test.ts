@@ -39,7 +39,7 @@ describe('device auth', () => {
     const { userCode } = startDeviceAuth('MacBook Pro', Date.now(), { from: '198.51.100.4' } as never, '203.0.113.66');
     const view = await describeDeviceAuth(userCode);
     expect(view.from).toBe('203.0.113.66');
-    expect((await listDeviceAuth())[0]!.from).toBe('203.0.113.66');
+    expect((await listDeviceAuth())[0].from).toBe('203.0.113.66');
     // Without a known address it says so rather than nothing.
     const unknown = startDeviceAuth('box');
     expect((await describeDeviceAuth(unknown.userCode)).from).toBe('unknown');

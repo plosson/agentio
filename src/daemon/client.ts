@@ -1,7 +1,8 @@
-import { readFileSync, unlinkSync } from 'fs';
-import { mkdir } from 'fs/promises';
+import { required } from '../utils/required';
+import { readFileSync, unlinkSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { writePrivateFile } from '../vault/private-file';
-import { join } from 'path';
+import { join } from 'node:path';
 import { assertTestWritable, configDir } from '../vault/pointer';
 import { absentAsOutcome, hub, hubCall, hubDownload, isRemoteMode, remoteToken, type HubCallOptions, type HubFile } from '../auth/remote';
 import { CliError } from '../utils/errors';
@@ -32,7 +33,7 @@ export async function recordDaemon(record: DaemonRecord): Promise<void> {
   const path = daemonRecordPath();
   assertTestWritable(path, 'daemon record');
   await mkdir(configDir(), { recursive: true, mode: 0o700 });
-  await writePrivateFile(path, JSON.stringify(record) + '\n');
+  await writePrivateFile(path, `${JSON.stringify(record)}\n`);
 }
 
 /** Remove the record, but only when it is this daemon's: a later one may have replaced it. */
@@ -106,7 +107,7 @@ export async function getDaemonHealth(url: string = localDaemonUrl()): Promise<H
  * nothing to fall back to.
  */
 export function sessionTarget(): { url: string; token: string; remote: boolean } {
-  if (isRemoteMode()) return { url: hub().url, token: remoteToken()!, remote: true };
+  if (isRemoteMode()) return { url: hub().url, token: required(remoteToken()), remote: true };
   const local = localDaemon();
   if (!local) throw daemonDownError();
   return { ...local, remote: false };

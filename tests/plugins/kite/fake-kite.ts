@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 /**
  * An in-process Kite server for tests, on 127.0.0.1 with a random port. It
  * answers every route the plugin uses with Kite's status codes and error
@@ -237,7 +238,7 @@ export class FakeKite {
   private async handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const rawBody = await req.text();
-    let body: unknown = undefined;
+    let body: unknown ;
     if (rawBody) {
       try { body = JSON.parse(rawBody); } catch { body = rawBody; }
     }
@@ -264,7 +265,7 @@ export class FakeKite {
 
   private route(r: LoggedRequest): Response {
     const { method, path } = r;
-    const b = (r.body ?? {}) as Record<string, any>;
+    const b = (r.body ?? {}) as RequestBody;
 
     if (method === 'POST' && path === '/api/auth/device') return this.deviceStart(b);
     if (method === 'POST' && path === '/api/auth/device/token') return this.devicePoll(b);
@@ -293,7 +294,7 @@ export class FakeKite {
     }
     let m = /^\/api\/artifacts\/by-slug\/([^/]+)$/.exec(path);
     if (m && method === 'GET') {
-      const doc = [...this.docs.values()].find((d) => d.slug === decodeURIComponent(m![1]));
+      const doc = [...this.docs.values()].find((d) => d.slug === decodeURIComponent(required(m)[1]));
       if (!doc || !this.canRead(doc, me)) return err(404, 'not_found', 'No such artifact.');
       if (this.expired(doc)) return err(410, 'gone', 'This artifact link has expired.', { expiredAt: doc.expiresAt });
       return json(200, { ...this.view(doc, true), ownerName: doc.owner.split('@')[0], ownerEmail: doc.owner, youMay: { comment: true } });
@@ -343,7 +344,7 @@ export class FakeKite {
     return err(404, 'not_found', 'Not found.');
   }
 
-  private deviceStart(b: Record<string, any>): Response {
+  private deviceStart(b: RequestBody): Response {
     if (typeof b.label !== 'string' || b.label.length > 80) return err(400, 'validation_failed', 'Invalid label.');
     const d: Device = { deviceCode: this.id('dev'), userCode: `CODE-${++this.seq}`, state: 'pending', polls: 0 };
     if (this.nextDeviceApproval) {
@@ -361,7 +362,7 @@ export class FakeKite {
     });
   }
 
-  private devicePoll(b: Record<string, any>): Response {
+  private devicePoll(b: RequestBody): Response {
     const d = this.devices.get(b.deviceCode);
     if (!d || d.state === 'claimed') return err(401, 'unauthenticated', 'Unknown or used sign-in code. Start the Kite sign-in again.');
     d.polls++;
@@ -372,14 +373,14 @@ export class FakeKite {
       case 'expired': return json(410, { state: 'expired' });
       default: {
         d.state = 'claimed';
-        const token = this.issueToken(d.email!);
+        const token = this.issueToken(required(d.email));
         return json(200, { state: 'approved', token, expiresAt: '2026-04-01T00:00:00Z' });
       }
     }
   }
 
   /** The checks publish and update share; undefined when the body is acceptable. */
-  private invalidDocument(b: Record<string, any>): Response | undefined {
+  private invalidDocument(b: RequestBody): Response | undefined {
     if (b.type === 'canvas' && !this.canvasApi) return err(400, 'validation_failed', 'Artifacts can be "markdown" or "html". Got "canvas".');
     if (b.type === 'canvas') {
       try {
@@ -397,7 +398,7 @@ export class FakeKite {
   }
 
   /** Kite's rules for what a publisher says about a document; undefined when they hold. */
-  private invalidDescription(b: Record<string, any>, required: boolean): Response | undefined {
+  private invalidDescription(b: RequestBody, required: boolean): Response | undefined {
     for (const field of ['description', 'summary'] as const) {
       if (b[field] === undefined) {
         if (required) return err(400, 'validation_failed', `${field} is required and must be text.`);
@@ -414,7 +415,7 @@ export class FakeKite {
     return undefined;
   }
 
-  private publish(me: string, b: Record<string, any>): Response {
+  private publish(me: string, b: RequestBody): Response {
     const invalid = this.invalidDocument(b) ?? this.invalidDescription(b, true);
     if (invalid) return invalid;
     const doc = this.newDoc(me, b.type, b.content, typeof b.title === 'string' ? b.title : 'Untitled');
@@ -432,7 +433,7 @@ export class FakeKite {
     ];
   }
 
-  private createWorkspace(me: string, b: Record<string, any>): Response {
+  private createWorkspace(me: string, b: RequestBody): Response {
     if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 60) return err(400, 'validation_failed', 'name is required, at most 60 characters.');
     if (typeof b.description !== 'string' || !b.description.trim() || b.description.length > 500) {
       return err(400, 'validation_failed', 'description is required, at most 500 characters.');
@@ -446,7 +447,7 @@ export class FakeKite {
   }
 
   /** Placement needs only that you can see the document, as in Kite. */
-  private place(doc: Doc | undefined, me: string, b: Record<string, any>): Response {
+  private place(doc: Doc | undefined, me: string, b: RequestBody): Response {
     if (!doc || !this.canRead(doc, me)) return err(404, 'not_found', 'No such artifact.');
     if (typeof b.workspaceId !== 'string' || !b.workspaceId) return err(400, 'validation_failed', 'workspaceId is required.');
     if (b.workspaceId === 'inbox') {
@@ -459,7 +460,7 @@ export class FakeKite {
     return json(200, { workspaceId: w.id });
   }
 
-  private document(doc: Doc, method: string, r: LoggedRequest, b: Record<string, any>): Response {
+  private document(doc: Doc, method: string, r: LoggedRequest, b: RequestBody): Response {
     if (method === 'GET') {
       if (this.expired(doc)) return err(410, 'gone', 'This artifact link has expired.', { expiredAt: doc.expiresAt });
       return json(200, this.view(doc, true));
@@ -497,7 +498,7 @@ export class FakeKite {
     return err(404, 'not_found', 'Not found.');
   }
 
-  private sharing(doc: Doc, method: string, rest: string, b: Record<string, any>): Response {
+  private sharing(doc: Doc, method: string, rest: string, b: RequestBody): Response {
     const state = () => ({
       artifactId: doc.id, isPublic: doc.isPublic, people: doc.people, domains: doc.domains, expiresAt: doc.expiresAt,
     });
@@ -546,12 +547,12 @@ export class FakeKite {
     return err(404, 'not_found', 'Not found.');
   }
 
-  private comments(doc: Doc | undefined, me: string, r: LoggedRequest, b: Record<string, any>): Response {
+  private comments(doc: Doc | undefined, me: string, r: LoggedRequest, b: RequestBody): Response {
     if (!doc || !this.canRead(doc, me)) return err(404, 'not_found', 'No such artifact.');
     if (r.method === 'GET') {
       if (r.query.status && r.query.status !== 'open' && r.query.status !== 'resolved') return err(400, 'validation_failed', 'Invalid status.');
       const since = r.query.since ? Date.parse(r.query.since) : undefined;
-      if (since !== undefined && isNaN(since)) return err(400, 'validation_failed', 'Invalid since.');
+      if (since !== undefined && Number.isNaN(since)) return err(400, 'validation_failed', 'Invalid since.');
       const threads = [...this.threads.values()]
         .filter((t) => t.docId === doc.id)
         .filter((t) => !r.query.status || t.status === r.query.status)
@@ -576,7 +577,7 @@ export class FakeKite {
   }
 
   /** The canvas a document holds, for the canvas routes. */
-  canvasOf(doc: Doc): { nodes: Array<Record<string, any>>; edges: Array<Record<string, any>>; kite?: Record<string, any> } {
+  canvasOf(doc: Doc): { nodes: FakeNode[]; edges: FakeEdge[]; kite?: { theme?: Record<string, unknown>; assets?: Record<string, { svg: string; type: string; name?: string }> } } {
     const c = JSON.parse(doc.content);
     return { nodes: c.nodes ?? [], edges: c.edges ?? [], ...(c.kite ? { kite: c.kite } : {}) };
   }
@@ -621,7 +622,7 @@ export class FakeKite {
   }
 
   /** Kite's three canvas routes, enough of them to drive the plugin: reads, the outline, and ops. */
-  private canvas(doc: Doc, method: string, rest: string, r: LoggedRequest, b: Record<string, any>): Response {
+  private canvas(doc: Doc, method: string, rest: string, r: LoggedRequest, b: RequestBody): Response {
     if (doc.type !== 'canvas') {
       return err(400, 'validation_failed', `This is a ${doc.type} document, not a canvas. Read it with GET /api/artifacts/:id instead.`);
     }
@@ -662,7 +663,7 @@ export class FakeKite {
       const touched: string[] = [];
       const resolve = (x: string) => ids[x] ?? x;
       const node = (id: string) => c.nodes.find((n) => n.id === resolve(id));
-      for (const [i, op] of (b.ops as Array<Record<string, any>>).entries()) {
+      for (const [i, op] of (b.ops as FakeOp[]).entries()) {
         const bad = (why: string) => err(400, 'validation_failed', `Operation ${i + 1} (${op.op}): ${why}`);
         if (op.op === 'add') {
           const id = this.id('n');
@@ -677,7 +678,7 @@ export class FakeKite {
           if (!node(op.from) || !node(op.to)) return bad('both ends must be nodes on the canvas.');
           const id = this.id('e');
           const { op: _o, tempId, from, to, ...rest } = op;
-          c.edges.push({ id, fromNode: resolve(from), toNode: resolve(to), ...rest });
+          c.edges.push({ ...rest, id, fromNode: resolve(from), toNode: resolve(to) });
           if (tempId) ids[tempId] = id;
           touched.push(id);
         } else if (op.op === 'disconnect') {
@@ -856,4 +857,46 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 
 function err(status: number, code: string, message: string, details?: Record<string, unknown>): Response {
   return json(status, { error: { code, message, ...(details ? { details } : {}) } });
+}
+
+interface RequestBody {
+  [key: string]: unknown;
+  type: string;
+  name: string;
+  title: string;
+  description: string;
+  summary: string;
+  content: string;
+  body: string;
+  deviceCode: string;
+  email: string;
+  domain: string;
+  expiresIn: string;
+  label: string;
+  status: string;
+  workspaceId: string;
+  isPublic: boolean;
+  baseVersion: number;
+}
+
+type Style = { style?: Record<string, unknown> | null; icon?: { name: string } | null };
+type FakeElement = { id: string; kite?: Style; [key: string]: unknown };
+type FakeNode = FakeElement & { x: number; y: number; width: number; height: number };
+type FakeEdge = FakeElement & { fromNode: string; toNode: string };
+interface FakeOp {
+  op: string;
+  id: string;
+  tempId: string;
+  near: string;
+  node: Partial<FakeNode>;
+  from: string;
+  to: string;
+  set: { kite?: Style; [key: string]: unknown };
+  unset: string[];
+  name: string;
+  svg: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }

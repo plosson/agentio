@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from 'fs';
-import { mkdir, unlink } from 'fs/promises';
+import { required } from '../utils/required';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, unlink } from 'node:fs/promises';
 import { writePrivateFile } from '../vault/private-file';
-import { join } from 'path';
+import { join } from 'node:path';
 import { cannotManageProfilesError, CliError, httpStatusToErrorCode, type ErrorCode } from '../utils/errors';
 import { assertTestWritable, configDir } from '../vault/pointer';
 import type { ServiceName } from '../types/config';
@@ -46,8 +47,8 @@ export function tokenSource(): 'env' | 'file' | null {
 
 export function remoteToken(): string | null {
   switch (tokenSource()) {
-    case 'env': return process.env.AGENTIO_TOKEN!.trim();
-    case 'file': return fileToken!;
+    case 'env': return required(process.env.AGENTIO_TOKEN).trim();
+    case 'file': return required(fileToken);
     default: return null;
   }
 }
@@ -61,7 +62,7 @@ export async function saveRemoteToken(token: string): Promise<string> {
   const path = tokenFilePath();
   assertTestWritable(path, 'token');
   await mkdir(configDir(), { recursive: true, mode: 0o700 });
-  await writePrivateFile(path, token + '\n');
+  await writePrivateFile(path, `${token}\n`);
   resetRemoteCache();
   return path;
 }
@@ -115,7 +116,8 @@ export function resetRemoteCache(): void {
 }
 
 export function hub(): TokenParts {
-  return (parsed ??= decodeToken(remoteToken()!));
+  parsed ??= decodeToken(required(remoteToken()));
+  return parsed;
 }
 
 /** The one error every owner-only path raises when there is no vault here. */
@@ -295,19 +297,20 @@ export async function hubDownload(url: string, path: string, options: HubCallOpt
 }
 
 const hubRequest = <T>(path: string, method: HubCallOptions['method'] = 'GET', body?: unknown) =>
-  hubCall<T>(hub().url, path, { method, body, token: remoteToken()! });
+  hubCall<T>(hub().url, path, { method, body, token: required(remoteToken()) });
 
 const profileRoute = (service: ServiceName, name: string) => `/v1/profiles/${encodeURIComponent(service)}/${encodeURIComponent(name)}`;
 
 /** The service segment of a profile route, or null when the path is not one. */
 function serviceOfProfileRoute(path: string): string | null {
   const match = /^\/v1\/profiles\/([^/]+)\/[^/]+$/.exec(path);
-  return match ? decodeURIComponent(match[1]!) : null;
+  return match ? decodeURIComponent(match[1]) : null;
 }
 
 /** This key's view of the hub, fetched once per process and shared by both readers below. */
 function remoteListing(): Promise<RemoteListing> {
-  return (listingPromise ??= hubRequest<RemoteListing>('/v1/profiles'));
+  listingPromise ??= hubRequest<RemoteListing>('/v1/profiles');
+  return listingPromise;
 }
 
 /** The profiles this token may use. */
@@ -447,7 +450,7 @@ export async function remoteCredentials<T = Record<string, unknown>>(
   try {
     const query = options.refresh === false ? '?refresh=false' : '';
     const path = `${profileRoute(service, name)}/credentials${query}`;
-    return (await hubCall<{ credentials: T }>(hub().url, path, { method: 'POST', token: remoteToken()!, headers: usageHeaders() })).credentials;
+    return (await hubCall<{ credentials: T }>(hub().url, path, { method: 'POST', token: required(remoteToken()), headers: usageHeaders() })).credentials;
   } catch (err) {
     // NOT_FOUND is "nothing to hand out"; an unknown profile stays PROFILE_NOT_FOUND.
     if (!(err instanceof CliError) || err.code !== 'NOT_FOUND') throw err;

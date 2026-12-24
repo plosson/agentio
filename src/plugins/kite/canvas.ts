@@ -6,7 +6,7 @@
  */
 
 import { CliError } from '../../utils/errors';
-import { KiteClient, isMissingRoute, parseVersion, toDocument, type RawResponse } from './client';
+import { type KiteClient, isMissingRoute, parseVersion, toDocument, type RawResponse } from './client';
 import type { KiteDocument, KiteRawDocument } from './types';
 
 const SINCE = '1.4.0';

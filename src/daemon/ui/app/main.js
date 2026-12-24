@@ -60,7 +60,7 @@ document.addEventListener('keydown', (ev) => {
   if (target.closest('input, textarea, select, [contenteditable]')) return;
   const box = $('profile-filter');
   // The box is in the list pane, which a narrow window hides once a row is open.
-  if (!box || !box.offsetParent) return;
+  if (!box?.offsetParent) return;
   ev.preventDefault();
   box.focus();
   box.select();

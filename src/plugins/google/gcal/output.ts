@@ -22,7 +22,7 @@ export function printGCalCalendarList(calendars: GCalCalendar[]): void {
     if (cal.timeZone) console.log(`    Timezone: ${cal.timeZone}`);
     if (cal.description) {
       const desc = cal.description.length > 80
-        ? cal.description.slice(0, 80) + '...'
+        ? `${cal.description.slice(0, 80)}...`
         : cal.description;
       console.log(`    > ${desc}`);
     }

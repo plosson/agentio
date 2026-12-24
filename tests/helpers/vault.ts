@@ -1,7 +1,7 @@
 import { afterEach, beforeEach } from 'bun:test';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { writePointer } from '../../src/vault/pointer';
 import { resetUsageContext } from '../../src/usage/context';
 import { closeUsageStore } from '../../src/usage/store';
@@ -27,10 +27,10 @@ export async function seedVault(options: {
   passphrase?: string;
   vaultPath?: string;
 } = {}): Promise<{ passphrase: string; vaultPath: string }> {
-  const { homedir } = await import('os');
-  const { join, dirname } = await import('path');
-  const { mkdir } = await import('fs/promises');
-  const { existsSync } = await import('fs');
+  const { homedir } = await import('node:os');
+  const { join, dirname } = await import('node:path');
+  const { mkdir } = await import('node:fs/promises');
+  const { existsSync } = await import('node:fs');
 
   const vaultPath =
     options.vaultPath ?? join(process.env.HOME || homedir(), '.config', 'agentio', 'vault.enc');

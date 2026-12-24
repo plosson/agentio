@@ -1,4 +1,5 @@
-import { createHash } from 'crypto';
+import { required } from '../../../src/utils/required';
+import { createHash } from 'node:crypto';
 
 export const TOOLS = [
   {
@@ -10,14 +11,14 @@ export const TOOLS = [
   { name: 'delete_item', description: 'Delete an item', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
 ];
 
-function call(params: { name: string; arguments?: Record<string, unknown> }) {
+function call(params: { _meta?: Record<string, unknown>; name: string; arguments?: Record<string, unknown> }) {
   if (params.name === 'echoText') {
     const a = params.arguments ?? {};
     let text = String(a.text).repeat(Number(a.count ?? 1));
     if (a.mode === 'loud') text = text.toUpperCase();
     return { content: [{ type: 'text', text }], structuredContent: { text, json: a.json ?? null } };
   }
-  if (params.name === 'delete_item') return { content: [{ type: 'text', text: 'deleted ' + String(params.arguments?.id) }] };
+  if (params.name === 'delete_item') return { content: [{ type: 'text', text: `deleted ${String(params.arguments?.id)}` }] };
   return { content: [{ type: 'text', text: 'no such tool' }], isError: true };
 }
 
@@ -30,11 +31,11 @@ export function startMock() {
     port: 0,
     async fetch(req: Request): Promise<Response> {
       const url = new URL(req.url);
-      const base: string = 'http://localhost:' + server.port;
+      const base: string = `http://localhost:${server.port}`;
       const json = (body: unknown, init: ResponseInit = {}) => Response.json(body, init);
       // Modern era: stateless, server/discover.
       if (url.pathname === '/modern/mcp') {
-        const msg = await req.json() as { id: number; method: string; params: any };
+        const msg = await req.json() as { id: number; method: string; params: { _meta?: Record<string, unknown>; name: string; arguments?: Record<string, unknown> } };
         if (req.headers.get('mcp-protocol-version') !== '2026-07-28' || !msg.params?._meta?.['io.modelcontextprotocol/protocolVersion']) {
           return json({ jsonrpc: '2.0', id: msg.id, error: { code: -32022, message: 'unsupported', data: { supported: ['2026-07-28'] } } }, { status: 400 });
         }
@@ -53,11 +54,11 @@ export function startMock() {
         if (url.pathname === '/oauth/mcp') {
           const auth = req.headers.get('authorization');
           if (auth !== 'Bearer at-1' && auth !== 'Bearer at-2') {
-            return new Response('', { status: 401, headers: { 'WWW-Authenticate': 'Bearer resource_metadata="' + base + '/.well-known/oauth-protected-resource/oauth/mcp", scope="tools:read"' } });
+            return new Response('', { status: 401, headers: { 'WWW-Authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/oauth/mcp", scope="tools:read"` } });
           }
         }
         if (req.method === 'DELETE') { state.deletes++; state.legacySessions.delete(req.headers.get('mcp-session-id') ?? ''); return new Response(null, { status: 200 }); }
-        const msg = await req.json() as { id?: number; method: string; params: any };
+        const msg = await req.json() as { id?: number; method: string; params: { _meta?: Record<string, unknown>; name: string; arguments?: Record<string, unknown> } };
         if (msg.method === 'initialize') {
           const session = crypto.randomUUID();
           state.legacySessions.add(session);
@@ -70,13 +71,13 @@ export function startMock() {
         if (msg.method === 'tools/list') result = { tools: TOOLS };
         else if (msg.method === 'tools/call') result = call(msg.params);
         else return json({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'no method' } });
-        const sse = 'event: message\ndata: ' + JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\n\n';
+        const sse = `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })}\n\n`;
         return new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } });
       }
       // OAuth 2.1 authorization server.
-      if (url.pathname === '/.well-known/oauth-protected-resource/oauth/mcp') return json({ resource: base + '/oauth/mcp', authorization_servers: [base] });
+      if (url.pathname === '/.well-known/oauth-protected-resource/oauth/mcp') return json({ resource: `${base}/oauth/mcp`, authorization_servers: [base] });
       if (url.pathname === '/.well-known/oauth-authorization-server') {
-        return json({ issuer: base, authorization_endpoint: base + '/authorize', token_endpoint: base + '/token', registration_endpoint: base + '/register', code_challenge_methods_supported: ['S256'], authorization_response_iss_parameter_supported: true });
+        return json({ issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register`, code_challenge_methods_supported: ['S256'], authorization_response_iss_parameter_supported: true });
       }
       if (url.pathname === '/register') {
         const body = await req.json() as { redirect_uris: string[]; token_endpoint_auth_method: string; application_type: string };
@@ -86,18 +87,18 @@ export function startMock() {
       }
       if (url.pathname === '/authorize') {
         const p = url.searchParams;
-        if (p.get('code_challenge_method') !== 'S256' || p.get('client_id') !== 'dyn-client' || p.get('resource') !== base + '/oauth/mcp') return new Response('bad authorize', { status: 400 });
-        challenges.set('code-1', p.get('code_challenge')!);
-        const back = new URL(p.get('redirect_uri')!);
+        if (p.get('code_challenge_method') !== 'S256' || p.get('client_id') !== 'dyn-client' || p.get('resource') !== `${base}/oauth/mcp`) return new Response('bad authorize', { status: 400 });
+        challenges.set('code-1', required(p.get('code_challenge')));
+        const back = new URL(required(p.get('redirect_uri')));
         back.searchParams.set('code', 'code-1');
-        back.searchParams.set('state', p.get('state')!);
+        back.searchParams.set('state', required(p.get('state')));
         back.searchParams.set('iss', base);
         return Response.redirect(back.href, 302);
       }
       if (url.pathname === '/token') {
         const form = new URLSearchParams(await req.text());
         state.lastResource = form.get('resource') ?? undefined;
-        if (form.get('resource') !== base + '/oauth/mcp') return json({ error: 'invalid_target' }, { status: 400 });
+        if (form.get('resource') !== `${base}/oauth/mcp`) return json({ error: 'invalid_target' }, { status: 400 });
         if (form.get('grant_type') === 'authorization_code') {
           const expected = challenges.get(form.get('code') ?? '');
           const actual = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
@@ -114,5 +115,5 @@ export function startMock() {
       return new Response('not found', { status: 404 });
     },
   });
-  return { server, state, base: 'http://localhost:' + server.port };
+  return { server, state, base: `http://localhost:${server.port}` };
 }

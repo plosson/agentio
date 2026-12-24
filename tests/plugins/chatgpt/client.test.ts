@@ -1,5 +1,6 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { ChatGptClient } from '../../../src/plugins/chatgpt/client';
 import type { ChatGptCredentials } from '../../../src/plugins/chatgpt/types';
 import { caught } from '../../helpers/fake-fetch';
@@ -25,7 +26,7 @@ test('codex runs isolated, read-only, ephemeral, with the prompt on stdin', asyn
   expect(call.stdin).toBe('Capital of France?');
   expect(call.filesAtStart).toEqual([]);
   expect(existsSync(call.cwd)).toBe(false);
-  expect(existsSync(call.env.CODEX_HOME!)).toBe(false);
+  expect(existsSync(required(call.env.CODEX_HOME))).toBe(false);
   expect(call.env.CODEX_HOME).not.toBe(call.cwd);
 });
 
@@ -34,7 +35,7 @@ test('codex gets an access token and never the refresh token', async () => {
   const { codexHome } = await fake.lastCall();
   expect(codexHome.files).toEqual(['auth.json']);
   expect(codexHome.authJson).not.toContain('REFRESH-SECRET');
-  const auth = JSON.parse(codexHome.authJson!);
+  const auth = JSON.parse(required(codexHome.authJson));
   expect(auth).toMatchObject({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens: { id_token: 'ID-1', access_token: 'ACCESS-1', refresh_token: '', account_id: 'acc-1' } });
   expect(Date.now() - Date.parse(auth.last_refresh)).toBeLessThan(60_000);
 });

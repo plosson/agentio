@@ -1,5 +1,6 @@
-import { mkdir, unlink } from 'fs/promises';
-import { join, extname } from 'path';
+import { required } from '../../../utils/required';
+import { mkdir, unlink } from 'node:fs/promises';
+import { join, extname } from 'node:path';
 import type { chat_v1 } from '@googleapis/chat';
 import { CliError } from '../../../utils/errors';
 import type {
@@ -131,8 +132,8 @@ export function messageMarkers(msg: GChatMessage): string[] {
 export function sanitizeFilenamePart(input: string, maxLength = 120): string {
   let s = input
     .normalize('NFC')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .replace(/[\/\\:*?"<>|]/g, '_')
+    .replace(/(?=\p{ASCII})\p{Cc}/gu, '')
+    .replace(/[/\\:*?"<>|]/g, '_')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^\.+/, '')
@@ -226,7 +227,7 @@ export interface DownloadPlan {
 
 /** Where a Drive file's bytes come from: `alt=media` for real files, `export` for Google-native ones. */
 export function planDriveDownload(fileId: string, mimeType: string | undefined): DownloadPlan {
-  if (mimeType && mimeType.startsWith('application/vnd.google-apps.')) {
+  if (mimeType?.startsWith('application/vnd.google-apps.')) {
     const exp = DRIVE_EXPORTS[mimeType];
     if (!exp) {
       throw new Error(`Google ${mimeType.replace('application/vnd.google-apps.', '')} files cannot be downloaded or exported`);
@@ -291,11 +292,11 @@ export async function openAttachment(
 
   let plan: DownloadPlan;
   if (kind === 'uploaded') {
-    plan = { url: mediaDownloadUrl(a.attachmentDataRef!.resourceName!) };
+    plan = { url: mediaDownloadUrl(required(a.attachmentDataRef?.resourceName, 'attachment resource name')) };
   } else {
-    const fileId = a.driveDataRef!.driveFileId!;
+    const fileId = required(a.driveDataRef?.driveFileId, 'Drive file ID');
     let mimeType = a.contentType;
-    if (!mimeType || !mimeType.startsWith('application/vnd.google-apps.')) {
+    if (!mimeType?.startsWith('application/vnd.google-apps.')) {
       // The Chat attachment's contentType is not always the Drive type; ask Drive.
       const meta = await authorizedGet(driveMetadataUrl(fileId), deps);
       if (!meta.ok) throw new Error(await describeFailure(meta, kind));
@@ -327,7 +328,7 @@ export function csvCell(value: unknown): string {
 export function manifestToCsv(entries: GChatManifestEntry[]): string {
   const lines = [MANIFEST_COLUMNS.join(',')];
   for (const e of entries) lines.push(MANIFEST_COLUMNS.map(c => csvCell(e[c])).join(','));
-  return lines.join('\n') + '\n';
+  return `${lines.join('\n')}\n`;
 }
 
 // ---------------------------------------------------------------------------
@@ -424,7 +425,7 @@ export async function exportAttachments(
 
   const manifestJson = join(options.outDir, 'manifest.json');
   const manifestCsv = join(options.outDir, 'manifest.csv');
-  await Bun.write(manifestJson, JSON.stringify(entries, null, 2) + '\n');
+  await Bun.write(manifestJson, `${JSON.stringify(entries, null, 2)}\n`);
   await Bun.write(manifestCsv, manifestToCsv(entries));
 
   return {

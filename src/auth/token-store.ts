@@ -19,7 +19,8 @@ export async function getCredentials<T = Record<string, unknown>>(
 
 /** Add or replace a profile's credentials in `store`, in place. */
 export function putCredentials(store: StoredCredentials, service: ServiceName, profile: string, data: object): void {
-  (store[service] ??= {})[profile] = data as Record<string, unknown>;
+  store[service] ??= {};
+  store[service][profile] = data as Record<string, unknown>;
 }
 
 export async function setCredentials(

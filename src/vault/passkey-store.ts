@@ -1,8 +1,8 @@
-import { readFile, unlink, mkdir } from 'fs/promises';
+import { readFile, unlink, mkdir } from 'node:fs/promises';
 import { writePrivateFile } from './private-file';
-import { existsSync } from 'fs';
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'crypto';
-import { dirname, join } from 'path';
+import { existsSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import { CliError } from '../utils/errors';
 import { configDir, readPointer, assertTestWritable } from './pointer';
 
@@ -97,9 +97,11 @@ async function freshFile(): Promise<PasskeyFile> {
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 
-function isPasskey(v: any): v is StoredPasskey {
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object';
+
+function isPasskey(v: unknown): v is StoredPasskey {
   return (
-    !!v && typeof v === 'object' &&
+    isRecord(v) &&
     isStr(v.id) && isStr(v.name) && isStr(v.publicKey) &&
     typeof v.counter === 'number' && Number.isInteger(v.counter) && v.counter >= 0 &&
     Array.isArray(v.transports) && v.transports.every(isStr) &&
@@ -108,13 +110,13 @@ function isPasskey(v: any): v is StoredPasskey {
   );
 }
 
-function isNotify(v: any): v is NotifyTarget {
-  return !!v && typeof v === 'object' && isStr(v.url) && isStr(v.profile) && isStr(v.hubUrl);
+function isNotify(v: unknown): v is NotifyTarget {
+  return isRecord(v) && isStr(v.url) && isStr(v.profile) && isStr(v.hubUrl);
 }
 
-function isPasskeyFile(v: any): v is PasskeyFile {
+function isPasskeyFile(v: unknown): v is PasskeyFile {
   return (
-    !!v && typeof v === 'object' && !Array.isArray(v) &&
+    isRecord(v) && !Array.isArray(v) &&
     v.version === 1 && isStr(v.vaultPath) && isStr(v.userHandle) &&
     Array.isArray(v.passkeys) && v.passkeys.every(isPasskey) &&
     (v.notify === null || isNotify(v.notify))
@@ -153,7 +155,7 @@ export async function savePasskeys(file: PasskeyFile): Promise<void> {
   const dir = dirname(path);
   if (!existsSync(dir)) await mkdir(dir, { recursive: true, mode: 0o700 });
   const data: PasskeyFile = { ...file, version: 1, vaultPath: (await readPointer()) ?? '' };
-  await writePrivateFile(path, JSON.stringify(data, null, 2) + '\n');
+  await writePrivateFile(path, `${JSON.stringify(data, null, 2)}\n`);
 }
 
 /** Deletes the store if present. */

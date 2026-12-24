@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, test } from 'bun:test';
-import { existsSync, readdirSync, statSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { withTempVault } from '../../helpers/vault';
 import { fakeSetupContext } from '../../helpers/setup-context';
 import { pagerioProfileAdd } from '../../../src/plugins/pagerio/commands';

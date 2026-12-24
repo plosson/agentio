@@ -1,6 +1,6 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { chat as gchat } from '@googleapis/chat';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createProfileCommands } from '../../../utils/profile-commands';
 import { addProfileWithSetup } from '../../profile-host';
 import { createClientGetter } from '../../../utils/client-factory';
@@ -72,7 +72,7 @@ export function registerGChatCommands(program: Command): void {
             // Read from file
             try {
               jsonContent = await readFile(options.json, 'utf-8');
-            } catch (err) {
+            } catch {
               throw new CliError(
                 'INVALID_PARAMS',
                 `Failed to read JSON file: ${options.json}`,
@@ -537,7 +537,7 @@ async function setupOAuthProfile(
 
   // Validate the token works with Chat API
   try {
-    const chatApi = gchat({ version: 'v1', auth: auth as any });
+    const chatApi = gchat({ version: 'v1', auth: auth });
     await chatApi.spaces.list({ pageSize: 1 });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);

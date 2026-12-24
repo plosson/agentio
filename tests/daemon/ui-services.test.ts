@@ -1,6 +1,7 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { withTempVault } from '../helpers/vault';
 import { lockVault } from '../../src/vault/vault';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
@@ -8,7 +9,7 @@ import { clearSessions } from '../../src/daemon/session';
 import { unlockLimiter, passphraseFailures } from '../../src/daemon/routes-ui';
 import { activatePluginRegistry, DEFAULT_PLUGIN_REGISTRY } from '../../src/plugins/registry';
 import { followStoredMcpDefinitions } from '../../src/daemon/stored-plugins';
-import { MODEL_SCRIPT } from '../../src/daemon/ui/assets';
+import { classicScript, MODEL_SCRIPT } from '../../src/daemon/ui/assets';
 import { mcpRefreshCommand, mcpServerAddCommand } from '../../src/daemon/ui/model';
 import type { McpServerEntry, McpTool } from '../../src/plugins/mcp/types';
 
@@ -21,7 +22,7 @@ const call = (path: string, init: RequestInit = {}) => handle(new Request(`http:
 
 async function session(): Promise<string> {
   const res = await call('/ui/api/unlock', { method: 'POST', body: JSON.stringify({ passphrase: PASSPHRASE }), headers: { 'content-type': 'application/json' } });
-  return (res.headers.get('set-cookie') ?? '').split(';')[0]!;
+  return (res.headers.get('set-cookie') ?? '').split(';')[0];
 }
 
 const tool = (name: string, access: 'read' | 'write', held?: boolean): McpTool =>
@@ -72,7 +73,7 @@ describe('/ui/api/services', () => {
 
   test('a locked page, first served, does not know the MCP servers yet', async () => {
     const page = await (await call('/ui')).text();
-    const metadata = JSON.parse(/const PLUGIN_METADATA = (\{.*?\});\n/s.exec(page)![1]!);
+    const metadata = JSON.parse(required(/const PLUGIN_METADATA = (\{.*?\});\n/s.exec(page))[1]);
     expect(metadata.gmail).toBeDefined();
     expect(metadata.linear).toBeUndefined();
   });
@@ -127,7 +128,7 @@ describe('MCP commands shown on the page', () => {
 });
 
 describe('the page learning services after unlock', () => {
-  const CORE = readFileSync(join(import.meta.dir, '../../src/daemon/ui/app/core.js'), 'utf8');
+  const CORE = classicScript(readFileSync(join(import.meta.dir, '../../src/daemon/ui/app/core.js'), 'utf8'));
   function page(metadata: Record<string, unknown>) {
     const names = ['fetch', 'navigator', 'window', 'document', 'location', 'showUnlock', 'PLUGIN_METADATA', 'ICONS'];
     const factory = new Function(...names, `${MODEL_SCRIPT}\n${CORE}\nreturn { setServices, mcpOf, displayName };`);

@@ -1,3 +1,4 @@
+import type { RegisteredDeclarativePlugin } from './types';
 import type { Command } from 'commander';
 import { getFreshCredentials } from '../auth/refresh';
 import { requireProfile } from '../utils/client-factory';
@@ -9,7 +10,6 @@ import { createProfileCommands } from '../utils/profile-commands';
 import { addProfileFromPlugin } from './profile-host';
 import { createRunContext } from './host-context';
 import type {
-  AgentioPlugin,
   ArgumentSpec,
   CommandInput,
   CommandSpec,
@@ -35,13 +35,13 @@ function nestedCommand(root: Command, path: string): Command {
 }
 
 async function commandInput(
-  spec: CommandSpec<any>,
+  spec: CommandSpec<object>,
   values: unknown[],
   command: Command,
 ): Promise<CommandInput> {
   const args: CommandInput['args'] = {};
-  for (let index = 0; index < (spec.arguments?.length ?? 0); index++) {
-    args[spec.arguments![index].name] = values[index] as string | string[] | undefined;
+  for (const [index, argument] of (spec.arguments ?? []).entries()) {
+    args[argument.name] = values[index] as string | string[] | undefined;
   }
 
   let stdin: CommandInput['stdin'];
@@ -64,8 +64,8 @@ async function commandInput(
 
 /** Execute a declarative command through host-owned profile and access policy. */
 export async function executeDeclarativeCommand(
-  plugin: AgentioPlugin<any>,
-  spec: CommandSpec<any>,
+  plugin: RegisteredDeclarativePlugin,
+  spec: CommandSpec<object>,
   input: CommandInput,
   options: Record<string, unknown>,
 ): Promise<unknown> {
@@ -78,12 +78,12 @@ export async function executeDeclarativeCommand(
     credentials = (await getFreshCredentials(plugin.id, profile)).credentials;
   }
 
-  const context: RunContext<any> = createRunContext(credentials, profile);
+  const context: RunContext<object> = createRunContext(credentials, profile);
 
   return spec.run(input, context);
 }
 
-function printResult(spec: CommandSpec<any>, result: unknown, options: Record<string, unknown>): void {
+function printResult(spec: CommandSpec<object>, result: unknown, options: Record<string, unknown>): void {
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));
   } else if (spec.format) {
@@ -105,7 +105,7 @@ export function addOption(command: Command, option: OptionSpec): void {
 }
 
 /** Render one public declarative plugin onto Commander. */
-export function registerDeclarativePlugin(program: Command, plugin: AgentioPlugin<any>): void {
+export function registerDeclarativePlugin(program: Command, plugin: RegisteredDeclarativePlugin): void {
   const root = program.command(plugin.id).description(plugin.description);
 
   for (const spec of plugin.commands) {

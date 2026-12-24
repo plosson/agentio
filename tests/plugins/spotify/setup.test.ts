@@ -1,5 +1,6 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { dirname } from 'path';
+import { dirname } from 'node:path';
 import { spotifyProfileAdd } from '../../../src/plugins/spotify/commands';
 import spotifyPlugin from '../../../src/plugins/spotify';
 import { authorizeSpotify, SPOTIFY_REDIRECT_URI } from '../../../src/plugins/spotify/oauth';
@@ -43,8 +44,8 @@ function pasteContext(paste: (state: string) => string, logged: string[] = []): 
     async ask(spec) {
       base.asked.push(spec);
       if (spec !== REDIRECT_INPUT) throw new Error(`unexpected question: ${spec.label}`);
-      const address = logged.join('\n').match(/https:\/\/accounts\.spotify\.com\/authorize\?\S+/)![0];
-      return paste(new URL(address).searchParams.get('state')!);
+      const address = required(logged.join('\n').match(/https:\/\/accounts\.spotify\.com\/authorize\?\S+/))[0];
+      return paste(required(new URL(address).searchParams.get('state')));
     },
   };
 }
@@ -58,7 +59,7 @@ describe('authorizeSpotify', () => {
     expect(seen[0]).toMatchObject({ serviceName: 'Spotify', port: 3010, host: '127.0.0.1' });
     const url = new URL(seen[0].authorizationUrl(SPOTIFY_REDIRECT_URI));
     expect(url.host).toBe('accounts.spotify.com');
-    expect(url.searchParams.get('state')).toBe(seen[0].expectedState!);
+    expect(url.searchParams.get('state')).toBe(required(seen[0].expectedState));
     expect(url.searchParams.get('scope')).not.toContain('modify');
     const body = new URLSearchParams(calls[0].body);
     expect(body.get('redirect_uri')).toBe('http://127.0.0.1:3010/callback');
@@ -106,7 +107,7 @@ describe('Spotify setup and sign in again', () => {
     stubSpotify([]);
     const seen: OAuthSetupOptions[] = [];
     const redacted = { clientId: 'cid', readOnly: true, scopes: ['user-read-private'], userId: 'old', accessToken: 'old', expiryDate: 0, authorizedAt: '2020-01-01T00:00:00.000Z' } as never;
-    const result = await spotifyPlugin.profile!.reauthenticate!(redacted, 'p', oauthContext({}, seen));
+    const result = await spotifyPlugin.profile.reauthenticate(redacted, 'p', oauthContext({}, seen));
     expect(new URL(seen[0].authorizationUrl(SPOTIFY_REDIRECT_URI)).searchParams.get('client_id')).toBe('cid');
     expect(result).toMatchObject({
       clientId: 'cid',
@@ -120,7 +121,7 @@ describe('Spotify setup and sign in again', () => {
   });
 
   test('reauth without a client ID is AUTH_FAILED, before any sign-in', async () => {
-    await expect(spotifyPlugin.profile!.reauthenticate!(null, 'p', fakeSetupContext({}))).rejects.toMatchObject({ code: 'AUTH_FAILED' });
+    await expect(spotifyPlugin.profile.reauthenticate(null, 'p', fakeSetupContext({}))).rejects.toMatchObject({ code: 'AUTH_FAILED' });
   });
 });
 

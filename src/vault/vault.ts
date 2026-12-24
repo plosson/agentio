@@ -1,6 +1,7 @@
-import { readFile, unlink, mkdir, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { dirname } from 'path';
+import { required } from '../utils/required';
+import { readFile, unlink, mkdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { CliError } from '../utils/errors';
 import type { Config } from '../types/config';
 import type { StoredCredentials } from '../types/tokens';
@@ -106,7 +107,7 @@ async function requireVaultPath(): Promise<string> {
       'Run `agentio vault init` to create one, or `agentio vault set <path>` to use an existing vault.'
     );
   }
-  return (await readPointer())!;
+  return required(await readPointer(), 'vault path');
 }
 
 /** Like requireVaultPath, but the file must also exist on disk. */

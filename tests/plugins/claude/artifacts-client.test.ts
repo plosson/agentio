@@ -117,7 +117,7 @@ test('create publishes the complete original HTML privately without an existing 
 });
 
 test('invalid HTML, an empty title and oversized UTF-8 input fail without requests', async () => {
-  for (const content of ['', '<h1>fragment</h1>', '{"data":1}', '<!doctype html>' + 'é'.repeat(8 * 1024 * 1024)]) {
+  for (const content of ['', '<h1>fragment</h1>', '{"data":1}', `<!doctype html>${'é'.repeat(8 * 1024 * 1024)}`]) {
     expect((await caught(client().create(content, { title: 'Plan' }))).code).toBe('INVALID_PARAMS');
   }
   expect((await caught(client().create(HTML, { title: '  ' }))).code).toBe('INVALID_PARAMS');

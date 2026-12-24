@@ -14,7 +14,7 @@ export interface FakeOptions {
 
 export class FakeMetube {
   readonly url: string;
-  readonly requests: { method: string; path: string; body?: any; authorization: string | null }[] = [];
+  readonly requests: { method: string; path: string; body?: Record<string, unknown>; authorization: string | null }[] = [];
   readonly queue = new Map<string, MetubeDownload>();
   readonly done = new Map<string, MetubeDownload>();
   readonly files = new Map<string, string>();
@@ -48,7 +48,7 @@ export class FakeMetube {
       if (body.quality === 'nope') return new Response("400: quality 'nope' is not one of best, 1080", { status: 400 });
       for (const url of this.options.playlists?.[body.url] ?? [body.url]) {
         this.done.delete(url);
-        const id = url.split(/[=/]/).pop()!;
+        const id = url.split(/[=/]/).pop();
         this.queue.set(url, {
           id, url, title: `Video ${id}`, status: 'downloading', download_type: body.download_type,
           format: body.format, quality: body.quality, folder: body.folder ?? null, percent: 50, timestamp: this.clock++,

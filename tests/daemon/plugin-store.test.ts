@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { withTempVault } from '../helpers/vault';
 import { lockVault } from '../../src/vault/vault';
 import { saveProfile } from '../../src/config/profile-store';
@@ -159,7 +159,9 @@ describe('plugin store', () => {
     const db = new Database(join(await storeDir('whatsapp', 'work'), 'store.db'));
     const rows = db.query<{ id: string; blob: Uint8Array }, []>('SELECT id, blob FROM records').all();
     // Swap every blob one place along, so no record stays where it was sealed.
-    rows.forEach((row, i) => db.query('UPDATE records SET blob = ? WHERE id = ?').run(rows[(i + 1) % rows.length]!.blob, row.id));
+    rows.forEach((row, i) => {
+      db.query('UPDATE records SET blob = ? WHERE id = ?').run(rows[(i + 1) % rows.length].blob, row.id);
+    });
     db.close();
     expect(await reason(() => openStore('whatsapp', 'work', key))).toBe('key_mismatch');
   });
@@ -209,7 +211,7 @@ describe('plugin store', () => {
     expect(await a.store.get('k')).toBe('a');
     expect(await b.store.get('k')).toBe('b');
     expect(await c.store.get('k')).toBe('c');
-    [a, b, c].forEach((s) => s.store.close());
+    for (const s of [a, b, c]) s.store.close();
   });
 });
 

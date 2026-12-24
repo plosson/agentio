@@ -1,4 +1,4 @@
-import { URL } from 'url';
+import { URL } from 'node:url';
 import { CliError, httpStatusToErrorCode } from '../../utils/errors';
 
 const AUTHORIZE_URL = 'https://www.dropbox.com/oauth2/authorize';

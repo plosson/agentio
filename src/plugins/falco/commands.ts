@@ -1,4 +1,5 @@
-import { Command } from 'commander';
+import { required } from '../../utils/required';
+import type { Command } from 'commander';
 import { mkdir, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { addExamples } from '../../utils/command-tree';
@@ -76,8 +77,9 @@ function filterPeppolDocuments(
   filters: { since?: string; sender?: string },
 ): PeppolDocument[] {
   let result = documents;
-  if (filters.since) {
-    result = result.filter((d) => (d.documentDate ?? '').slice(0, 10) >= filters.since!);
+  const { since } = filters;
+  if (since) {
+    result = result.filter((d) => (d.documentDate ?? '').slice(0, 10) >= since);
   }
   if (filters.sender) {
     const needle = filters.sender.toLowerCase();
@@ -218,7 +220,7 @@ export async function falcoProfileAdd(
   }
 
   // One organization is taken directly; with several, the user picks one.
-  let organization = me.organizations[0]!;
+  let organization = me.organizations[0];
   if (me.organizations.length > 1) {
     const id = await context.ask({
       label: 'Organization',
@@ -228,7 +230,7 @@ export async function falcoProfileAdd(
         label: org.vatNumber ? `${org.name} — ${org.vatNumber}` : org.name,
       })),
     });
-    organization = me.organizations.find((org) => org.id === id)!;
+    organization = required(me.organizations.find((org) => org.id === id));
   }
 
   const credentials: FalcoCredentials = {
@@ -593,8 +595,8 @@ async function runPeppolSync(options: PeppolSyncOptions): Promise<void> {
         const embedded = extractEmbeddedPdf(xml);
         const bytes = embedded ? embedded.bytes : await renderUblXmlToPdf(xml);
         await writeFile(pdfPath, bytes);
-        if (embedded) tally.pdfsEmbedded! += 1;
-        else tally.pdfsRendered! += 1;
+        if (embedded) tally.pdfsEmbedded = (tally.pdfsEmbedded ?? 0) + 1;
+        else tally.pdfsRendered = (tally.pdfsRendered ?? 0) + 1;
       } catch (error) {
         console.error(`  ✗ ${basename}.pdf — ${error instanceof Error ? error.message : String(error)}`);
         tally.failed += 1;
@@ -719,7 +721,7 @@ export function resolveImportPeppolDocument(ref: string, peppolDocuments: Peppol
       'Re-run with the Peppol document id',
     );
   }
-  if (matches.length === 1) return matches[0]!;
+  if (matches.length === 1) return matches[0];
   throw new CliError(
     'NOT_FOUND',
     `No Peppol document matches "${ref}"`,
@@ -824,7 +826,7 @@ export function resolveMarkPaidTarget(
     );
   }
   if (invoiceMatches.length === 1) {
-    return { source: 'invoice', invoice: invoiceMatches[0]! };
+    return { source: 'invoice', invoice: invoiceMatches[0] };
   }
 
   const peppolMatches = peppolDocuments.filter(
@@ -849,7 +851,7 @@ export function resolveMarkPaidTarget(
     );
   }
   if (peppolMatches.length === 1) {
-    return { source: 'peppol', document: peppolMatches[0]! };
+    return { source: 'peppol', document: peppolMatches[0] };
   }
 
   throw new CliError(

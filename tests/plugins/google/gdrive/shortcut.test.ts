@@ -1,3 +1,4 @@
+import { required } from '../../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { boundaryFromContentType, splitCsvLine, type BatchDeps } from '../../../../src/plugins/google/gdrive/batch';
 import {
@@ -8,14 +9,14 @@ import {
   SHORTCUT_MIME,
 } from '../../../../src/plugins/google/gdrive/shortcut';
 import { resolveShortcutItems } from '../../../../src/plugins/google/gdrive/commands';
-import { GDriveClient } from '../../../../src/plugins/google/gdrive/client';
+import { extractFileId } from '../../../../src/plugins/google/gdrive/client';
 
 const FOLDER = 'application/vnd.google-apps.folder';
 
 interface Call {
   method: string;
   url: URL;
-  body?: any;
+  body?: unknown;
 }
 
 interface FakeFile {
@@ -46,13 +47,13 @@ function fakeDrive(files: Record<string, FakeFile>, opts: { failOnce?: Record<st
       return [200, { id, name: f.name, mimeType: f.mimeType, trashed: !!f.trashed, capabilities: { canAddChildren: f.canAddChildren ?? true } }];
     }
     if (call.method === 'GET') {
-      const qs = call.url.searchParams.get('q')!;
+      const qs = required(call.url.searchParams.get('q'));
       if (/ in parents/.test(qs)) return [400, { error: { message: 'Invalid Value' } }]; // what Drive answers
-      const target = qs.match(/shortcutDetails\.targetId = '([^']+)'/)![1];
+      const target = required(qs.match(/shortcutDetails\.targetId = '([^']+)'/))[1];
       const found = Object.entries(files).filter(([, f]) => f.mimeType === SHORTCUT_MIME && f.targetId === target && !f.trashed);
       return [200, { files: found.map(([fid, f]) => ({ id: fid, name: f.name, parents: f.parents })) }];
     }
-    const b = call.body;
+    const b = call.body as { name: string; mimeType: string; parents: string[]; shortcutDetails: { targetId: string } };
     if (!files[b.shortcutDetails.targetId]) return [404, { error: { message: `File not found: ${b.shortcutDetails.targetId}.` } }];
     const sid = `sc${nextId++}`;
     files[sid] = { name: b.name, mimeType: b.mimeType, parents: b.parents, targetId: b.shortcutDetails.targetId };
@@ -64,25 +65,25 @@ function fakeDrive(files: Record<string, FakeFile>, opts: { failOnce?: Record<st
     sleep: async () => {},
     random: () => 0.5,
     fetch: async (_url, init) => {
-      const boundary = boundaryFromContentType((init.headers as Record<string, string>)['Content-Type'])!;
+      const boundary = required(boundaryFromContentType((init.headers as Record<string, string>)['Content-Type']));
       const calls: { call: Call; cid: string }[] = String(init.body)
         .split(`--${boundary}`)
         .slice(1)
         .filter((p) => !p.startsWith('--'))
         .map((part) => {
-          const cid = part.match(/Content-ID: <([^>]+)>/)![1];
-          const line = part.match(/^(GET|POST|PATCH) (\S+) HTTP\/1\.1$/m)!;
+          const cid = required(part.match(/Content-ID: <([^>]+)>/))[1];
+          const line = required(part.match(/^(GET|POST|PATCH) (\S+) HTTP\/1\.1$/m));
           const json = part.match(/charset=UTF-8\r\n\r\n(.*)\r\n$/s);
           return { cid, call: { method: line[1], url: new URL(line[2], 'https://www.googleapis.com'), body: json ? JSON.parse(json[1]) : undefined } };
         });
       batches.push(calls.map((c) => c.call));
       const rb = 'resp_b';
-      const text = calls
+      const text = `${calls
         .map(({ call, cid }) => {
           const [status, body] = respond(call);
           return `--${rb}\r\nContent-Type: application/http\r\nContent-ID: <response-${cid}>\r\n\r\nHTTP/1.1 ${status} X\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}\r\n`;
         })
-        .join('') + `--${rb}--\r\n`;
+        .join('')}--${rb}--\r\n`;
       return new Response(text, { headers: { 'content-type': `multipart/mixed; boundary=${rb}` } });
     },
   };
@@ -230,13 +231,11 @@ describe('resolveShortcutItems', () => {
 
 describe('Drive URLs', () => {
   test('are parsed into IDs', () => {
-    const client = new GDriveClient({ accessToken: 't', refreshToken: 'r', expiryDate: Date.now() + 60_000, tokenType: 'Bearer', scope: 's', email: 'e', accessLevel: 'full' });
-    const id = (u: string) => (client as any).extractFileId(u);
-    expect(id('https://docs.google.com/document/d/1AbC_d-E/edit')).toBe('1AbC_d-E');
-    expect(id('https://docs.google.com/spreadsheets/d/1SsS/edit#gid=0')).toBe('1SsS');
-    expect(id('https://drive.google.com/file/d/1FfF/view')).toBe('1FfF');
-    expect(id('https://drive.google.com/drive/folders/1DdD?usp=sharing')).toBe('1DdD');
-    expect(id('https://drive.google.com/open?id=1OoO')).toBe('1OoO');
-    expect(id('root')).toBe('root');
+    expect(extractFileId('https://docs.google.com/document/d/1AbC_d-E/edit')).toBe('1AbC_d-E');
+    expect(extractFileId('https://docs.google.com/spreadsheets/d/1SsS/edit#gid=0')).toBe('1SsS');
+    expect(extractFileId('https://drive.google.com/file/d/1FfF/view')).toBe('1FfF');
+    expect(extractFileId('https://drive.google.com/drive/folders/1DdD?usp=sharing')).toBe('1DdD');
+    expect(extractFileId('https://drive.google.com/open?id=1OoO')).toBe('1OoO');
+    expect(extractFileId('root')).toBe('root');
   });
 });

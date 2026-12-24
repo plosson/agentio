@@ -1,7 +1,8 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Server } from 'bun';
 import { withTempVault } from '../../helpers/vault';
 import { FakeBaileys, tick, until } from '../../helpers/fake-baileys';
@@ -123,7 +124,7 @@ describe('profile add', () => {
       { v: 1, event: 'qr', qr: 'QR-2' },
       { v: 1, event: 'paired', profile: 'work', number: '+33600000000' },
     ]);
-    expect(Object.keys((await getCredentials('whatsapp', 'work'))!)).toEqual(['storeKey']);
+    expect(Object.keys(required((await getCredentials('whatsapp', 'work'))))).toEqual(['storeKey']);
   });
 
   test('--json with --phone prints the pairing code once instead of QR codes', async () => {
@@ -143,7 +144,7 @@ describe('profile add', () => {
       { v: 1, event: 'code', code: 'ABCD-1234' },
       { v: 1, event: 'paired', profile: 'work', number: '+33600000000' },
     ]);
-    expect(api.sockets[0]!.pairingCodes).toEqual(['33612345678']);
+    expect(api.sockets[0].pairingCodes).toEqual(['33612345678']);
   });
 
   test('a pairing that expires fails as AUTH_FAILED, the exit code login --json uses', async () => {
@@ -323,7 +324,7 @@ describe('commands through the daemon', () => {
   test('agentio status reports the session, and a daemon that is down is that row\'s error only', async () => {
     await paired();
     expect((await getProfileStatuses()).find((s) => s.service === 'whatsapp')).toMatchObject({ status: 'ok', info: '+33600000000' });
-    server!.stop(true);
+    required(server).stop(true);
     expect((await getProfileStatuses()).find((s) => s.service === 'whatsapp')).toMatchObject({ status: 'invalid', error: expect.stringContaining('not running') });
   });
 });
@@ -333,7 +334,7 @@ describe('when the daemon cannot be used', () => {
     const client = new WhatsAppClient('work');
     for (const record of [null, { url, pid: Bun.spawnSync(['true']).pid, token: 't' }, { url, pid: process.pid }]) {
       if (record) await recordDaemon(record);
-      else (await import('fs')).unlinkSync(daemonRecordPath());
+      else (await import('node:fs')).unlinkSync(daemonRecordPath());
       for (const call of [() => client.status(), () => client.conversations({}), () => client.send('+33611111111', 'x'), () => client.read('x', { receipts: false }), () => client.contacts()]) {
         await expect(call()).rejects.toMatchObject({ code: 'NETWORK_ERROR', suggestion: 'Run: agentio daemon start' });
       }
@@ -342,7 +343,7 @@ describe('when the daemon cannot be used', () => {
   });
 
   test('a daemon recorded but not answering is NETWORK_ERROR too', async () => {
-    server!.stop(true);
+    required(server).stop(true);
     await expect(new WhatsAppClient('work').status()).rejects.toMatchObject({ code: 'NETWORK_ERROR', suggestion: 'Run: agentio daemon start' });
   });
 

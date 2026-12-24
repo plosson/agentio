@@ -1,7 +1,7 @@
 // Preloaded into a CLI subprocess (BUN_OPTIONS=--preload): the Jira REST API of the fake cloud id
 // `cloud-test` is answered here, so a test never reaches any real Jira. Search serves STUB_JIRA_TOTAL
 // issues, at most 100 per page, as /search/jql does; every request URL is appended to STUB_JIRA_LOG.
-import { appendFileSync } from 'fs';
+import { appendFileSync } from 'node:fs';
 
 const BASE = 'https://api.atlassian.com/ex/jira/cloud-test/rest/api/3';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -32,7 +32,7 @@ function issue(n: number) {
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = new URL(String(input instanceof Request ? input.url : input));
   if (!url.href.startsWith(`${BASE}/`)) throw new TypeError(`blocked: ${url.href}`);
-  if (process.env.STUB_JIRA_LOG) appendFileSync(process.env.STUB_JIRA_LOG, url.href + '\n');
+  if (process.env.STUB_JIRA_LOG) appendFileSync(process.env.STUB_JIRA_LOG, `${url.href}\n`);
   const path = url.pathname.slice(new URL(BASE).pathname.length);
   const q = url.searchParams;
 

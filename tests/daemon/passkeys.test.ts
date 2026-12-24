@@ -1,6 +1,7 @@
+import { required } from '../../src/utils/required';
 import { describe, expect, test, beforeEach, afterEach } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
-import { SoftAuthenticator } from '../helpers/authenticator';
+import { SoftAuthenticator, type WireResults, type WireExtensions } from '../helpers/authenticator';
 import {
   relyingPartyOf, registrationOptions, verifyRegistration, finishRegistration,
   authenticationOptions, verifyAuthentication, resetCeremonies, setClock, rewrap, MAX_CHALLENGES, isIpHost,
@@ -50,10 +51,10 @@ describe('relyingPartyOf', () => {
     const cases = ['http://127.0.0.1:7890/', 'http://10.0.0.5/', 'http://[::1]:7890/', ...IP_HOSTS.map((host) =>
       `http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}/`)];
     for (const url of cases) {
-      let err: any;
+      let err: unknown;
       try { relyingPartyOf(new Request(url)); } catch (e) { err = e; }
       expect(err).toBeInstanceOf(CliError);
-      expect(err.code).toBe('INVALID_PARAMS');
+      expect((err as CliError).code).toBe('INVALID_PARAMS');
     }
     expect(() => relyingPartyOf(new Request('http://127.0.0.1:7890/'))).toThrow(/IP/);
   });
@@ -163,7 +164,7 @@ describe('enrol and authenticate', () => {
     const auth = new SoftAuthenticator();
     await enrol(auth);
     const forger = new SoftAuthenticator();
-    (forger as any).id = auth.id;
+    (forger as { id: string }).id = auth.id;
     const opts = await authenticationOptions(rp);
     expect(await code(verifyAuthentication(rp, await forger.get(opts, rp.origin)))).toBe('AUTH_FAILED');
   });
@@ -241,7 +242,7 @@ describe('registration adversarial', () => {
     const auth = new SoftAuthenticator();
     const opts = await registrationOptions(rp, 'a', 'Laptop');
     expect(await code(verify('a', await auth.create(opts, rp.origin, { prf: false })))).toBe('INVALID_PARAMS');
-    const got = await auth.get(await authenticationOptions(rp).catch(() => ({ challenge: 'x', rpId: 'hub' }) as any), rp.origin);
+    const got = await auth.get(await authenticationOptions(rp).catch(() => ({ challenge: 'x', rpId: 'hub' })), rp.origin);
     expect(await code(finishRegistration(rp, 'a', got, PW))).toBe('AUTH_FAILED');
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });
@@ -251,7 +252,8 @@ describe('registration adversarial', () => {
     const opts = await registrationOptions(rp, 'a', 'Laptop');
     const getOpts = await secondPrompt('a', await auth.create(opts, rp.origin));
     const got = await auth.get(getOpts, rp.origin, { prf: false });
-    try { await finishRegistration(rp, 'a', got, PW); throw new Error('no throw'); } catch (e: any) {
+    try { await finishRegistration(rp, 'a', got, PW); throw new Error('no throw'); } catch (e) {
+      if (!(e instanceof CliError)) throw e;
       expect(e.code).toBe('INVALID_PARAMS');
       expect(e.message).toContain('PRF');
     }
@@ -262,8 +264,8 @@ describe('registration adversarial', () => {
     const auth = new SoftAuthenticator();
     const opts = await registrationOptions(rp, 'a', 'Laptop');
     const getOpts = await secondPrompt('a', await auth.create(opts, rp.origin));
-    const got: any = await auth.get(getOpts, rp.origin);
-    got.clientExtensionResults.prf.results.first = Buffer.alloc(16).toString('base64url');
+    const got = await auth.get(getOpts, rp.origin);
+    (got.clientExtensionResults as unknown as WireResults).prf.results.first = Buffer.alloc(16).toString('base64url');
     expect(await code(finishRegistration(rp, 'a', got, PW))).toBe('INVALID_PARAMS');
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });
@@ -289,7 +291,7 @@ describe('registration adversarial', () => {
 
   test('finish without verifyRegistration is refused', async () => {
     const auth = new SoftAuthenticator();
-    const got = await auth.get({ challenge: 'abc', rpId: 'hub' } as any, rp.origin);
+    const got = await auth.get({ challenge: 'abc', rpId: 'hub' } as unknown as Parameters<SoftAuthenticator['get']>[0], rp.origin);
     expect(await code(finishRegistration(rp, 'nope', got, PW))).toBe('AUTH_FAILED');
   });
 
@@ -303,7 +305,8 @@ describe('registration adversarial', () => {
 });
 
 describe('one prompt: PRF output at creation', () => {
-  const saltOf = (opts: any): string => opts.extensions.prf.eval.first;
+  const saltOf = (opts: { extensions?: unknown }): string =>
+    required((opts.extensions as unknown as WireExtensions)?.prf?.eval?.first);
 
   /** Creation options, then a create response from an authenticator that returns PRF at creation. */
   async function created(auth = new SoftAuthenticator({ prfAtCreate: true }), session = 'a') {
@@ -321,7 +324,7 @@ describe('one prompt: PRF output at creation', () => {
 
   test('saves at verify; the blob unwraps with the PRF over the stored salt, and that salt unlocks later', async () => {
     const { auth, opts, res } = await created();
-    expect((res.clientExtensionResults as any).prf.results.first).toBeDefined();
+    expect((res.clientExtensionResults as unknown as WireResults).prf.results.first).toBeDefined();
     const step = await verify('a', res);
     if (!('passkey' in step)) throw new Error('expected one prompt');
     const file = await loadPasskeys();
@@ -360,7 +363,7 @@ describe('one prompt: PRF output at creation', () => {
   test('finish after a one-prompt save is refused', async () => {
     const { auth, res } = await created();
     await verify('a', res);
-    const got = await auth.get({ challenge: Buffer.from('x').toString('base64url'), rpId: rp.rpId, extensions: { prf: { eval: { first: (await loadPasskeys()).passkeys[0].prfSalt } } } } as any, rp.origin);
+    const got = await auth.get({ challenge: Buffer.from('x').toString('base64url'), rpId: rp.rpId, extensions: { prf: { eval: { first: (await loadPasskeys()).passkeys[0].prfSalt } } } } as unknown as Parameters<SoftAuthenticator['get']>[0], rp.origin);
     expect(await code(finishRegistration(rp, 'a', got, PW))).toBe('AUTH_FAILED');
     expect((await loadPasskeys()).passkeys).toHaveLength(1);
   });
@@ -414,8 +417,9 @@ describe('one prompt: PRF output at creation', () => {
     for (const [i, first] of bad.entries()) {
       const session = `bad-${i}`;
       const { res } = await created(undefined, session);
-      (res.clientExtensionResults as any).prf.results.first = first;
-      const err: any = await verify(session, res).then(() => null, (e) => e);
+      (res.clientExtensionResults as unknown as WireResults).prf.results.first = first;
+      const err = await verify(session, res).then(() => null, (e: unknown) => e);
+      if (!(err instanceof CliError)) throw err;
       expect([first, err?.code]).toEqual([first, 'INVALID_PARAMS']);
       expect(err.message).toContain('PRF');
       // Nothing held for a second prompt, and the challenge is spent.
@@ -429,7 +433,7 @@ describe('one prompt: PRF output at creation', () => {
     const valid = Buffer.alloc(32, 1).toString('base64url');
     for (const [i, results] of [null, [], [valid], 'x', 7, true].entries()) {
       const { res } = await created(undefined, `r-${i}`);
-      (res.clientExtensionResults as any).prf.results = results;
+      (res.clientExtensionResults as { prf: { results: unknown } }).prf.results = results;
       expect([results, await code(verify(`r-${i}`, res))]).toEqual([results, 'INVALID_PARAMS']);
       expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: 0 });
     }
@@ -438,7 +442,7 @@ describe('one prompt: PRF output at creation', () => {
 
   test('prf.enabled false is refused even when a valid output is attached', async () => {
     const { res } = await created();
-    (res.clientExtensionResults as any).prf.enabled = false;
+    (res.clientExtensionResults as unknown as WireResults).prf.enabled = false;
     expect(await code(verify('a', res))).toBe('INVALID_PARAMS');
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });
@@ -447,7 +451,7 @@ describe('one prompt: PRF output at creation', () => {
     const auth = new SoftAuthenticator();
     const opts = await registrationOptions(rp, 'a', 'Laptop');
     const res = await auth.create(opts, rp.origin);
-    expect((res.clientExtensionResults as any).prf).toEqual({ enabled: true });
+    expect(res.clientExtensionResults.prf).toEqual({ enabled: true });
     const step = await verify('a', res);
     expect(Object.keys(step)).toEqual(['options']);
     if (!('options' in step)) throw new Error('expected the second prompt');
@@ -462,7 +466,7 @@ describe('one prompt: PRF output at creation', () => {
   test('an empty results object or no prf entry at all falls back to the second prompt', async () => {
     for (const [i, ext] of [{ prf: { enabled: true, results: {} } }, { prf: { enabled: true } }, {}].entries()) {
       const { res } = await created(undefined, `f-${i}`);
-      (res as any).clientExtensionResults = ext;
+      res.clientExtensionResults = ext as typeof res.clientExtensionResults;
       expect(Object.keys(await verify(`f-${i}`, res))).toEqual(['options']);
       expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: i + 1 });
     }
@@ -530,7 +534,8 @@ describe('user identity and quiet errors', () => {
     try {
       await verify('a', await auth.create(opts, rp.origin, { origin: 'http://evil.example' }));
       throw new Error('no throw');
-    } catch (e: any) {
+    } catch (e) {
+      if (!(e instanceof CliError)) throw e;
       expect(e.code).toBe('AUTH_FAILED');
       expect(e.message).not.toContain('evil');
       expect(e.message).not.toContain('hub');
@@ -541,7 +546,8 @@ describe('user identity and quiet errors', () => {
     try {
       await verifyAuthentication(rp, await auth.get(a, rp.origin, { origin: 'http://evil.example' }));
       throw new Error('no throw');
-    } catch (e: any) {
+    } catch (e) {
+      if (!(e instanceof CliError)) throw e;
       expect(e.message).not.toContain('evil');
       expect(e.message).not.toContain(a.challenge);
     }
@@ -560,7 +566,7 @@ describe('serialised store writes', () => {
     await Promise.all([finishRegistration(rp, 'b', gotB, PW), verifyAuthentication(rp, authRes)]);
     const file = await loadPasskeys();
     expect(file.passkeys).toHaveLength(2);
-    expect(file.passkeys.find((p) => p.id === a.id)!.lastUsedAt).not.toBeNull();
+    expect(required(file.passkeys.find((p) => p.id === a.id)).lastUsedAt).not.toBeNull();
   });
 
   test('concurrent updatePasskeys mutations all land, a throwing one saves nothing', async () => {
@@ -577,8 +583,8 @@ describe('serialised store writes', () => {
 
 describe('handoff codes', () => {
   /** The thrown error, or null when it did not throw. */
-  const thrown = (fn: () => unknown): any => {
-    try { fn(); } catch (e) { return e; }
+  const thrown = (fn: () => unknown): CliError | null => {
+    try { fn(); } catch (e) { if (e instanceof CliError) return e; throw e; }
     return null;
   };
   const NOT_VALID = 'This sign-in code is not valid';
@@ -608,7 +614,7 @@ describe('handoff codes', () => {
   test('a wrong verifier fails and spends the code: the right one cannot follow', () => {
     const { verifier, challenge } = pkce();
     const other = pkce();
-    const wrong = [other.verifier, challenge, verifier + 'x', verifier.slice(0, -1), verifier.toUpperCase(), '', ' ' + verifier];
+    const wrong = [other.verifier, challenge, `${verifier}x`, verifier.slice(0, -1), verifier.toUpperCase(), '', ` ${verifier}`];
     for (const bad of wrong) {
       const c = mintHandoff(challenge);
       const err = thrown(() => redeemHandoff(c, bad));
@@ -675,7 +681,7 @@ describe('handoff codes', () => {
   test('a challenge that is not 43 characters of base64url is INVALID_PARAMS and holds nothing', () => {
     const good = pkce().challenge;
     const bad: unknown[] = [
-      '', good.slice(0, 42), good + 'A', `${good.slice(0, 42)}=`, `${good.slice(0, 42)}+`, `${good.slice(0, 42)}/`,
+      '', good.slice(0, 42), `${good}A`, `${good.slice(0, 42)}=`, `${good.slice(0, 42)}+`, `${good.slice(0, 42)}/`,
       ` ${good.slice(1)}`, `${good.slice(0, 42)}\n`, Buffer.alloc(32, 0xff).toString('base64'), 42, null, undefined, [good], { good },
     ];
     for (const challenge of bad) {
@@ -688,7 +694,7 @@ describe('handoff codes', () => {
   test('errors never echo the code or the verifier', () => {
     const { verifier, challenge } = pkce();
     const c = mintHandoff(challenge);
-    const err = thrown(() => redeemHandoff(c, pkce().verifier));
+    const err = required(thrown(() => redeemHandoff(c, pkce().verifier)));
     const text = JSON.stringify({ message: err.message, suggestion: err.suggestion });
     for (const secret of [c, verifier, challenge]) expect(text).not.toContain(secret);
   });

@@ -1,3 +1,4 @@
+import { required } from '../../../utils/required';
 import { calendar, type calendar_v3 } from '@googleapis/calendar';
 import type { OAuth2Client } from 'google-auth-library';
 import type {
@@ -23,7 +24,7 @@ export class GCalClient implements ServiceClient {
   private userEmail: string | null = null;
 
   constructor(auth: OAuth2Client) {
-    this.calendar = calendar({ version: 'v3', auth: auth as any });
+    this.calendar = calendar({ version: 'v3', auth: auth });
   }
 
   async validate(): Promise<ValidationResult> {
@@ -54,7 +55,7 @@ export class GCalClient implements ServiceClient {
       });
 
       return (response.data.items || []).map((cal) => ({
-        id: cal.id!,
+        id: required(cal.id, 'ID in Google response'),
         summary: cal.summary || '',
         description: cal.description || undefined,
         accessRole: cal.accessRole || '',
@@ -315,7 +316,7 @@ export class GCalClient implements ServiceClient {
       const calendars: GCalFreeBusyResponse['calendars'] = {};
       for (const [id, data] of Object.entries(response.data.calendars || {})) {
         calendars[id] = {
-          busy: (data.busy || []).map((b) => ({ start: b.start!, end: b.end! })),
+          busy: (data.busy || []).map((b) => ({ start: required(b.start, 'busy period start in Google response'), end: required(b.end, 'busy period end in Google response') })),
           errors: data.errors?.map((e) => ({ domain: e.domain || '', reason: e.reason || '' })),
         };
       }
@@ -359,7 +360,7 @@ export class GCalClient implements ServiceClient {
 
   private parseEvent(event: calendar_v3.Schema$Event): GCalEvent {
     return {
-      id: event.id!,
+      id: required(event.id, 'ID in Google response'),
       summary: event.summary || undefined,
       description: event.description || undefined,
       location: event.location || undefined,
@@ -378,10 +379,10 @@ export class GCalClient implements ServiceClient {
       created: event.created || undefined,
       updated: event.updated || undefined,
       colorId: event.colorId || undefined,
-      creator: event.creator ? { email: event.creator.email!, displayName: event.creator.displayName || undefined } : undefined,
-      organizer: event.organizer ? { email: event.organizer.email!, displayName: event.organizer.displayName || undefined } : undefined,
+      creator: event.creator ? { email: event.creator.email, displayName: event.creator.displayName || undefined } : undefined,
+      organizer: event.organizer ? { email: event.organizer.email, displayName: event.organizer.displayName || undefined } : undefined,
       attendees: event.attendees?.map((a) => ({
-        email: a.email!,
+        email: required(a.email, 'attendee email in Google response'),
         displayName: a.displayName || undefined,
         responseStatus: a.responseStatus || undefined,
         optional: a.optional || undefined,
@@ -397,14 +398,14 @@ export class GCalClient implements ServiceClient {
         useDefault: event.reminders.useDefault || false,
         overrides: event.reminders.overrides?.map((r) => ({
           method: r.method as 'email' | 'popup',
-          minutes: r.minutes!,
+          minutes: required(r.minutes, 'reminder minutes in Google response'),
         })),
       } : undefined,
       hangoutLink: event.hangoutLink || undefined,
       conferenceData: event.conferenceData ? {
         entryPoints: event.conferenceData.entryPoints?.map((ep) => ({
-          entryPointType: ep.entryPointType!,
-          uri: ep.uri!,
+          entryPointType: required(ep.entryPointType, 'conference entry point type in Google response'),
+          uri: required(ep.uri, 'conference URI in Google response'),
           label: ep.label || undefined,
         })),
       } : undefined,

@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { lockVault, unlockVault } from '../../src/vault/vault';
@@ -228,8 +229,8 @@ describe('/v1 credential API', () => {
     await creds('/v1/profiles/discourse/bot/credentials', scopedToken);
     await new Promise((r) => setTimeout(r, 20));
     const keys = await listApiKeys();
-    expect(keys.find((k) => k.name === 'scoped')!.lastUsedAt).toBeDefined();
-    expect(keys.find((k) => k.name === 'all')!.lastUsedAt).toBeUndefined();
+    expect(required(keys.find((k) => k.name === 'scoped')).lastUsedAt).toBeDefined();
+    expect(required(keys.find((k) => k.name === 'all')).lastUsedAt).toBeUndefined();
   });
 });
 
@@ -305,13 +306,13 @@ describe('managing profiles over /v1', () => {
     expect((await creds('/v1/profiles/discourse/bot/credentials', addToken)).status).toBe(404);
     const got = await (await creds('/v1/profiles/discourse/renamed/credentials', addToken)).json();
     expect(got.credentials).toEqual({ botToken: 'bot-secret', channelId: '1' });
-    expect((await listApiKeys()).find((k) => k.name === 'adder')!.allowedProfiles).toEqual(['discourse/renamed']);
+    expect(required((await listApiKeys()).find((k) => k.name === 'adder')).allowedProfiles).toEqual(['discourse/renamed']);
   });
 
   test('DELETE removes the profile and drops it from the scope', async () => {
     expect((await del('/v1/profiles/discourse/bot', addToken)).status).toBe(204);
     expect((await call('/v1/profiles/discourse/bot', { token: allToken })).status).toBe(404);
-    expect((await listApiKeys()).find((k) => k.name === 'adder')!.allowedProfiles).toEqual([]);
+    expect(required((await listApiKeys()).find((k) => k.name === 'adder')).allowedProfiles).toEqual([]);
   });
 
   test('every write is refused without the right', async () => {

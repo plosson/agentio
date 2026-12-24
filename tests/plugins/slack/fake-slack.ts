@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 /**
  * An in-process stand-in for the Slack Web API: it replaces globalThis.fetch,
  * answers slack.com/api/<method> as Slack does (HTTP 200 with `ok: false` for
@@ -475,7 +476,7 @@ export class FakeSlack {
         if (denied) return denied;
         const canvas = this.canvases.find((c) => c.id === params.canvas_id);
         if (!canvas) return { ok: false, error: 'canvas_not_found' };
-        const changes = JSON.parse(params.changes ?? '[]') as Record<string, any>[];
+        const changes = JSON.parse(params.changes ?? '[]') as { operation: string; section_id?: string; document_content: { markdown: string }; title_content: { markdown: string } }[];
         for (const change of changes) {
           if (change.operation === 'replace' && !change.section_id) canvas.markdown = change.document_content.markdown;
           else if (change.operation === 'rename') canvas.title = change.title_content.markdown;
@@ -587,7 +588,7 @@ export class FakeSlack {
       return new Response('<!DOCTYPE html><html><body>Sign in to Slack</body></html>', { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
     if (canvas) return new Response(canvas.html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
-    return new Response(file!.content, { status: 200, headers: { 'Content-Type': file!.contentType } });
+    return new Response(required(file).content, { status: 200, headers: { 'Content-Type': required(file).contentType } });
   }
 
   private json(body: unknown): Response {

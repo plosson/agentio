@@ -1,7 +1,8 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SlackClient } from '../../../src/plugins/slack/client';
 import { collectMessages } from '../../../src/plugins/slack/messages';
 import { printSlackMessages } from '../../../src/plugins/slack/output';
@@ -33,7 +34,7 @@ afterEach(async () => {
 const range = { since: new Date('2026-10-20T00:00:00Z'), until: new Date('2026-10-27T00:00:00Z') };
 const collect = (extra: Record<string, unknown> = {}) => collectMessages(client, { range, onWarning: (m) => warnings.push(m), ...extra });
 const methods = () => fake.log.map((c) => c.url.replace('https://slack.com/api/', ''));
-const channel = (id: string) => fake.channels.find((c) => c.id === id)!;
+const channel = (id: string) => required(fake.channels.find((c) => c.id === id));
 
 describe('collectMessages, history pass', () => {
   test('messages and in-range thread replies, grouped by conversation, busiest first, names resolved', async () => {
@@ -134,7 +135,7 @@ describe('printSlackMessages', () => {
     expect(out).toContain('#eng  (2 messages)');
     expect(out).toContain('alice: line one\n');
     expect(out).toMatch(/\n {13}line two \[file: log\.txt\]/);
-    expect(out).toMatch(/ {2}↳ \d\d-\d\d \d\d:\d\d  bob: thanks/);
+    expect(out).toMatch(/ {2}↳ \d\d-\d\d \d\d:\d\d {2}bob: thanks/);
   });
 
   test('an empty result prints only the header', () => {

@@ -1,7 +1,8 @@
+import { required } from '../../src/utils/required';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { chmodSync, existsSync, readdirSync, statSync, writeFileSync } from 'fs';
-import { dirname } from 'path';
+import { chmodSync, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { withTempVault } from '../helpers/vault';
 import { closeUsageStore, DAY_MS, queryDailyByService, queryMachines, queryUsage, recordUsage, renameUsageProfile, usageDbPath } from '../../src/usage/store';
 import { INVALID, UNKNOWN, normalizeEvent, type UsageInput } from '../../src/usage/event';
@@ -16,7 +17,7 @@ const base = (over: Partial<UsageInput> = {}): UsageInput => ({
 });
 
 const rows = async () => {
-  const path = (await usageDbPath())!;
+  const path = required((await usageDbPath()));
   const db = new Database(path, { readonly: true });
   try { return db.query('SELECT * FROM events ORDER BY ts').all() as Array<Record<string, unknown>>; } finally { db.close(); }
 };
@@ -68,16 +69,16 @@ describe('recordUsage', () => {
   test('writes next to the vault, and a hostile value never breaks a query', async () => {
     await recordUsage(base({ command: "x'); DELETE FROM events; --" }));
     await recordUsage(base());
-    const path = (await usageDbPath())!;
+    const path = required((await usageDbPath()));
     const { readPointer } = await import('../../src/vault/pointer');
-    expect(dirname(path)).toBe(dirname((await readPointer())!));
+    expect(dirname(path)).toBe(dirname(required((await readPointer()))));
     expect(existsSync(path)).toBe(true);
     expect((await rows()).map((r) => r.command)).toEqual([INVALID, 'gmail list']);
   });
 
   test('the store and its journal files are private to the user', async () => {
     await recordUsage(base());
-    const path = (await usageDbPath())!;
+    const path = required((await usageDbPath()));
     expect(statSync(path).mode & 0o777).toBe(0o600);
     for (const suffix of ['-wal', '-shm']) {
       if (existsSync(path + suffix)) expect(statSync(path + suffix).mode & 0o777).toBe(0o600);
@@ -85,7 +86,7 @@ describe('recordUsage', () => {
   });
 
   test('never throws when the store cannot be written', async () => {
-    const dir = dirname((await usageDbPath())!);
+    const dir = dirname(required((await usageDbPath())));
     chmodSync(dir, 0o500);
     try {
       await expect(recordUsage(base())).resolves.toBeUndefined();
@@ -95,7 +96,7 @@ describe('recordUsage', () => {
   });
 
   test('a corrupt store is set aside and a new one records', async () => {
-    const path = (await usageDbPath())!;
+    const path = required((await usageDbPath()));
     writeFileSync(path, 'this is not a sqlite file at all, just text padding '.repeat(100));
     await recordUsage(base());
     expect((await rows()).length).toBe(1);
@@ -104,7 +105,7 @@ describe('recordUsage', () => {
 
   test('a write blocked by another process does not throw', async () => {
     await recordUsage(base());
-    const other = new Database((await usageDbPath())!);
+    const other = new Database(required((await usageDbPath())));
     other.exec('BEGIN IMMEDIATE');
     try {
       await expect(recordUsage(base())).resolves.toBeUndefined();
@@ -146,7 +147,7 @@ describe('queryUsage', () => {
       { group: 'slack send', count: 1, failures: 0, lastSeen: now - 800 },
     ]);
     expect((await queryUsage({ by: 'profile', since: 30 * DAY_MS, now })).map((r) => r.group)).toEqual(['gmail/work', 'slack/ops']);
-    expect((await queryUsage({ by: 'machine', since: 7 * DAY_MS, now }))[0]!.group).toBe('box.lan · local');
+    expect((await queryUsage({ by: 'machine', since: 7 * DAY_MS, now }))[0].group).toBe('box.lan · local');
   });
 
   test('a renamed key stays one row under its latest name; two keys sharing a name stay two', async () => {
@@ -180,7 +181,7 @@ describe('queryUsage', () => {
 
   test('a missing store is an empty answer and creates no file', async () => {
     expect(await queryUsage({ by: 'command', since: DAY_MS })).toEqual([]);
-    expect(existsSync((await usageDbPath())!)).toBe(false);
+    expect(existsSync(required((await usageDbPath())))).toBe(false);
   });
 });
 
@@ -205,7 +206,7 @@ describe('queryDailyByService', () => {
 
   test('a missing store is an empty answer and creates no file', async () => {
     expect(await queryDailyByService({ since: DAY_MS })).toEqual([]);
-    expect(existsSync((await usageDbPath())!)).toBe(false);
+    expect(existsSync(required((await usageDbPath())))).toBe(false);
   });
 });
 
@@ -242,7 +243,7 @@ describe('queryMachines', () => {
 
   test('a missing store is an empty answer and creates no file', async () => {
     expect(await queryMachines({ since: DAY_MS })).toEqual([]);
-    expect(existsSync((await usageDbPath())!)).toBe(false);
+    expect(existsSync(required((await usageDbPath())))).toBe(false);
   });
 });
 
@@ -250,7 +251,7 @@ describe('renameUsageProfile', () => {
   test('a store that cannot be written is left as is, and the rename never throws', async () => {
     await recordUsage(base());
     closeUsageStore();
-    const path = (await usageDbPath())!;
+    const path = required((await usageDbPath()));
     chmodSync(path, 0o400);
     try {
       await expect(renameUsageProfile('gmail', 'work', 'home')).resolves.toBeUndefined();

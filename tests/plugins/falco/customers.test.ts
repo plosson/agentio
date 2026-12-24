@@ -22,7 +22,7 @@ afterEach(() => {
 interface Call {
   url: string;
   method: string;
-  body: any;
+  body: Record<string, unknown>;
 }
 
 /** Answer each request with `answer(callIndex)`, recording what was asked. */
@@ -82,8 +82,8 @@ describe('listAllCustomers', () => {
   test('escapes the organization ID in the path and passes the filter', async () => {
     const calls = stubFetch(() => json({ Customers: [] }));
     await new FalcoClient(credentials).listAllCustomers('acme');
-    expect(calls[0]!.url).toEndWith('/api.billing/customers/org%2F1/page');
-    expect(calls[0]!.body.FilterGlobal).toBe('acme');
+    expect(calls[0].url).toEndWith('/api.billing/customers/org%2F1/page');
+    expect(calls[0].body.FilterGlobal).toBe('acme');
   });
 });
 
@@ -111,9 +111,9 @@ describe('createCustomer', () => {
   test('sends the organization and asks the server to store the Peppol ID', async () => {
     const calls = stubFetch(() => json({ Id: 'new', Name: 'Acme' }));
     await new FalcoClient(credentials).createCustomer({ Name: 'Acme', OrganizationId: 'someone-else' });
-    expect(calls[0]!.method).toBe('POST');
-    expect(calls[0]!.body.OrganizationId).toBe('org/1');
-    expect(calls[0]!.body.UpdatePeppolIdentifier).toBe(true);
+    expect(calls[0].method).toBe('POST');
+    expect(calls[0].body.OrganizationId).toBe('org/1');
+    expect(calls[0].body.UpdatePeppolIdentifier).toBe(true);
   });
 
   test('a 200 without a customer is an error, not a silent success', async () => {

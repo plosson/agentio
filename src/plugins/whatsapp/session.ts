@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import { CliError } from '../../utils/errors';
 import { SessionFile, type Pairing, type PairingStatus, type Session, type SessionHost, type SessionPlugin, type SessionRequest, type SessionStatus } from '../types';
 import {
@@ -28,7 +29,7 @@ import {
   type NameRecord,
   type StoredMessage,
 } from './records';
-import type { BaileysApi, ChatSummary, ContactView, MediaView, MessageView, ReadResult, SendResult, WaAuthState, WaSocket, WaVersion } from './types';
+import type { BaileysApi, ChatSummary, ContactView, MediaView, MessageView, ReadResult, SendResult, WaAuthState, WaCredentials, WaMessage, WaSocket, WaVersion } from './types';
 
 /**
  * The daemon's side of a WhatsApp profile: one Baileys socket, kept open while
@@ -75,12 +76,36 @@ export interface SessionOptions {
   resendWaitMs?: number;
 }
 
-const statusCode = (error: any): number | undefined => error?.output?.statusCode ?? error?.statusCode;
+type ChatUpdate = { id: string; name?: string; conversationTimestamp?: unknown; lastMessageRecvTimestamp?: unknown; unreadCount?: number };
+type ContactUpdate = { id: string; lid?: string; phoneNumber?: string; name?: string; notify?: string; verifiedName?: string };
+type GroupUpdate = { id: string; subject?: string };
+type Mapping = { lid?: string; pn?: string };
+type HistoryUpdate = { lidPnMappings?: Mapping[]; contacts?: ContactUpdate[]; chats?: ChatUpdate[]; messages?: WaMessage[] };
+type ConnectionUpdate = { qr?: string; connection?: string; lastDisconnect?: { error?: unknown } };
+interface SocketEvents {
+  'creds.update': unknown;
+  'messaging-history.set': HistoryUpdate;
+  'chats.upsert': ChatUpdate[];
+  'chats.update': ChatUpdate[];
+  'contacts.upsert': ContactUpdate[];
+  'contacts.update': ContactUpdate[];
+  'groups.upsert': GroupUpdate[];
+  'groups.update': GroupUpdate[];
+  'messages.upsert': { messages: WaMessage[]; type: string; requestId?: string };
+  'lid-mapping.update': Mapping;
+}
+
+function statusCode(error: unknown): number | undefined {
+  const err = error as { output?: { statusCode?: number }; statusCode?: number } | undefined;
+  return err?.output?.statusCode ?? err?.statusCode;
+}
 const accountOf = (jid: string | undefined) => {
   const normalized = normalizeJid(jid);
   return normalized ? phoneOf(normalized) ?? normalized : undefined;
 };
 
+function stringParam(params: Record<string, unknown>, name: string, required: true): string;
+function stringParam(params: Record<string, unknown>, name: string, required: false): string | undefined;
 function stringParam(params: Record<string, unknown>, name: string, required: boolean): string | undefined {
   const value = params[name];
   if (value === undefined && !required) return undefined;
@@ -99,7 +124,7 @@ function limitParam(params: Record<string, unknown>, name: string, fallback: num
 
 export class WhatsAppSession implements Session {
   private sock: WaSocket | null = null;
-  private creds: Record<string, any> = {};
+  private creds: WaCredentials = {};
   private version?: WaVersion;
   private state: SessionStatus['state'] = 'connecting';
   private detail?: string;
@@ -130,7 +155,7 @@ export class WhatsAppSession implements Session {
   static async start(api: BaileysApi, host: SessionHost, options: SessionOptions = {}): Promise<WhatsAppSession> {
     const session = new WhatsAppSession(api, host, { ...options, pairing: false });
     const stored = await host.store.get(CREDS_KEY);
-    const creds = stored === undefined ? null : api.fromJson(stored);
+    const creds = stored === undefined ? null : api.fromJson(stored) as WaCredentials;
     if (!creds?.me?.id) {
       session.state = 'needs_pairing';
       session.detail = 'no linked account in the store';
@@ -221,9 +246,9 @@ export class WhatsAppSession implements Session {
       ...(this.version ? { version: this.version } : {}),
     });
     this.sock = sock;
-    const on = (event: string, handle: (payload: any) => Promise<void>) =>
-      sock.ev.on(event, (payload) => { if (sock === this.sock) this.queue(() => handle(payload)); });
-    sock.ev.on('connection.update', (update) => this.onConnection(sock, update));
+    const on = <K extends keyof SocketEvents>(event: K, handle: (payload: SocketEvents[K]) => Promise<void>) =>
+      sock.ev.on(event, (payload) => { if (sock === this.sock) this.queue(() => handle(payload as SocketEvents[K])); });
+    sock.ev.on('connection.update', (update) => this.onConnection(sock, update as ConnectionUpdate));
     on('creds.update', async () => { await this.host.store.set(CREDS_KEY, this.api.toJson(this.creds)); });
     on('messaging-history.set', (history) => this.onHistory(history));
     on('chats.upsert', (chats) => this.onChats(chats));
@@ -237,7 +262,7 @@ export class WhatsAppSession implements Session {
     on('lid-mapping.update', (mapping) => this.onMappings([mapping]));
   }
 
-  private onConnection(sock: WaSocket, update: any): void {
+  private onConnection(sock: WaSocket, update: ConnectionUpdate): void {
     if (sock !== this.sock) return;
     if (update.qr && this.pairing) this.onQr(sock, update.qr);
     if (update.connection === 'open') this.onOpen(sock);
@@ -452,14 +477,14 @@ export class WhatsAppSession implements Session {
     return !jid || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast');
   }
 
-  private async onHistory(history: any): Promise<void> {
+  private async onHistory(history: HistoryUpdate): Promise<void> {
     await this.onMappings(history.lidPnMappings ?? []);
     await this.onContacts(history.contacts ?? []);
     await this.onChats(history.chats ?? []);
     await this.onMessages(history.messages ?? [], false);
   }
 
-  private async onChats(chats: any[]): Promise<void> {
+  private async onChats(chats: ChatUpdate[]): Promise<void> {
     for (const chat of chats ?? []) {
       const jid = normalizeJid(chat?.id);
       if (this.skippable(jid)) continue;
@@ -474,7 +499,7 @@ export class WhatsAppSession implements Session {
     }
   }
 
-  private async onContacts(contacts: any[]): Promise<void> {
+  private async onContacts(contacts: ContactUpdate[]): Promise<void> {
     for (const contact of contacts ?? []) {
       if (!contact?.id) continue;
       const lid = normalizeJid(contact.lid) ?? (isLidJid(contact.id) ? normalizeJid(contact.id) : null);
@@ -484,7 +509,7 @@ export class WhatsAppSession implements Session {
     }
   }
 
-  private async onGroups(groups: any[]): Promise<void> {
+  private async onGroups(groups: GroupUpdate[]): Promise<void> {
     for (const group of groups ?? []) {
       const jid = normalizeJid(group?.id);
       if (!jid || !isGroupJid(jid) || !group.subject) continue;
@@ -493,21 +518,21 @@ export class WhatsAppSession implements Session {
     }
   }
 
-  private async onMessages(messages: any[], live: boolean): Promise<void> {
+  private async onMessages(messages: WaMessage[], live: boolean): Promise<void> {
     for (const message of messages) {
       const key = message?.key ?? {};
       const raw = normalizeJid(key.remoteJid);
       if (this.skippable(raw)) continue;
       const alt = normalizeJid(key.remoteJidAlt);
       if (alt) await this.onMappings([isLidJid(raw) ? { lid: raw, pn: alt } : { lid: alt, pn: raw }]);
-      if (key.participant && key.participantAlt) {
-        const participant = normalizeJid(key.participant)!;
-        const participantAlt = normalizeJid(key.participantAlt)!;
-        await this.onMappings([isLidJid(participant) ? { lid: participant, pn: participantAlt } : { lid: participantAlt, pn: participant }]);
+      const primary = normalizeJid(key.participant);
+      const alternate = normalizeJid(key.participantAlt);
+      if (primary && alternate) {
+        await this.onMappings([isLidJid(primary) ? { lid: primary, pn: alternate } : { lid: alternate, pn: primary }]);
       }
       const chat = await this.canonical(raw);
       const fromMe = !!key.fromMe;
-      const participant = isGroupJid(chat) ? normalizeJid(key.participant) ?? undefined : undefined;
+      const participant = isGroupJid(chat) ? primary ?? undefined : undefined;
       const sender = fromMe ? normalizeJid(this.creds.me?.id) ?? 'me' : await this.canonical(participant ?? chat);
       if (!fromMe && message.pushName) await this.putNames(sender, { self: message.pushName });
 
@@ -615,8 +640,8 @@ export class WhatsAppSession implements Session {
 
   private async send(params: Record<string, unknown>, readOnly: boolean): Promise<SendResult> {
     if (readOnly) throw new CliError('PERMISSION_DENIED', 'Cannot send: this WhatsApp profile is read-only');
-    const to = stringParam(params, 'to', true)!;
-    const text = stringParam(params, 'text', true)!;
+    const to = stringParam(params, 'to', true);
+    const text = stringParam(params, 'text', true);
     if (text.length > MAX_TEXT) throw new CliError('INVALID_PARAMS', `A message is at most ${MAX_TEXT} characters`);
     const sock = this.requireOpen();
     const target = await this.target(to, true);
@@ -624,7 +649,7 @@ export class WhatsAppSession implements Session {
     const id = sent?.key?.id;
     if (!id) throw new CliError('API_ERROR', 'WhatsApp did not acknowledge the message');
     this.sent.set(id, sent.message);
-    if (this.sent.size > SENT_KEPT) this.sent.delete(this.sent.keys().next().value!);
+    if (this.sent.size > SENT_KEPT) this.sent.delete(required(this.sent.keys().next().value));
     this.queue(() => this.onMessages([sent], true));
     await this.writes;
     const names = await this.host.store.get<NameRecord>(nameRecord(target.jid));
@@ -638,7 +663,7 @@ export class WhatsAppSession implements Session {
    * is read-only; with no connection, the messages still come back, unmarked.
    */
   private async read(params: Record<string, unknown>, readOnly: boolean): Promise<ReadResult> {
-    const chatInput = stringParam(params, 'chat', true)!;
+    const chatInput = stringParam(params, 'chat', true);
     const last = limitParam(params, 'last', DEFAULT_READ);
     const wantReceipts = params.receipts !== false && !readOnly;
     const { jid } = await this.target(chatInput, false);
@@ -675,8 +700,8 @@ export class WhatsAppSession implements Session {
    * reaches the chat: no read receipt, no presence, no message.
    */
   private async media(params: Record<string, unknown>): Promise<SessionFile> {
-    const chatInput = stringParam(params, 'chat', true)!;
-    const id = stringParam(params, 'id', true)!;
+    const chatInput = stringParam(params, 'chat', true);
+    const id = stringParam(params, 'id', true);
     const { jid } = await this.target(chatInput, false);
     let message = await this.storedMessage(jid, id);
     if (!message) {
@@ -687,7 +712,7 @@ export class WhatsAppSession implements Session {
       if (!placeholderKind(message.text)) throw new CliError('INVALID_PARAMS', `Message ${id} has no media to download`);
       message = await this.resend(message);
     }
-    const media = message.media!;
+    const media = required(message.media);
     let data: Uint8Array<ArrayBuffer>;
     try {
       data = await this.api.downloadMedia(media);
@@ -759,27 +784,27 @@ function mediaView(message: StoredMessage): MediaView | undefined {
 async function loadBaileys(): Promise<BaileysApi> {
   const baileys = await import('baileys');
   const makeSocket = baileys.makeWASocket ?? baileys.default;
-  const silent: any = { level: 'silent', trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} };
-  silent.child = () => silent;
+  type SocketConfig = Parameters<typeof makeSocket>[0];
+  const silent: NonNullable<SocketConfig['logger']> & { fatal(): void } = { child: () => silent, level: 'silent', trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} };
   return {
     makeSocket: ({ auth, getMessage, version }) => makeSocket({
       ...(version ? { version } : {}),
-      auth: { creds: auth.creds as any, keys: baileys.makeCacheableSignalKeyStore(auth.keys as any, silent) },
+      auth: { creds: auth.creds as unknown as import('baileys').AuthenticationCreds, keys: baileys.makeCacheableSignalKeyStore(auth.keys as import('baileys').SignalKeyStore, silent) },
       logger: silent,
       browser: baileys.Browsers.macOS('Chrome'),
       // The phone keeps its notifications: this device never claims to be the one in use.
       markOnlineOnConnect: false,
       syncFullHistory: false,
-      getMessage: getMessage as any,
+      getMessage: getMessage as SocketConfig['getMessage'],
     }) as unknown as WaSocket,
     fetchVersion: async () => {
       const { version } = await baileys.fetchLatestWaWebVersion({ signal: AbortSignal.timeout(VERSION_FETCH_TIMEOUT_MS) });
       return version;
     },
-    initAuthCreds: () => baileys.initAuthCreds() as any,
+    initAuthCreds: () => baileys.initAuthCreds() as unknown as WaCredentials,
     toJson: (value) => JSON.parse(JSON.stringify(value, baileys.BufferJSON.replacer)),
     fromJson: (value) => JSON.parse(JSON.stringify(value), baileys.BufferJSON.reviver),
-    appStateSyncKey: (value) => baileys.proto.Message.AppStateSyncKeyData.fromObject(value as any),
+    appStateSyncKey: (value) => baileys.proto.Message.AppStateSyncKeyData.fromObject(value as Record<string, unknown>),
     downloadMedia: async ({ kind, url, directPath, mediaKey }) => {
       const stream = await baileys.downloadContentFromMessage({ url, directPath, mediaKey: Buffer.from(mediaKey, 'base64') }, kind);
       const chunks: Buffer[] = [];

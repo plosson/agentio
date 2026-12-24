@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { loadVault } from '../../src/vault/vault';
@@ -24,7 +25,7 @@ describe('api keys', () => {
     // The hint tells tokens apart in a list; four base64url characters give nothing away.
     expect(key.hint).toBe(token.slice(-4));
 
-    const stored = (await loadVault()).config.apiKeys![0];
+    const stored = required((await loadVault()).config.apiKeys)[0];
     expect(stored.secretHash).toMatch(/^[0-9a-f]{64}$/);
     expect(token).not.toContain(stored.secretHash);
 
@@ -33,7 +34,7 @@ describe('api keys', () => {
   });
 
   test('wrong secret, unknown id, and malformed tokens do not authenticate', async () => {
-    const { key, token } = await createApiKey({ name: 'agent', allowedProfiles: '*', readOnly: false }, HUB);
+    const { token } = await createApiKey({ name: 'agent', allowedProfiles: '*', readOnly: false }, HUB);
     const parts = decodeToken(token);
     expect(await authenticateToken(encodeToken({ ...parts, secret: 'x'.repeat(43) }))).toBeNull();
     expect(await authenticateToken(encodeToken({ ...parts, kid: 'nope' }))).toBeNull();
@@ -73,21 +74,21 @@ describe('api keys', () => {
   test('a key minted by 2.4.0 keeps its right, and the next touch migrates the spelling away', async () => {
     const { key } = await createApiKey({ name: 'old', allowedProfiles: '*' }, HUB);
     await updateConfig((config) => {
-      delete config.apiKeys![0].canManageProfiles;
-      config.apiKeys![0].canAddProfiles = true;
+      delete required(config.apiKeys)[0].canManageProfiles;
+      required(config.apiKeys)[0].canAddProfiles = true;
     });
     expect(await listApiKeys()).toEqual([{ ...key, canManageProfiles: true }]);
 
     await updateApiKey(key.id, { name: 'renamed' });
-    const stored = (await loadVault()).config.apiKeys![0];
+    const stored = required((await loadVault()).config.apiKeys)[0];
     expect(stored).not.toHaveProperty('canAddProfiles');
     expect(stored.canManageProfiles).toBe(true);
   });
 
   test('a key stored before canManageProfiles existed lists as false', async () => {
     const { key } = await createApiKey({ name: 'a', allowedProfiles: '*' }, HUB);
-    await updateConfig((config) => { delete config.apiKeys![0].canManageProfiles; });
-    expect((await loadVault()).config.apiKeys![0]).not.toHaveProperty('canManageProfiles');
+    await updateConfig((config) => { delete required(config.apiKeys)[0].canManageProfiles; });
+    expect(required((await loadVault()).config.apiKeys)[0]).not.toHaveProperty('canManageProfiles');
     expect(await listApiKeys()).toEqual([{ ...key, canManageProfiles: false }]);
   });
 
@@ -135,8 +136,8 @@ describe('api keys', () => {
       grantProfileToKey(config, 'nope', 'gmail', 'work');
     });
     const keys = await listApiKeys();
-    expect(keys.find((k) => k.id === listed.id)!.allowedProfiles).toEqual(['gdrive/docs', 'gmail/work']);
-    expect(keys.find((k) => k.id === star.id)!.allowedProfiles).toBe('*');
+    expect(required(keys.find((k) => k.id === listed.id)).allowedProfiles).toEqual(['gdrive/docs', 'gmail/work']);
+    expect(required(keys.find((k) => k.id === star.id)).allowedProfiles).toBe('*');
   });
 
   test('deleting a profile prunes it from key scopes; wildcard keys are untouched', async () => {
@@ -150,7 +151,7 @@ describe('api keys', () => {
 
   test('a token proof keeps the key id and a hash, never the secret', async () => {
     const { key, token } = await createApiKey({ name: 'laptop', allowedProfiles: '*', readOnly: false }, HUB);
-    const proof = tokenProof(token)!;
+    const proof = required(tokenProof(token));
     expect(proof.kid).toBe(key.id);
     expect(proof.secretHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(proof)).not.toContain(decodeToken(token).secret);
@@ -159,13 +160,13 @@ describe('api keys', () => {
 
   test('a proof stands for its key until the key is rotated or revoked', async () => {
     const { key, token } = await createApiKey({ name: 'laptop', allowedProfiles: '*', readOnly: false }, HUB);
-    expect(await keyProvenBy(tokenProof(token)!)).toEqual(key);
+    expect(await keyProvenBy(required(tokenProof(token)))).toEqual(key);
     expect(await keyProvenBy({ kid: key.id, secretHash: '0'.repeat(64) })).toBeNull();
-    expect(await keyProvenBy({ kid: 'nope', secretHash: tokenProof(token)!.secretHash })).toBeNull();
+    expect(await keyProvenBy({ kid: 'nope', secretHash: required(tokenProof(token)).secretHash })).toBeNull();
     // A hash of the wrong length is a mismatch, not a crash.
     expect(await keyProvenBy({ kid: key.id, secretHash: 'ab' })).toBeNull();
     await rotateApiKey(key.id, HUB);
-    expect(await keyProvenBy(tokenProof(token)!)).toBeNull();
+    expect(await keyProvenBy(required(tokenProof(token)))).toBeNull();
   });
 
   test('creating with a proof revokes the proven key in the same write', async () => {
@@ -181,7 +182,7 @@ describe('api keys', () => {
 
   test('a proof that no longer stands, or none, replaces nothing', async () => {
     const old = await createApiKey({ name: 'laptop', allowedProfiles: '*', readOnly: false }, HUB);
-    const proof = tokenProof(old.token)!;
+    const proof = required(tokenProof(old.token));
     await rotateApiKey(old.key.id, HUB);
     const fresh = await createApiKey({ name: 'laptop', allowedProfiles: '*', readOnly: false }, HUB, proof);
     expect(fresh.replaced).toBeNull();
@@ -200,28 +201,28 @@ describe('api key request limits', () => {
   test('a key that sets nothing has the default, and stores nothing', async () => {
     const { key } = await createApiKey({ name: 'agent', allowedProfiles: '*', readOnly: false }, HUB);
     expect(key.requestsPerMinute).toBe(DEFAULT_REQUESTS_PER_MINUTE);
-    expect((await loadVault()).config.apiKeys![0]).not.toHaveProperty('requestsPerMinute');
+    expect(required((await loadVault()).config.apiKeys)[0]).not.toHaveProperty('requestsPerMinute');
     expect(describeScope(key)).toBe('all profiles');
   });
 
   test('a key stored before the setting existed reads as the default', async () => {
     const { key } = await createApiKey({ name: 'old', allowedProfiles: '*', readOnly: false }, HUB);
     await updateConfig((config) => {
-      delete (config.apiKeys![0] as { requestsPerMinute?: unknown }).requestsPerMinute;
+      delete (required(config.apiKeys)[0] as { requestsPerMinute?: unknown }).requestsPerMinute;
     });
-    expect((await listApiKeys()).find((k) => k.id === key.id)!.requestsPerMinute).toBe(120);
+    expect(required((await listApiKeys()).find((k) => k.id === key.id)).requestsPerMinute).toBe(120);
   });
 
   test('create and update persist a limit, unlimited as null, 0 as unlimited', async () => {
     const { key, token } = await createApiKey({ name: 'busy', allowedProfiles: '*', readOnly: false, requestsPerMinute: 600 }, HUB);
     expect(key.requestsPerMinute).toBe(600);
     expect(describeScope(key)).toBe('all profiles, 600/min requests');
-    expect((await authenticateToken(token))!.requestsPerMinute).toBe(600);
+    expect(required((await authenticateToken(token))).requestsPerMinute).toBe(600);
 
     expect((await updateApiKey(key.id, { requestsPerMinute: null })).requestsPerMinute).toBeNull();
-    expect((await loadVault()).config.apiKeys!.find((k) => k.id === key.id)!.requestsPerMinute).toBeNull();
+    expect(required(required((await loadVault()).config.apiKeys).find((k) => k.id === key.id)).requestsPerMinute).toBeNull();
     expect(describeScope((await listApiKeys())[0])).toBe('all profiles, unlimited requests');
-    expect((await authenticateToken(token))!.requestsPerMinute).toBeNull();
+    expect(required((await authenticateToken(token))).requestsPerMinute).toBeNull();
 
     expect((await updateApiKey(key.id, { requestsPerMinute: 0 })).requestsPerMinute).toBeNull();
     expect((await updateApiKey(key.id, { requestsPerMinute: 30 })).requestsPerMinute).toBe(30);
@@ -231,8 +232,8 @@ describe('api key request limits', () => {
 
   test('a stored 0 reads as unlimited', async () => {
     const { key } = await createApiKey({ name: 'zero', allowedProfiles: '*', readOnly: false }, HUB);
-    await updateConfig((config) => { config.apiKeys![0].requestsPerMinute = 0; });
-    expect((await listApiKeys()).find((k) => k.id === key.id)!.requestsPerMinute).toBeNull();
+    await updateConfig((config) => { required(config.apiKeys)[0].requestsPerMinute = 0; });
+    expect(required((await listApiKeys()).find((k) => k.id === key.id)).requestsPerMinute).toBeNull();
   });
 
   test('only whole numbers from 1 to the max, or null / 0, are accepted', async () => {

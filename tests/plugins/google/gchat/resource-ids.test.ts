@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { GChatClient } from '../../../../src/plugins/google/gchat/client';
-import { CliError } from '../../../../src/utils/errors';
+import type { CliError } from '../../../../src/utils/errors';
 
 async function asyncFailure(run: () => Promise<unknown>): Promise<CliError> {
   try {

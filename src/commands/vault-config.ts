@@ -1,8 +1,8 @@
-import { Command } from 'commander';
-import { randomBytes } from 'crypto';
-import { readFile, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import type { Command } from 'commander';
+import { randomBytes } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { getProfileName, loadConfig } from '../config/config-manager';
 import { getAllCredentials } from '../auth/token-store';
 import { CURRENT_VAULT_VERSION, updateVault, vaultExists, type VaultContents } from '../vault/vault';
@@ -138,7 +138,8 @@ export function registerVaultConfigCommands(vault: Command): void {
 
         for (const { service, profile, entry } of selectedProfiles) {
           // Add to filtered config, in the form the vault stores it
-          (filteredConfig.profiles[service] ??= []).push(entry);
+          filteredConfig.profiles[service] ??= [];
+          filteredConfig.profiles[service].push(entry);
 
           // Add credentials if they exist
           if (credentials[service]?.[profile]) {
@@ -283,13 +284,16 @@ export function registerVaultConfigCommands(vault: Command): void {
           await updateVault(({ config: currentConfig, credentials: currentCredentials }) => {
             for (const [service, profiles] of Object.entries(exportData.config.profiles)) {
               if (!profiles) continue;
-              const currentProfiles = (currentConfig.profiles[service as ServiceName] ??= []);
+              const name = service as ServiceName;
+              currentConfig.profiles[name] ??= [];
+              const currentProfiles = currentConfig.profiles[name];
               for (const entry of profiles) {
                 if (!currentProfiles.some((p) => getProfileName(p) === getProfileName(entry))) currentProfiles.push(entry);
               }
             }
             for (const [service, profiles] of Object.entries(exportData.credentials)) {
-              const current = (currentCredentials[service] ??= {});
+              currentCredentials[service] ??= {};
+              const current = currentCredentials[service];
               for (const [profile, creds] of Object.entries(profiles)) {
                 current[profile] ??= creds;
               }

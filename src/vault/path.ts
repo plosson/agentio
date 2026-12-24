@@ -1,5 +1,5 @@
-import { existsSync, statSync } from 'fs';
-import { isAbsolute, join } from 'path';
+import { existsSync, statSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import { CliError } from '../utils/errors';
 
 export const DEFAULT_VAULT_FILENAME = 'agentio.vault';
@@ -21,7 +21,7 @@ export function validateVaultPath(path: string): void {
  */
 export function normalizeVaultPath(path: string): string {
   const trailingSlash = path.endsWith('/');
-  let resolved = trailingSlash ? path.slice(0, -1) : path;
+  const resolved = trailingSlash ? path.slice(0, -1) : path;
   if (existsSync(resolved)) {
     try {
       if (statSync(resolved).isDirectory()) {

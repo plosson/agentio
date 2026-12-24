@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join, resolve } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { buildCatalog, effectiveAccess, kebab } from '../../../src/plugins/mcp/catalog';
 import { bindFlags, toolArguments } from '../../../src/plugins/mcp/flags';
 import { authServerMetadataUrls, canonicalResource, checkDiscoveredUrl, parseWwwAuthenticate } from '../../../src/plugins/mcp/oauth';
@@ -56,9 +56,9 @@ describe('mcp against mock servers', () => {
     mock = startMock();
     home = await mkdtemp(join(tmpdir(), 'agentio-mcp-'));
     // Seeded in a child so the vault paths follow the temporary HOME.
-    const seed = Bun.spawnSync(['bun', '-e', "import { seedVault } from '" + join(ROOT, 'tests/helpers/vault') + "'; console.log((await seedVault({ config: { profiles: {} } })).passphrase)"], { env: { ...process.env, HOME: home }, cwd: ROOT });
+    const seed = Bun.spawnSync(['bun', '-e', `import { seedVault } from '${join(ROOT, 'tests/helpers/vault')}'; console.log((await seedVault({ config: { profiles: {} } })).passphrase)`], { env: { ...process.env, HOME: home }, cwd: ROOT });
     const passphrase = seed.stdout.toString().trim();
-    if (!passphrase) throw new Error('seed failed: ' + seed.stderr.toString());
+    if (!passphrase) throw new Error(`seed failed: ${seed.stderr.toString()}`);
     env = { ...process.env as Record<string, string>, HOME: home, AGENTIO_PASSPHRASE: passphrase, AGENTIO_NO_AUTO_UPDATE: '1', BROWSER: 'true', DISPLAY: '' };
     delete env.AGENTIO_TOKEN;
   });
@@ -80,10 +80,10 @@ describe('mcp against mock servers', () => {
   }
 
   test('transport speaks both eras', async () => {
-    const modern = new HttpMcpTransport({ url: mock.base + '/modern/mcp', headers: { Authorization: 'Bearer secret-token' } });
+    const modern = new HttpMcpTransport({ url: `${mock.base}/modern/mcp`, headers: { Authorization: 'Bearer secret-token' } });
     expect((await modern.connect()).era).toBe('modern');
     expect((await listAllTools(modern)).tools.length).toBe(2);
-    const legacy = new HttpMcpTransport({ url: mock.base + '/legacy/mcp' });
+    const legacy = new HttpMcpTransport({ url: `${mock.base}/legacy/mcp` });
     const info = await legacy.connect();
     expect(info).toMatchObject({ era: 'legacy', protocolVersion: '2025-11-25' });
     const result = await legacy.request<{ content: Array<{ text: string }> }>('tools/call', { name: 'echoText', arguments: { text: 'sse' } });
@@ -93,7 +93,7 @@ describe('mcp against mock servers', () => {
   });
 
   test('modern server with a bearer token, read-only profile', async () => {
-    const add = await cli(['mcp', 'add', 'modern-svc', mock.base + '/modern/mcp', '--bearer', 'secret-token', '--read-only']);
+    const add = await cli(['mcp', 'add', 'modern-svc', `${mock.base}/modern/mcp`, '--bearer', 'secret-token', '--read-only']);
     expect(add.err).toBe('');
     expect(add.code).toBe(0);
     expect(add.out).toContain('2 tools (1 read), modern protocol 2026-07-28, auth bearer');
@@ -115,7 +115,7 @@ describe('mcp against mock servers', () => {
   }, 30_000);
 
   test('a server is added once; its other profiles are added like any profile, with the same sign-in options', async () => {
-    const again = await cli(['mcp', 'add', 'modern-svc', mock.base + '/modern/mcp', '--bearer', 'secret-token']);
+    const again = await cli(['mcp', 'add', 'modern-svc', `${mock.base}/modern/mcp`, '--bearer', 'secret-token']);
     expect(again.code).not.toBe(0);
     expect(again.err).toContain('modern-svc already exists');
     expect(again.err).toContain('agentio modern-svc profile add --profile <name>');
@@ -145,7 +145,7 @@ describe('mcp against mock servers', () => {
   }, 30_000);
 
   test('legacy public server, write allowed', async () => {
-    const add = await cli(['mcp', 'add', 'legacy-svc', mock.base + '/legacy/mcp']);
+    const add = await cli(['mcp', 'add', 'legacy-svc', `${mock.base}/legacy/mcp`]);
     expect(add.code).toBe(0);
     expect(add.out).toContain('legacy protocol 2025-11-25, auth none');
     const del = await cli(['legacy-svc', 'delete-item', '--id', '7']);
@@ -154,13 +154,13 @@ describe('mcp against mock servers', () => {
     expect(JSON.parse(raw.out).content[0].text).toBe('r');
     const list = await cli(['mcp', 'list', '--json']);
     expect(JSON.parse(list.out).map((r: { cmd: string }) => r.cmd).sort()).toEqual(['legacy-svc', 'modern-svc']);
-    const clash = await cli(['mcp', 'add', 'gmail', mock.base + '/legacy/mcp']);
+    const clash = await cli(['mcp', 'add', 'gmail', `${mock.base}/legacy/mcp`]);
     expect(clash.code).not.toBe(0);
   }, 30_000);
 
   test('full OAuth: discovery, DCR, PKCE, iss, resource, refresh', async () => {
     let opened = false;
-    const add = await cli(['mcp', 'add', 'oauth-svc', mock.base + '/oauth/mcp'], async (text) => {
+    const add = await cli(['mcp', 'add', 'oauth-svc', `${mock.base}/oauth/mcp`], async (text) => {
       const match = /http:\/\/localhost:\d+\/authorize\S+/.exec(text);
       if (match && !opened) {
         opened = true;
@@ -176,6 +176,6 @@ describe('mcp against mock servers', () => {
     const echo = await cli(['oauth-svc', 'echo-text', '--text', 'tok']);
     expect(echo.out.trim()).toBe('tok');
     expect(mock.state.refreshes).toBe(1);
-    expect(mock.state.lastResource).toBe(mock.base + '/oauth/mcp');
+    expect(mock.state.lastResource).toBe(`${mock.base}/oauth/mcp`);
   }, 30_000);
 });

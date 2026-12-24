@@ -1,4 +1,4 @@
-import { delimiter } from 'path';
+import { delimiter } from 'node:path';
 import type { Command } from 'commander';
 import { loadPluginPaths } from '../plugins/external-loader';
 import { PluginRegistry } from '../plugins/plugin-registry';

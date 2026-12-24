@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 /**
  * The CLI in its own process, as a program runs it: `lines` on stdin, then stdin closed. It is killed
  * after `timeoutMs`, so a hang fails the test instead of stalling the suite. `events` are stdout's JSON lines.
@@ -33,7 +34,7 @@ export function spawnCli(args: string[], env: Record<string, string>, timeoutMs 
         if (r.done) throw new Error(`never printed ${pattern}; stderr:\n${stderr}`);
         stderr += decoder.decode(r.value);
       }
-      return stderr.match(pattern)!;
+      return required(stderr.match(pattern));
     },
     async finish(): Promise<{ exitCode: number; stdout: string; stderr: string }> {
       const exitCode = await proc.exited;

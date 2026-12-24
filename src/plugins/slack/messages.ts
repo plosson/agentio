@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import { CliError } from '../../utils/errors';
 import { parseDateOption } from '../../utils/options';
 import { compareTs, messagePermalink, SLACKBOT_ID, SlackApiError, type SlackClient } from './client';
@@ -25,7 +26,7 @@ export function checkRange(since: string | undefined, until: string | undefined,
   if (!from) throw new CliError('INVALID_PARAMS', '--since is required', 'For example: --since 2026-10-20');
   const end = parseDateOption(until, '--until');
   // A date alone means the end of that day, so the day is included.
-  const to = end && BARE_DATE.test(until!.trim()) ? new Date(end.getTime() + DAY_MS - 1) : end ?? now;
+  const to = end && until && BARE_DATE.test(until.trim()) ? new Date(end.getTime() + DAY_MS - 1) : end ?? now;
   if (from > now) throw new CliError('INVALID_PARAMS', `--since ${since} is in the future`);
   if (from > to) throw new CliError('INVALID_PARAMS', `--since ${since} is after --until ${until}`);
   return { since: from, until: to };
@@ -83,7 +84,7 @@ export function placeMessages(conversation: SlackConversationMessages, incoming:
     }
     const parent = conversation.messages.find((m) => m.ts === message.threadTs && !m.parent);
     if (parent) parent.replies.push(message);
-    else conversation.messages.push({ ...message, parent: { ts: message.threadTs! } });
+    else conversation.messages.push({ ...message, parent: { ts: required(message.threadTs) } });
   }
 }
 
@@ -293,7 +294,7 @@ async function readSearch(
   const matches = found
     .filter((m) => conversations.has(m.channelId) && inRange(m.message.ts, range))
     .sort((a, b) => compareTs(a.message.ts, b.message.ts));
-  for (const match of matches) placeMessages(conversations.get(match.channelId)!, [match.message], seen);
+  for (const match of matches) placeMessages(required(conversations.get(match.channelId)), [match.message], seen);
 }
 
 /** Reads each older thread's parent once, to name the thread; a parent that is gone keeps only its ts. */

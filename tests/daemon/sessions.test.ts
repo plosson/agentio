@@ -1,5 +1,6 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { withTempVault } from '../helpers/vault';
 import { lockVault, unlockVault } from '../../src/vault/vault';
 import { deleteProfile, saveProfile } from '../../src/config/profile-store';
@@ -167,7 +168,7 @@ describe('session supervisor', () => {
     expect(sessionStatus('fakechat', 'b').state).toBe('open');
     // Its store was closed again, so it can be opened afresh.
     const credentials = (await import('../../src/auth/token-store')).getCredentials;
-    const key = (await credentials<Record<string, string>>('fakechat', 'a'))![STORE_KEY_FIELD];
+    const key = required((await credentials<Record<string, string>>('fakechat', 'a')))[STORE_KEY_FIELD];
     (await openStore('fakechat', 'a', key)).close();
   });
 
@@ -273,7 +274,7 @@ describe('session supervisor through the admin UI', () => {
       body: JSON.stringify({ passphrase: PASSPHRASE }),
     });
     expect(res.status).toBe(200);
-    return res.headers.get('set-cookie')!.split(';')[0]!;
+    return required(res.headers.get('set-cookie')).split(';')[0];
   }
 
   test('unlocking starts sessions and locking stops them', async () => {

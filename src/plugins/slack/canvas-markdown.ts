@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import { createDocument } from '@mixmark-io/domino';
 import TurndownService from 'turndown';
 import { CliError } from '../../utils/errors';
@@ -184,7 +185,7 @@ export function htmlToCanvasMarkdown(html: string, title?: string): CanvasMarkdo
   service.addRule('embeddedImage', {
     filter: (node) => node.nodeName === 'IMG' && FILE_PLACEHOLDER.test(node.getAttribute('alt') ?? ''),
     replacement: (_content, node) => {
-      unconverted.add(`embedded file ${FILE_PLACEHOLDER.exec((node as Element).getAttribute('alt') ?? '')![1]}`);
+      unconverted.add(`embedded file ${required(FILE_PLACEHOLDER.exec((node as Element).getAttribute('alt') ?? ''))[1]}`);
       return '';
     },
   });

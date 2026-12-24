@@ -1,9 +1,10 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, readFile, mkdir, writeFile } from 'fs/promises';
-import { tmpdir, hostname, userInfo } from 'os';
-import { existsSync, writeFileSync } from 'fs';
-import { join } from 'path';
-import { createCipheriv, scryptSync, randomBytes } from 'crypto';
+import { mkdtemp, rm, readFile, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir, hostname, userInfo } from 'node:os';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createCipheriv, scryptSync, randomBytes } from 'node:crypto';
 
 let tempHome = '';
 let passphraseStoreFile = '';
@@ -34,8 +35,8 @@ async function runCli(
     },
   });
   if (opts.stdin !== undefined) {
-    proc.stdin!.write(opts.stdin);
-    proc.stdin!.end();
+    required(proc.stdin).write(opts.stdin);
+    required(proc.stdin).end();
   }
   const exitCode = await proc.exited;
   const stdout = await new Response(proc.stdout).text();
@@ -153,8 +154,8 @@ describe('agentio vault init — migration path', () => {
     expect(res.exitCode).toBe(0);
     expect(existsSync(vaultPath)).toBe(true);
     expect(existsSync(legacyConfigPath)).toBe(false);
-    expect(existsSync(legacyConfigPath + '.bak')).toBe(true);
-    expect(existsSync(legacyTokensPath + '.bak')).toBe(true);
+    expect(existsSync(`${legacyConfigPath}.bak`)).toBe(true);
+    expect(existsSync(`${legacyTokensPath}.bak`)).toBe(true);
 
     const statusRes = await runCli(['status', '--no-test', '--json'], {
       env: { AGENTIO_PASSPHRASE: 'migration-passphrase-123' },
@@ -194,7 +195,7 @@ describe('agentio vault init — migration path', () => {
 
     expect(res.exitCode).toBe(0);
     expect(existsSync(legacyConfigPath)).toBe(true);
-    expect(existsSync(legacyConfigPath + '.bak')).toBe(false);
+    expect(existsSync(`${legacyConfigPath}.bak`)).toBe(false);
   });
 });
 
@@ -318,7 +319,7 @@ describe('agentio vault init — directory path normalization', () => {
   });
 
   test('trailing slash is treated as a directory intent', async () => {
-    const dir = join(tempHome, 'new-dir') + '/';
+    const dir = `${join(tempHome, 'new-dir')}/`;
     const res = await runCli(['vault', 'init', '--path', dir, '--passphrase', 'test-passphrase-12345']);
     expect(res.exitCode).toBe(0);
     expect(existsSync(join(tempHome, 'new-dir', 'agentio.vault'))).toBe(true);
@@ -340,9 +341,9 @@ describe('agentio vault init — rollback on failure', () => {
     expect(res.exitCode).not.toBe(0);
 
     expect(existsSync(legacyConfigPath)).toBe(true);
-    expect(existsSync(legacyConfigPath + '.bak')).toBe(false);
+    expect(existsSync(`${legacyConfigPath}.bak`)).toBe(false);
     expect(existsSync(legacyTokensPath)).toBe(true);
-    expect(existsSync(legacyTokensPath + '.bak')).toBe(false);
+    expect(existsSync(`${legacyTokensPath}.bak`)).toBe(false);
     expect(existsSync(pointerFile())).toBe(false);
     expect((await readStore()).vault).toBeUndefined();
   });

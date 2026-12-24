@@ -94,7 +94,7 @@ export function getFreshCredentials<T = Record<string, unknown>>(
 
     let fresh: T;
     try {
-      fresh = await refresher!.refresh(stored);
+      fresh = await refresher.refresh(stored);
     } catch (err) {
       if (err instanceof CliError && (err.code === 'AUTH_EXPIRED' || err.code === 'TOKEN_EXPIRED')) {
         throw err;

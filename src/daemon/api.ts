@@ -1,3 +1,4 @@
+import { required } from '../utils/required';
 import type { Server } from 'bun';
 import type { DaemonAddress, HealthResponse } from './types';
 import { isVaultUnlocked } from '../vault/vault';
@@ -70,7 +71,7 @@ export function startApiServer(ctx: UiContext, address: DaemonAddress): number {
     idleTimeout: 255,
     fetch: (request, srv) => handle(request, srv),
   });
-  return server.port!;
+  return required(server.port);
 }
 
 export function stopApiServer(): void {

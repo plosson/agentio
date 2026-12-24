@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { lockVault, loadVault, unlockVault } from '../../src/vault/vault';
@@ -60,8 +61,8 @@ describe('the keepalive pass', () => {
 
     // The rotated refresh token is persisted; losing it would strand the profile.
     const { credentials } = await loadVault();
-    expect(credentials.jira!.idle).toMatchObject({ accessToken: 'jira-new', refreshToken: 'rt-rotated' });
-    expect(credentials.discourse!.bot).toEqual({ botToken: 'bot-secret', channelId: '1' });
+    expect(credentials.jira.idle).toMatchObject({ accessToken: 'jira-new', refreshToken: 'rt-rotated' });
+    expect(credentials.discourse.bot).toEqual({ botToken: 'bot-secret', channelId: '1' });
   });
 
   test('one broken profile does not abandon the rest', async () => {
@@ -168,7 +169,7 @@ describe('the interval', () => {
       await parked(); // the first pass is parked inside a refresh
       startKeepalive(gap); // unlocked again
       while (!logged.some((line) => line.includes('outcome=pass'))) {
-        releases.splice(0).forEach((release) => release());
+        for (const release of releases.splice(0)) release();
         await Bun.sleep(1);
       }
       await parked(); // the next pass is parked
@@ -178,7 +179,7 @@ describe('the interval', () => {
     } finally {
       stopKeepalive();
       jiraRefresh.mockImplementation(async (refreshToken: string) => ({ accessToken: 'jira-new', refreshToken, expiresIn: 3600 }));
-      while (releases.length) releases.shift()!();
+      while (releases.length) required(releases.shift())();
       await Bun.sleep(20);
       log.mockRestore();
     }

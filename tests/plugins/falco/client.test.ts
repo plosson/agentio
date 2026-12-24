@@ -25,7 +25,7 @@ function stubFetch(responses: Array<Response | (() => Response)>): { urls: strin
   let index = 0;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     urls.push(typeof input === 'string' ? input : input.toString());
-    const next = responses[Math.min(index++, responses.length - 1)]!;
+    const next = responses[Math.min(index++, responses.length - 1)];
     return typeof next === 'function' ? next() : next;
   }) as typeof fetch;
   return { urls };
@@ -207,7 +207,7 @@ describe('FalcoClient payment status writes', () => {
     await new FalcoClient(credentials).setInvoicePaymentStatus('inv-1', 'Paid');
 
     expect(urls[0]).toContain('/document/invoices/status');
-    expect(JSON.parse(bodies[0]!)).toEqual({ DocumentId: 'inv-1', PaymentStatus: 'Paid' });
+    expect(JSON.parse(bodies[0])).toEqual({ DocumentId: 'inv-1', PaymentStatus: 'Paid' });
   });
 
   test('setPeppolDocumentPaymentStatus PUTs Status on the Peppol document path', async () => {
@@ -223,7 +223,7 @@ describe('FalcoClient payment status writes', () => {
     await new FalcoClient(credentials).setPeppolDocumentPaymentStatus('doc/1', 'NotPaid');
 
     expect(urls[0]).toContain('/peppol/document/doc%2F1/status');
-    expect(JSON.parse(bodies[0]!)).toEqual({ Status: 'NotPaid' });
+    expect(JSON.parse(bodies[0])).toEqual({ Status: 'NotPaid' });
   });
 });
 
@@ -266,7 +266,7 @@ describe('FalcoClient Peppol import', () => {
     const updated = await new FalcoClient(credentials).importPeppolDocumentToFalco('doc/1');
 
     expect(urls[0]).toContain('/peppol/transfer-falco');
-    expect(JSON.parse(bodies[0]!)).toEqual({ PeppolDocumentId: 'doc/1' });
+    expect(JSON.parse(bodies[0])).toEqual({ PeppolDocumentId: 'doc/1' });
     expect(updated.importState).toBe('Imported');
   });
 

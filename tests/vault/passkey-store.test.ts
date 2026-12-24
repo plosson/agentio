@@ -1,8 +1,9 @@
+import { required } from '../../src/utils/required';
 import { describe, it, expect } from 'bun:test';
-import { readFile, writeFile, readdir, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { dirname, join } from 'path';
-import { createCipheriv, createDecipheriv, hkdfSync } from 'crypto';
+import { readFile, writeFile, readdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { createCipheriv, createDecipheriv, hkdfSync } from 'node:crypto';
 import { withTempVault } from '../helpers/vault';
 import {
   passkeyStorePath,
@@ -182,7 +183,7 @@ describe('passkey store', () => {
     expect(fresh.userHandle).not.toBe(f.userHandle);
     await savePasskeys(fresh);
     const saved = JSON.parse(await readFile(passkeyStorePath(), 'utf-8'));
-    expect(saved.vaultPath).toBe(join(process.env.HOME!, '.config', 'agentio', 'vault.enc'));
+    expect(saved.vaultPath).toBe(join(required(process.env.HOME), '.config', 'agentio', 'vault.enc'));
     expect(saved.vaultPath).not.toBe('/somewhere/else/vault.enc');
   });
 

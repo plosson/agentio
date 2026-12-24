@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { withTempVault } from '../../helpers/vault';
 import { exitCodeForError } from '../../../src/utils/errors';
@@ -125,7 +126,7 @@ describe('one profile with a default group', () => {
     expect(text.stdout).toContain('From: ref 1AbC https://example.com/doc');
     const json = JSON.parse((await cli(['memory', 'search', 'Lyon', '--limit', '5', '--json'])).stdout);
     expect(json.facts[0].sources).toEqual([{ episode: ep.uuid, ref: '1AbC', url: 'https://example.com/doc' }]);
-    expect(home.log.find((r) => r.path === '/search')!.body).toEqual({ group_ids: ['famille'], query: 'where does Marie live', max_facts: 10 });
+    expect(required(home.log.find((r) => r.path === '/search')).body).toEqual({ group_ids: ['famille'], query: 'where does Marie live', max_facts: 10 });
   });
 
   test('entity, episodes and forget', async () => {
@@ -184,7 +185,7 @@ describe('a profile without a default group', () => {
       expect(res.stderr).toContain('No group given');
     }
     expect((await cli(['memory', 'search', 'anything'])).code).toBe(0);
-    expect(home.log.find((r) => r.path === '/search')!.body.group_ids).toBeNull();
+    expect(required(home.log.find((r) => r.path === '/search')).body).toMatchObject({ group_ids: null });
   });
 });
 

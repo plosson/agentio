@@ -1,4 +1,5 @@
-import { Command } from 'commander';
+import { required } from '../../utils/required';
+import type { Command } from 'commander';
 import { basename, extname } from 'node:path';
 import { createClientGetter } from '../../utils/client-factory';
 import { CliError, handleError } from '../../utils/errors';
@@ -78,7 +79,7 @@ export async function recommandProfileAdd(options: RecommandProfileAddOptions, c
   const probe = new RecommandClient({ url, apiKey, apiSecret, environment: 'live' });
   await probe.verifyAuth();
   const { environment, playground } = await probe.detectEnvironment();
-  context.log(`The key works: ${environment === 'live' ? 'a live team' : `playground "${playground!.name}"${environment === 'test-network' ? ' on the Peppol Test Network' : ''}`}`);
+  context.log(`The key works: ${environment === 'live' ? 'a live team' : `playground "${required(playground).name}"${environment === 'test-network' ? ' on the Peppol Test Network' : ''}`}`);
 
   let defaultCompanyId: string | undefined;
   if (options.company !== undefined) {
@@ -113,11 +114,83 @@ function leaf(parent: Command, name: string, description: string): Command {
   return addJsonOption(parent.command(name).description(description).option('--profile <name>', PROFILE_OPTION), 'Print the answer as one line of JSON');
 }
 
-function run(action: (args: any[], options: Record<string, any>) => Promise<void>) {
+interface CommandOptions {
+  address?: string;
+  all?: boolean;
+  apiKey?: string;
+  apiSecret?: string;
+  as?: string;
+  attach?: string[];
+  body?: string;
+  businessCard?: boolean;
+  buyerCity?: string;
+  buyerCountry?: string;
+  buyerEmail?: string;
+  buyerEnterpriseNumber?: string;
+  buyerName?: string;
+  buyerPostalCode?: string;
+  buyerRef?: string;
+  buyerStreet?: string;
+  buyerVat?: string;
+  city?: string;
+  company?: string;
+  country?: string;
+  currency?: string;
+  customer?: string;
+  deliveryStatus?: string;
+  direction?: string;
+  doctypeId?: string;
+  document?: string;
+  dryRun?: boolean;
+  dueDate?: string;
+  email?: string;
+  emailHtmlBody?: string;
+  emailHtmlBodyFile?: string;
+  emailOnly?: boolean;
+  emailReplyTo?: string;
+  emailSubject?: string;
+  emailTo?: string[];
+  emailWhen?: string;
+  endpointDetails?: boolean;
+  enterpriseNumber?: string;
+  from?: string;
+  idempotencyKey?: string;
+  invoiceRef?: string[];
+  issueDate?: string;
+  json?: boolean;
+  label?: string;
+  limit?: string;
+  line?: string[];
+  migrationKey?: string;
+  name?: string;
+  note?: string;
+  number?: string;
+  out?: string;
+  page?: string;
+  pdf?: string;
+  phone?: string;
+  po?: string;
+  postalCode?: string;
+  processId?: string;
+  profile?: string;
+  readOnly?: boolean;
+  search?: string;
+  sendsOnly?: boolean;
+  testNetwork?: boolean;
+  to?: string;
+  type?: string;
+  unread?: boolean;
+  url?: string;
+  vat?: string;
+  xml?: boolean;
+  yes?: boolean;
+}
+
+function run<Args extends unknown[] = string[]>(action: (args: Args, options: CommandOptions) => Promise<void>) {
   return async (...received: unknown[]) => {
     const command = received[received.length - 1] as Command;
     try {
-      await action(received.slice(0, -2), command.opts());
+      await action(received.slice(0, -2) as Args, command.opts());
     } catch (error) {
       handleError(error);
     }
@@ -208,7 +281,7 @@ function companyFields(command: Command): Command {
     .option('--body <file|->', 'The company as Recommand JSON; the flags above override its fields');
 }
 
-async function companyBody(options: Record<string, any>): Promise<ApiObject> {
+async function companyBody(options: CommandOptions): Promise<ApiObject> {
   const body = await readJsonInput(options.body, '--body');
   const set = (key: string, value: string | undefined) => { if (value !== undefined) body[key] = value.trim(); };
   set('name', options.name);
@@ -318,7 +391,7 @@ function registerCompanyCollection(companies: Command, name: string, collection:
   addExamples(leaf(group, 'add', `Add to a company's ${name}`).argument('<companyId>', 'Company id')
     .requiredOption('--body <json|file|->', 'The new entry as Recommand JSON, inline, from a file, or - for stdin')
     .action(run(async ([companyId], options) => {
-      const body = await jsonOption(options.body);
+      const body = await jsonOption(required(options.body, '--body'));
       const client = await getWritableClient(options.profile, `add a company ${item}`);
       printResult(await client.request('POST', client.companyCollection(companyId, collection), { body }), options.json);
     })), `Examples:
@@ -328,7 +401,7 @@ function registerCompanyCollection(companies: Command, name: string, collection:
   addExamples(leaf(group, 'update', `Change one of a company's ${name}`).argument('<companyId>', 'Company id').argument('<id>', `The ${item} id`)
     .requiredOption('--body <json|file|->', 'The changed fields as Recommand JSON, inline, from a file, or - for stdin')
     .action(run(async ([companyId, id], options) => {
-      const body = await jsonOption(options.body);
+      const body = await jsonOption(required(options.body, '--body'));
       const client = await getWritableClient(options.profile, `update a company ${item}`);
       printResult(await client.request('PUT', at(client, companyId, id), { body }), options.json);
     })), `Examples:
@@ -377,7 +450,7 @@ const DIRECTIONS = ['incoming', 'outgoing'] as const;
 const DELIVERY = ['pending', 'delivered', 'failed'] as const;
 const KIND_FLAG: Record<string, SendKind> = { invoice: 'invoice', 'credit-note': 'creditNote' };
 
-function documentQuery(options: Record<string, any>, companyId: string | undefined): Query {
+function documentQuery(options: CommandOptions, companyId: string | undefined): Query {
   return {
     companyId,
     direction: choice(options.direction, DIRECTIONS, '--direction'),
@@ -500,7 +573,7 @@ function registerDocumentCommands(recommand: Command): void {
     .option('--company <id>', 'Company (id or VAT number)')
     .option('--type <type>', 'invoice or credit-note', 'invoice')
     .action(run(async (_a, options) => {
-      const kind = kindOf(options.type);
+      const kind = kindOf(required(options.type, '--type'));
       const { client } = await getRecommandClient(options.profile);
       const answer = await lastAndNext(client, await resolveCompany(client, options.company), kind);
       if (!answer.last && !options.json) {
@@ -517,7 +590,7 @@ function registerDocumentCommands(recommand: Command): void {
     .option('--company <id>', 'Company (id or VAT number)')
     .option('--type <type>', 'invoice or credit-note', 'invoice')
     .action(run(async (_a, options) => {
-      const kind = kindOf(options.type);
+      const kind = kindOf(required(options.type, '--type'));
       const { client } = await getRecommandClient(options.profile);
       const answer = await lastAndNext(client, await resolveCompany(client, options.company), kind);
       if (options.json) {
@@ -555,7 +628,7 @@ The last run of digits goes up by one and keeps its width: INV-2026-0912 is foll
     .option('--as <format>', 'pdf or html', 'pdf')
     .option('--out <file>', 'Where to write it, or - for stdout (default: <id>.pdf or <id>.html)')
     .action(run(async ([id], options) => {
-      const as = choice(options.as, ['pdf', 'html'] as const, '--as')!;
+      const as = required(choice(options.as, ['pdf', 'html'] as const, '--as'));
       const { client } = await getRecommandClient(options.profile);
       const answer = await client.render(id, as);
       await writeOut(answer.bytes, options.out ?? `${basename(id)}.${as}`);
@@ -567,8 +640,7 @@ The last run of digits goes up by one and keeps its width: INV-2026-0912 is foll
   addExamples(leaf(documents, 'mark-read', 'Mark documents read, which takes them out of the inbox')
     .argument('<ids...>', 'Document ids')
     .option('--unread', 'Put them back in the inbox instead')
-    .action(run(async ([ids], options) => {
-      const list = ids as string[];
+    .action(run<[string[]]>(async ([list], options) => {
       const client = await getWritableClient(options.profile, `mark ${list.length} document(s) ${options.unread ? 'unread' : 'read'}`);
       for (const id of list) await client.markAsRead(id, !options.unread);
       printResult({ marked: list, read: !options.unread }, options.json);
@@ -624,7 +696,7 @@ function sendFlags(command: Command): Command {
 /** Delivery options shared by every send. */
 /** The email HTML body: inline, or from --email-html-body-file (or - for stdin), never both, as gmail treats --body and --body-file. */
 /** Stdin can be read once: the email HTML and the document cannot both come from it. */
-function checkStdinSharing(options: Record<string, any>): void {
+function checkStdinSharing(options: CommandOptions): void {
   if (options.emailHtmlBodyFile === '-') {
     for (const [flag, value] of [['--document', options.document], ['--body', options.body]] as const) {
       if (value === '-') throw new CliError('INVALID_PARAMS', `--email-html-body-file - and ${flag} - cannot both read stdin`);
@@ -632,7 +704,7 @@ function checkStdinSharing(options: Record<string, any>): void {
   }
 }
 
-async function emailHtmlBody(options: Record<string, any>): Promise<string | undefined> {
+async function emailHtmlBody(options: CommandOptions): Promise<string | undefined> {
   if (options.emailHtmlBody !== undefined && options.emailHtmlBodyFile !== undefined) {
     throw new CliError('INVALID_PARAMS', 'Cannot use both --email-html-body and --email-html-body-file',
       'Prefer --email-html-body-file (or --email-html-body-file - for stdin) instead of shell-quoting the HTML.');
@@ -646,7 +718,7 @@ async function emailHtmlBody(options: Record<string, any>): Promise<string | und
   return html;
 }
 
-export async function envelope(options: Record<string, any>): Promise<ApiObject> {
+export async function envelope(options: CommandOptions): Promise<ApiObject> {
   const body: ApiObject = {};
   const htmlBody = await emailHtmlBody(options);
   if (options.emailOnly && options.to) throw new CliError('INVALID_PARAMS', '--email-only and --to cannot be combined');
@@ -689,14 +761,14 @@ async function readAttachments(paths: string[] | undefined): Promise<ApiObject[]
 }
 
 /** Send, or with --dry-run generate; then print the answer. */
-async function deliver(options: Record<string, any>, companyId: string, body: ApiObject, number: string | undefined, client: RecommandClient): Promise<void> {
+async function deliver(options: CommandOptions, companyId: string, body: ApiObject, number: string | undefined, client: RecommandClient): Promise<void> {
   if (body.recipient === undefined) throw new CliError('INVALID_PARAMS', 'No recipient', 'Give --to <peppol address>, or --email-only with --email-to');
   if (options.dryRun) {
     if (body.documentType === 'xml') throw new CliError('INVALID_PARAMS', '--dry-run cannot generate a raw XML document: there is nothing to generate');
     const { email: _email, ...generate } = body;
     const answer = await client.generate(companyId, generate);
     if (options.json) printResult(answer, true);
-    else process.stdout.write(String(answer.xml ?? '').trimEnd() + '\n');
+    else process.stdout.write(`${String(answer.xml ?? '').trimEnd()}\n`);
     return;
   }
   requireYesOnLive(client, options.yes, `send a ${String(body.documentType)}`);
@@ -792,9 +864,9 @@ On a live team a send needs --yes: a document on Peppol cannot be recalled.` : `
     .requiredOption('--body <file|->', 'The document (JSON), or for --type xml the XML itself')
     .action(run(async (_a, options) => {
       const types = ['invoice', 'creditNote', 'selfBillingInvoice', 'selfBillingCreditNote', 'messageLevelResponse', 'invoiceResponse', 'xml'] as const;
-      const documentType = choice(options.type, types, '--type')!;
+      const documentType = required(choice(options.type, types, '--type'));
       checkStdinSharing(options);
-      const text = await readInput(options.body, '--body');
+      const text = await readInput(required(options.body, '--body'), '--body');
       const document = documentType === 'xml' ? text : parseJsonObject(text, '--body');
       const client = options.dryRun ? (await getRecommandClient(options.profile)).client : await getWritableClient(options.profile, `send a ${documentType}`);
       const companyId = await resolveCompany(client, options.company);
@@ -874,7 +946,7 @@ function registerTeamCollection(recommand: Command, name: TeamCollection, descri
   addExamples(leaf(group, create, create === 'upsert' ? `Create a ${singular}, or replace the one with the same id or externalId` : `Create a ${singular}`)
     .requiredOption('--body <json|file|->', 'Recommand JSON, inline, from a file, or - for stdin')
     .action(run(async (_a, options) => {
-      const body = await jsonOption(options.body);
+      const body = await jsonOption(required(options.body, '--body'));
       const client = await getWritableClient(options.profile, `${create} a ${singular}`);
       printResult(await client.request('POST', client.collection(name), { body }), options.json);
     })), `Examples:
@@ -885,7 +957,7 @@ function registerTeamCollection(recommand: Command, name: TeamCollection, descri
     addExamples(leaf(group, 'update', `Change a ${singular}`).argument('<id>', `The ${singular} id`)
       .requiredOption('--body <json|file|->', 'Recommand JSON, inline, from a file, or - for stdin')
       .action(run(async ([id], options) => {
-        const body = await jsonOption(options.body);
+        const body = await jsonOption(required(options.body, '--body'));
         const client = await getWritableClient(options.profile, `update a ${singular}`);
         printResult(await client.request('PUT', client.collection(name, id), { body }), options.json);
       })), `Examples:

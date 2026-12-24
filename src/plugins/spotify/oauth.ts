@@ -1,5 +1,5 @@
-import { randomBytes } from 'crypto';
-import { URL } from 'url';
+import { randomBytes } from 'node:crypto';
+import { URL } from 'node:url';
 import { parseOAuthRedirect } from '../../auth/oauth-server';
 import { CliError, httpStatusToErrorCode } from '../../utils/errors';
 import { createPkcePair } from '../../auth/pkce';

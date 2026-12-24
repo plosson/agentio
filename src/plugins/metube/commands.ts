@@ -1,6 +1,6 @@
-import { Command } from 'commander';
-import { homedir } from 'os';
-import { join, resolve } from 'path';
+import type { Command } from 'commander';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { createClientGetter } from '../../utils/client-factory';
 import { addExamples } from '../../utils/command-tree';
 import { CliError, handleError } from '../../utils/errors';

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { existsSync } from 'fs';
-import { readFile, writeFile } from 'fs/promises';
-import { join, resolve } from 'path';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { setProfileReadOnly } from '../../../src/config/config-manager';
 import { withTempVault } from '../../helpers/vault';
 

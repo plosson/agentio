@@ -1,5 +1,5 @@
-import { createSign } from 'crypto';
-import { URL } from 'url';
+import { createSign } from 'node:crypto';
+import { URL } from 'node:url';
 import { CliError, httpStatusToErrorCode } from '../../utils/errors';
 import { apiBaseUrl } from './types';
 import type { RevolutCredentials, RevolutEnvironment } from './types';

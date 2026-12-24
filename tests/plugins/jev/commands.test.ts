@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { join } from 'path';
+import { join } from 'node:path';
 import { withTempVault } from '../../helpers/vault';
 import { runCli } from '../../helpers/cli';
 import { exitCodeForError } from '../../../src/utils/errors';

@@ -31,7 +31,7 @@ export function printGChatMessageList(messages: GChatMessage[]): void {
       console.log(`    From: ${from}`);
     }
     if (msg.text) {
-      const snippet = msg.text.length > 100 ? msg.text.substring(0, 100) + '...' : msg.text;
+      const snippet = msg.text.length > 100 ? `${msg.text.substring(0, 100)}...` : msg.text;
       console.log(`    > ${snippet}`);
     }
     for (const marker of messageMarkers(msg)) {

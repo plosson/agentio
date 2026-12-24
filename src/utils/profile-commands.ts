@@ -1,4 +1,5 @@
-import { Command } from 'commander';
+import { required } from './required';
+import type { Command } from 'commander';
 import { listProfiles, normalizeDescription, updateProfileEntry } from '../config/config-manager';
 import { getCredentials } from '../auth/token-store';
 import { deleteProfile, renameProfile, writeFailure } from '../config/profile-store';
@@ -124,7 +125,7 @@ export function strictListingFailure(service: ServiceName, listings: readonly Pr
   const failed = listings.filter((listing) => listing.error);
   if (failed.length === 0) return null;
   return new CliError(
-    failed[0].error!.code,
+    required(failed[0].error).code,
     `${failed.length} of ${listings.length} ${service} profiles failed: ${failed.map((listing) => listing.name).join(', ')}`,
     `Run: agentio profile reauth ${service} <name>`,
   );

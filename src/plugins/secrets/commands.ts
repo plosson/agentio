@@ -1,5 +1,5 @@
-import { stat } from 'fs/promises';
-import { Command } from 'commander';
+import { stat } from 'node:fs/promises';
+import type { Command } from 'commander';
 import { requireProfile } from '../../utils/client-factory';
 import { CliError, handleError } from '../../utils/errors';
 import { addExamples } from '../../utils/command-tree';

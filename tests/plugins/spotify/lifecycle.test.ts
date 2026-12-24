@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { CliError } from '../../../src/utils/errors';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spotifyCredentialLifecycle } from '../../../src/plugins/spotify/lifecycle';
 import type { SpotifyCredentials } from '../../../src/plugins/spotify/types';
 

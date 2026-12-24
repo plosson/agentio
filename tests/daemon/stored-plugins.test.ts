@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import type { McpCredentials, McpServerEntry } from '../../src/plugins/mcp/types';
@@ -64,13 +65,13 @@ afterEach(() => {
 describe('stored plugins in the registry', () => {
   test('a stored plugin never replaces a base one', () => {
     setStoredPlugins(mcpPluginsFrom({ gmail: entry('Fake Gmail'), linear: entry('Linear') }));
-    expect(findServicePlugin('gmail')!.displayName).not.toBe('Fake Gmail');
-    expect(findServicePlugin('linear')!.displayName).toBe('Linear');
+    expect(required(findServicePlugin('gmail')).displayName).not.toBe('Fake Gmail');
+    expect(required(findServicePlugin('linear')).displayName).toBe('Linear');
   });
 
   test('a stored plugin that fails validation is left out, and the others stay', () => {
     const [good] = mcpPluginsFrom({ linear: entry('Linear') });
-    setStoredPlugins([{ ...good!, id: 'Bad Id' }, { ...good!, id: 'profile' }, good!]);
+    setStoredPlugins([{ ...good, id: 'Bad Id' }, { ...good, id: 'profile' }, good]);
     expect(getPluginRegistry().plugins.filter((p) => p.id === 'linear')).toHaveLength(1);
     expect(getPluginRegistry().find('Bad Id')).toBeUndefined();
   });
@@ -94,29 +95,29 @@ describe('a hub that starts locked', () => {
   test('knows no MCP server until it unlocks, then knows each one and its refresh', async () => {
     expect(findServicePlugin('linear')).toBeUndefined();
     await unlockVault(PASSPHRASE);
-    expect(findServicePlugin('linear')!.displayName).toBe('Linear');
+    expect(required(findServicePlugin('linear')).displayName).toBe('Linear');
     expect(findCredentialLifecycle('linear')).toBeDefined();
   });
 
   test('follows adds, changes and removes made after the unlock', async () => {
     await unlockVault(PASSPHRASE);
     await updateConfig((config) => {
-      config.mcp!.notion = entry('Notion');
+      required(config.mcp).notion = entry('Notion');
       // `docs` is an agentio command: the registry refuses it rather than fail.
-      config.mcp!.docs = entry('Docs');
-      config.mcp!.linear = entry('Linear (renamed)');
-      delete config.mcp!.bearer;
+      required(config.mcp).docs = entry('Docs');
+      required(config.mcp).linear = entry('Linear (renamed)');
+      delete required(config.mcp).bearer;
     });
-    expect(findServicePlugin('notion')!.displayName).toBe('Notion');
+    expect(required(findServicePlugin('notion')).displayName).toBe('Notion');
     expect(findServicePlugin('docs')).toBeUndefined();
-    expect(findServicePlugin('linear')!.displayName).toBe('Linear (renamed)');
+    expect(required(findServicePlugin('linear')).displayName).toBe('Linear (renamed)');
     expect(findServicePlugin('bearer')).toBeUndefined();
   });
 
   test('a write that leaves the definitions alone does not rebuild the registry', async () => {
     await unlockVault(PASSPHRASE);
     const before = getPluginRegistry();
-    await updateConfig((config) => { config.profiles.linear!.push({ name: 'second' }); });
+    await updateConfig((config) => { required(config.profiles.linear).push({ name: 'second' }); });
     expect(getPluginRegistry()).toBe(before);
   });
 
@@ -163,7 +164,7 @@ describe('MCP credentials handed to a remote machine', () => {
     expect(refreshOAuth).toHaveBeenCalledTimes(1);
     expect(body.accessToken).toBe('at-new');
     expect(body).not.toHaveProperty('refreshToken');
-    expect((await getCredentials<McpCredentials>('linear', 'team'))!.refreshToken).toBe('rt-rotated');
+    expect(required((await getCredentials<McpCredentials>('linear', 'team'))).refreshToken).toBe('rt-rotated');
   });
 });
 
@@ -178,10 +179,10 @@ describe('an MCP profile left unused for weeks', () => {
     const pass = await runRefreshPass();
     expect(refreshOAuth).toHaveBeenCalledTimes(1);
     expect(pass.failed).toBe(0);
-    const renewed = (await getCredentials<McpCredentials>('linear', 'team'))!;
+    const renewed = required((await getCredentials<McpCredentials>('linear', 'team')));
     expect(renewed.accessToken).toBe('at-new');
     expect(renewed.refreshToken).toBe('rt-rotated');
-    expect(renewed.expiresAt!).toBeGreaterThan(Date.now());
+    expect(required(renewed.expiresAt)).toBeGreaterThan(Date.now());
   });
 
   test('a hub that never knew its MCP servers could not have renewed it', async () => {

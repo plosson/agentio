@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import type { PluginStore } from '../../src/daemon/plugin-store';
 import type { SessionHost, SessionLogFields } from '../../src/plugins/types';
 import type { BaileysApi, MediaKind, WaAuthState, WaSocket, WaVersion } from '../../src/plugins/whatsapp/types';
@@ -9,9 +10,9 @@ type MessageKey = { remoteJid: string; id: string; participant?: string; fromMe:
  * WhatsApp would, and that record what the session asked of them. No network.
  */
 export class FakeSocket implements WaSocket {
-  private readonly listeners = new Map<string, Array<(payload: any) => void>>();
+  private readonly listeners = new Map<string, Array<(payload: unknown) => void>>();
   readonly ev = {
-    on: (event: string, listener: (payload: any) => void) => {
+    on: (event: string, listener: (payload: unknown) => void) => {
       this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
     },
     removeAllListeners: (event: string) => { this.listeners.delete(event); },
@@ -36,7 +37,7 @@ export class FakeSocket implements WaSocket {
 
   constructor(
     readonly auth: WaAuthState,
-    readonly getMessage: (key: { id?: string | null; fromMe?: boolean | null }) => Promise<any>,
+    readonly getMessage: (key: { id?: string | null; fromMe?: boolean | null }) => Promise<unknown>,
     readonly version?: WaVersion,
   ) {}
 
@@ -61,7 +62,7 @@ export class FakeSocket implements WaSocket {
   }
 
   async onWhatsApp(...numbers: string[]) {
-    return numbers.map((n) => (this.registered.has(n) ? { jid: this.registered.get(n)!, exists: true } : { jid: `${n}@s.whatsapp.net`, exists: false }));
+    return numbers.map((n) => (this.registered.has(n) ? { jid: required(this.registered.get(n)), exists: true } : { jid: `${n}@s.whatsapp.net`, exists: false }));
   }
 
   async readMessages(keys: MessageKey[]) {
@@ -78,7 +79,10 @@ export class FakeSocket implements WaSocket {
   /** The phone answers with what it has of that chat, older than the anchor, as an on-demand history sync. */
   async fetchMessageHistory(count: number, oldest: Omit<MessageKey, 'participant'>, oldestTimestampMs: number) {
     this.historyRequests.push({ count, oldest, oldestTimestampMs });
-    const messages = [...this.phoneHas.values()].filter((m: any) => m.key.remoteJid === oldest.remoteJid && m.messageTimestamp * 1000 < oldestTimestampMs).slice(-count);
+    const messages = [...this.phoneHas.values()].filter((value) => {
+      const m = value as { key: { remoteJid: string }; messageTimestamp: number };
+      return m.key.remoteJid === oldest.remoteJid && m.messageTimestamp * 1000 < oldestTimestampMs;
+    }).slice(-count);
     setTimeout(() => this.emit('messaging-history.set', { chats: [], contacts: [], messages, syncType: 6 }), 1);
     return 'PDO2';
   }
@@ -111,14 +115,14 @@ export class FakeBaileys implements BaileysApi {
   groups: Record<string, { id: string; subject: string }> = {};
 
   get last(): FakeSocket {
-    return this.sockets[this.sockets.length - 1]!;
+    return this.sockets[this.sockets.length - 1];
   }
 
   fetchVersion?: () => Promise<WaVersion | undefined>;
 
   makeSocket(options: {
     auth: WaAuthState;
-    getMessage: (key: { id?: string | null; fromMe?: boolean | null }) => Promise<any>;
+    getMessage: (key: { id?: string | null; fromMe?: boolean | null }) => Promise<unknown>;
     version?: WaVersion;
   }): FakeSocket {
     const socket = new FakeSocket(options.auth, options.getMessage, options.version);
@@ -172,7 +176,7 @@ export function memoryStore(): PluginStore & { data: Map<string, string> } {
       data.delete(key);
     },
     async list(prefix) {
-      return [...data.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key, value: JSON.parse(data.get(key)!) }));
+      return [...data.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key, value: JSON.parse(required(data.get(key))) }));
     },
   };
 }

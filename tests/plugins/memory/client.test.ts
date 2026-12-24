@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   formatSource,
@@ -217,7 +218,7 @@ describe('operations', () => {
     expect(result.node).toBe('marie');
     expect(result.facts.map((f) => f.fact).sort()).toEqual(['Marie lives in Lyon', 'Marie works at Acme', 'She was born in 1990']);
     expect(result.facts[0].sources[0].ref).toBe('doc-a');
-    const around = fake.log.find((r) => r.path === '/get-memory')!;
+    const around = required(fake.log.find((r) => r.path === '/get-memory'));
     expect(around.body).toMatchObject({ group_id: 'famille', center_node_uuid: 'marie', messages: [{ content: 'Marie', role_type: 'user', role: null }] });
   });
 

@@ -36,17 +36,18 @@ export const ICON_PNG_PATH: string = iconPng;
 /** The family tokens, then the agentio brand values, then the admin's own rules. */
 const styles = [family, brand, admin].map(text).join('\n');
 
+// The page combines the exported helpers and their consumers into a single classic script.
+export const classicScript = (part: string) => part.replace(/^export (?=(?:async )?function |const |let |class )/gm, '');
+
 /**
  * model.ts as the page runs it: types stripped by Bun's transpiler, and its
  * `export` keywords dropped, since the page's script is a classic script that
  * shares one scope with the screens.
  */
-export const MODEL_SCRIPT = new Bun.Transpiler({ loader: 'ts' })
-  .transformSync(text(modelSource))
-  .replace(/^export (?=(async )?function |const |let |class )/gm, '');
+export const MODEL_SCRIPT = classicScript(new Bun.Transpiler({ loader: 'ts' }).transformSync(text(modelSource)));
 
 /** Order matters: the server's isIpHost and MCP name rule are handed over as source (one definition); the screens use the model, the icons and core; main boots last. The gate draws the vault icon inline. */
-export const PAGE_SCRIPT = [`const VAULT_ICON = ${JSON.stringify(ICON_SVG)};`, `const INSTALL_COMMAND = ${JSON.stringify(INSTALL_COMMAND)};`, `const isIpHost = ${isIpHost.toString()};`, `const MCP_CMD_PATTERN = ${MCP_CMD_PATTERN.toString()};`, ...[MODEL_SCRIPT, icons, core, unlock, profiles, machines, connect, overview, authorize, access, settings, usage, main].map(text)].join('\n');
+export const PAGE_SCRIPT = [`const VAULT_ICON = ${JSON.stringify(ICON_SVG)};`, `const INSTALL_COMMAND = ${JSON.stringify(INSTALL_COMMAND)};`, `const isIpHost = ${isIpHost.toString()};`, `const MCP_CMD_PATTERN = ${MCP_CMD_PATTERN.toString()};`, ...[MODEL_SCRIPT, icons, core, unlock, profiles, machines, connect, overview, authorize, access, settings, usage, main].map(classicScript)].join('\n');
 
 /**
  * The admin page with its style and script inlined. Function replacers keep

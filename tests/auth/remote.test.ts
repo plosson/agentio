@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { encodeToken } from '../../src/auth/token';
 import { clearRemoteToken, dispositionFileName, hub, isRemoteMode, NO_STORED_CREDENTIALS, remoteDeleteProfile, remoteProfiles, remoteSaveProfile, remoteToken, resetRemoteCache, saveRemoteToken, tokenFilePath } from '../../src/auth/remote';
@@ -20,7 +21,7 @@ type Scripted = { status: number; body: unknown };
 let script: Record<string, Scripted> = {};
 let hits: string[] = [];
 let headersSeen: Headers[] = [];
-let bodies: Record<string, any> = {};
+let bodies: Record<string, Record<string, unknown>> = {};
 let server: ReturnType<typeof Bun.serve>;
 let url = '';
 // Remote mode falls back to ~/.config/agentio/token, so the real HOME must stay out of reach.
@@ -34,8 +35,8 @@ const PROFILES = [
 ];
 
 beforeAll(async () => {
-  const { mkdtemp } = await import('fs/promises');
-  const { tmpdir } = await import('os');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
   savedHome = process.env.HOME;
   home = await mkdtemp(`${tmpdir()}/agentio-remote-test-`);
   process.env.HOME = home;
@@ -60,7 +61,7 @@ beforeAll(async () => {
 afterAll(async () => {
   server.stop(true);
   process.env.HOME = savedHome;
-  const { rm } = await import('fs/promises');
+  const { rm } = await import('node:fs/promises');
   await rm(home, { recursive: true, force: true });
 });
 
@@ -118,9 +119,9 @@ describe('a hub that does not know the service', () => {
 
 describe('remote mode', () => {
   test('falls back to the token file, and the env var wins over it', async () => {
-    const { mkdtemp, rm } = await import('fs/promises');
-    const { tmpdir } = await import('os');
-    const { statSync } = await import('fs');
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { statSync } = await import('node:fs');
     const home = await mkdtemp(`${tmpdir()}/agentio-token-test-`);
     const savedHome = process.env.HOME;
     process.env.HOME = home;
@@ -284,7 +285,7 @@ describe('usage headers', () => {
     script['POST /v1/profiles/gmail/work/credentials'] = { status: 200, body: { credentials: { access_token: 'x' } } };
     setUsageCommand(['gmail', 'send']);
     await getCredentials('gmail', 'work');
-    const sent = headersSeen.at(-1)!;
+    const sent = required(headersSeen.at(-1));
     expect(sent.get(USAGE_HEADERS.command)).toBe('gmail send');
     expect(sent.get(USAGE_HEADERS.host)).toBeTruthy();
     expect(sent.get(USAGE_HEADERS.version)).toMatch(/^\d+\.\d+\.\d+/);
@@ -293,12 +294,12 @@ describe('usage headers', () => {
   test('outside a command the command header is left out, not sent empty', async () => {
     script['POST /v1/profiles/gmail/work/credentials'] = { status: 200, body: { credentials: { access_token: 'x' } } };
     await getCredentials('gmail', 'work');
-    expect(headersSeen.at(-1)!.has(USAGE_HEADERS.command)).toBe(false);
+    expect(required(headersSeen.at(-1)).has(USAGE_HEADERS.command)).toBe(false);
   });
 
   test('the listing request carries no usage headers', async () => {
     await remoteProfiles();
-    expect(headersSeen.at(-1)!.has(USAGE_HEADERS.host)).toBe(false);
+    expect(required(headersSeen.at(-1)).has(USAGE_HEADERS.host)).toBe(false);
   });
 });
 
@@ -331,7 +332,7 @@ describe('MCP definitions from a hub', () => {
   const nextRun = () => { hits = []; resetRemoteCache(); };
 
   beforeEach(async () => {
-    const { rm } = await import('fs/promises');
+    const { rm } = await import('node:fs/promises');
     await rm(`${home}/.config/agentio/cache`, { recursive: true, force: true });
   });
 
@@ -350,7 +351,7 @@ describe('MCP definitions from a hub', () => {
 
     nextRun();
     script['GET /v1/services/linear'] = { status: 500, body: { error: 'must not be asked' } };
-    expect((await remoteMcpDefinitions()).linear!.catalog.tools.map((t) => t.name)).toEqual(['search']);
+    expect((await remoteMcpDefinitions()).linear.catalog.tools.map((t) => t.name)).toEqual(['search']);
     expect(fetches()).toEqual([]);
   });
 
@@ -363,15 +364,15 @@ describe('MCP definitions from a hub', () => {
     nextRun();
     script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h2' }]);
     script['GET /v1/services/linear'] = served('h2', ['search', 'create']);
-    expect((await remoteMcpDefinitions()).linear!.catalog.tools.map((t) => t.name)).toEqual(['search', 'create']);
+    expect((await remoteMcpDefinitions()).linear.catalog.tools.map((t) => t.name)).toEqual(['search', 'create']);
     expect(fetches()).toEqual(['GET /v1/services/linear']);
   });
 
   test('a corrupt local copy is fetched again, not trusted', async () => {
     const { remoteMcpDefinitions } = await import('../../src/auth/remote');
     const { pluginCachePath } = await import('../../src/config/plugin-cache');
-    const { mkdir, writeFile } = await import('fs/promises');
-    const { dirname } = await import('path');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const { dirname } = await import('node:path');
     const path = pluginCachePath('mcp', url, 'linear');
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, '{"hash":"h1"');
@@ -404,7 +405,7 @@ describe('MCP definitions from a hub', () => {
     nextRun();
     script['GET /v1/profiles'] = listingWith([{ id: 'linear', kind: 'mcp', hash: 'h2' }]);
     script['GET /v1/services/linear'] = { status: 500, body: { error: 'boom', code: 'API_ERROR' } };
-    expect((await remoteMcpDefinitions()).linear!.catalog.tools.map((t) => t.name)).toEqual(['search']);
+    expect((await remoteMcpDefinitions()).linear.catalog.tools.map((t) => t.name)).toEqual(['search']);
   });
 
   test('ids that are not command names, and kinds this CLI does not know, are skipped before any fetch', async () => {
@@ -446,7 +447,7 @@ describe('changing MCP definitions on a hub', () => {
   });
 
   beforeEach(async () => {
-    const { rm } = await import('fs/promises');
+    const { rm } = await import('node:fs/promises');
     await rm(`${home}/.config/agentio/cache`, { recursive: true, force: true });
   });
 
@@ -476,7 +477,7 @@ describe('changing MCP definitions on a hub', () => {
     hits = [];
     resetRemoteCache();
     script['GET /v1/profiles'] = { status: 200, body: { profiles: PROFILES, services: [{ id: 'linear', kind: 'mcp', hash: 'h2' }] } };
-    expect((await remoteMcpDefinitions()).linear!.catalog.tools.map((t) => t.name)).toEqual(['a', 'b']);
+    expect((await remoteMcpDefinitions()).linear.catalog.tools.map((t) => t.name)).toEqual(['a', 'b']);
     expect(hits.filter((h) => h.startsWith('GET /v1/services/'))).toEqual([]);
   });
 

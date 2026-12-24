@@ -1,8 +1,8 @@
-import { readFile, unlink, mkdir } from 'fs/promises';
+import { readFile, unlink, mkdir } from 'node:fs/promises';
 import { writePrivateFile } from './private-file';
-import { existsSync } from 'fs';
-import { homedir, tmpdir } from 'os';
-import { join, dirname, isAbsolute, relative, resolve } from 'path';
+import { existsSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, dirname, isAbsolute, relative, resolve } from 'node:path';
 
 /**
  * The directory that holds the vault, passphrase, pointer, token and caches.
@@ -49,7 +49,7 @@ export async function writePointer(vaultPath: string): Promise<void> {
   if (!existsSync(dir)) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
   }
-  await writePrivateFile(pointerPath(), vaultPath + '\n');
+  await writePrivateFile(pointerPath(), `${vaultPath}\n`);
 }
 
 export async function deletePointer(): Promise<void> {

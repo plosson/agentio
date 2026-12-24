@@ -1,8 +1,8 @@
 import { Database } from 'bun:sqlite';
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'crypto';
-import { existsSync, writeFileSync } from 'fs';
-import { mkdir, rename, rm } from 'fs/promises';
-import { dirname, join } from 'path';
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
+import { existsSync, writeFileSync } from 'node:fs';
+import { mkdir, rename, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { assertTestWritable, readPointer } from '../vault/pointer';
 import { CliError } from '../utils/errors';
 import { getCredentials } from '../auth/token-store';
@@ -156,7 +156,7 @@ class SqliteStore implements OpenStore {
 
   /** Whether the check record written at creation decrypts under this key. */
   verify(): void {
-    let check;
+    let check: ReturnType<SqliteStore['read']>;
     try {
       check = this.read(CHECK_KEY);
     } catch {

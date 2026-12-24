@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { fakeSetupContext } from '../../helpers/setup-context';
 import { withTempVault } from '../../helpers/vault';
@@ -102,9 +103,9 @@ describe('falcoProfileAdd', () => {
     fakeFalco({ organizations: [ORG_A, ORG_B] });
     const context = fakeSetupContext({ ...ANSWERS, Organization: 'org-b' });
     const result = await falcoProfileAdd({}, context);
-    const asked = context.asked.find((spec) => spec.label === 'Organization')!;
-    expect(asked.choices!.map((choice) => choice.value)).toEqual(['org-a', 'org-b']);
-    expect(asked.choices![0]!.label).toBe('Acme BV — BE0123');
+    const asked = required(context.asked.find((spec) => spec.label === 'Organization'));
+    expect(required(asked.choices).map((choice) => choice.value)).toEqual(['org-a', 'org-b']);
+    expect(required(asked.choices)[0].label).toBe('Acme BV — BE0123');
     expect(result.credentials).toMatchObject({ organizationId: 'org-b', organizationName: 'Beta NV' });
     expect(result.suggestedProfileName).toBe('beta-nv');
   });
@@ -157,7 +158,7 @@ describe('reauthenticateFalco', () => {
     const context = fakeSetupContext({ Password: PASSWORD, 'Two-factor code': '77' });
     await reauthenticateFalco(redacted, 'acme', context);
     expect(context.asked.map((spec) => spec.label)).toEqual(['Password', 'Two-factor code']);
-    expect(logins[1]!.twoFaCode).toBe('77');
+    expect(logins[1].twoFaCode).toBe('77');
 
     fakeFalco({ twoFactor: 2 });
     const error = await failure(() => reauthenticateFalco(redacted, 'acme', fakeSetupContext({ Password: PASSWORD, 'Two-factor code': '77' })));

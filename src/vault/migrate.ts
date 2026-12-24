@@ -1,8 +1,8 @@
-import { readFile, rename } from 'fs/promises';
-import { existsSync } from 'fs';
-import { hostname, userInfo } from 'os';
-import { join } from 'path';
-import { createDecipheriv, scryptSync } from 'crypto';
+import { readFile, rename } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { hostname, userInfo } from 'node:os';
+import { join } from 'node:path';
+import { createDecipheriv, scryptSync } from 'node:crypto';
 import { CliError } from '../utils/errors';
 import type { Config } from '../types/config';
 import type { StoredCredentials } from '../types/tokens';
@@ -98,11 +98,11 @@ export async function archiveLegacy(): Promise<void> {
   const { configPath, tokensPath } = legacyPaths();
   if (existsSync(configPath)) {
     assertTestWritable(configPath, 'legacy config');
-    await rename(configPath, configPath + '.bak');
+    await rename(configPath, `${configPath}.bak`);
   }
   if (existsSync(tokensPath)) {
     assertTestWritable(tokensPath, 'legacy token store');
-    await rename(tokensPath, tokensPath + '.bak');
+    await rename(tokensPath, `${tokensPath}.bak`);
   }
 }
 

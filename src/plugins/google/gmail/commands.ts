@@ -1,6 +1,6 @@
-import { Command } from 'commander';
-import { basename, join } from 'path';
-import { tmpdir } from 'os';
+import type { Command } from 'commander';
+import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { getValidTokens } from '../profile-tokens';
 import { createGoogleAuth } from '../token-manager';
 import { createProfileCommands } from '../../../utils/profile-commands';
@@ -8,7 +8,7 @@ import { addProfileWithSetup } from '../../profile-host';
 import { googleSnakeSetup } from '../shared';
 import { GmailClient } from './client';
 import { attachmentOutputPaths } from './attachment-path';
-import { printMessageList, printMessage, printSendResult, printDraftResult, printDraftDeleted, printArchived, printMarked, printAttachmentList, printAttachmentDownloaded, printLabelList, printLabelCreated, printLabelDeleted, printLabelRenamed, printLabelModified, printBatchProgress, printBatchSummary, printBatchDryRun, printFilterList, printFilter, printFilterCreated, printFilterDeleted, raw } from './output';
+import { printMessageList, printMessage, printSendResult, printDraftResult, printDraftDeleted, printArchived, printMarked, printAttachmentDownloaded, printLabelList, printLabelCreated, printLabelDeleted, printLabelRenamed, printLabelModified, printBatchProgress, printBatchSummary, printBatchDryRun, printFilterList, printFilter, printFilterCreated, printFilterDeleted, raw } from './output';
 import { CliError, handleError } from '../../../utils/errors';
 import { readStdin } from '../../../utils/stdin';
 import { loadComposeSpec, resolveComposeText } from './compose-input';
@@ -176,9 +176,9 @@ function findChromePath(): string | null {
       '/usr/bin/brave-browser',
     );
   } else if (platform === 'win32') {
-    const programFiles = process.env['PROGRAMFILES'] || 'C:\\Program Files';
+    const programFiles = process.env.PROGRAMFILES || 'C:\\Program Files';
     const programFilesX86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
-    const localAppData = process.env['LOCALAPPDATA'] || '';
+    const localAppData = process.env.LOCALAPPDATA || '';
 
     paths.push(
       `${programFiles}\\Google\\Chrome\\Application\\chrome.exe`,
@@ -255,7 +255,7 @@ function parseFilterCriteriaFromOptions(options: Record<string, unknown>): Gmail
     if (sizeComparison !== 'larger' && sizeComparison !== 'smaller') {
       throw new CliError('INVALID_PARAMS', '--size-comparison must be "larger" or "smaller"');
     }
-    const sizeNum = parseInt(sizeRaw!, 10);
+    const sizeNum = parseInt(sizeRaw, 10);
     if (!Number.isFinite(sizeNum) || sizeNum < 0) {
       throw new CliError('INVALID_PARAMS', '--size must be a non-negative integer (bytes)');
     }
@@ -1025,7 +1025,7 @@ Combine with spaces (AND), OR, or - to negate.`,
           // Attachment names are chosen by the sender: sanitise, dedupe and keep them inside outputDir.
           const outputPaths = attachmentOutputPaths(outputDir, toDownload.map(({ attachment }) => attachment.filename));
           for (const [i, { data, attachment }] of toDownload.entries()) {
-            const outputPath = outputPaths[i]!;
+            const outputPath = outputPaths[i];
             await Bun.write(outputPath, data);
             printAttachmentDownloaded(attachment.filename, outputPath, data.length);
             if (toDownload.length > 1) console.log('');

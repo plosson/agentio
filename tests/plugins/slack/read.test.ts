@@ -1,7 +1,8 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { downloadTarget, exportSlackAttachments, manifestToCsv, saveFile } from '../../../src/plugins/slack/attachments';
 import { fileIdFrom, messagePermalink, SlackClient } from '../../../src/plugins/slack/client';
 import { SlackDirectory } from '../../../src/plugins/slack/directory';
@@ -38,7 +39,7 @@ afterEach(async () => {
 const range = { since: new Date('2026-10-20T00:00:00Z'), until: new Date('2026-10-27T00:00:00Z') };
 const collect = (extra: Record<string, unknown> = {}) => collectMessages(client, { range, onWarning: (m) => warnings.push(m), ...extra });
 const methods = () => fake.log.map((c) => c.url.replace('https://slack.com/api/', ''));
-const channel = (id: string) => fake.channels.find((c) => c.id === id)!;
+const channel = (id: string) => required(fake.channels.find((c) => c.id === id));
 const WRITES = /\.(join|invite|kick|leave|mark|create|rename|archive|unarchive|setTopic|setPurpose)$|^chat\./;
 
 describe('--include-public', () => {
@@ -55,12 +56,12 @@ describe('--include-public', () => {
 
   test('with it, public channels you are not in are read with isMember false, and nothing is joined or marked read', async () => {
     const result = await collect({ includePublic: true });
-    const other = result.conversations.find((c) => c.id === 'C0OTHER')!;
+    const other = required(result.conversations.find((c) => c.id === 'C0OTHER'));
     expect(other).toMatchObject({ name: 'other', type: 'channel', isMember: false });
     expect(other.messages.map((m) => m.text)).toEqual(['not joined']);
-    expect(result.conversations.find((c) => c.id === 'C0GENERAL')!.isMember).toBe(true);
+    expect(required(result.conversations.find((c) => c.id === 'C0GENERAL')).isMember).toBe(true);
     expect(methods().filter((m) => WRITES.test(m))).toEqual([]);
-    expect(fake.log.find((c) => c.url.endsWith('conversations.list'))!.params.types).toBe('public_channel');
+    expect(required(fake.log.find((c) => c.url.endsWith('conversations.list'))).params.types).toBe('public_channel');
     expect(channel('C0OTHER').members).toEqual(['U0001']);
   });
 
@@ -177,7 +178,7 @@ describe('files', () => {
     const info = await client.fileInfo('F0LOG01');
     expect(info).toMatchObject({ id: 'F0LOG01', name: 'log.txt', mimetype: 'text/plain', size: 5 });
     expect(await (await client.downloadFile(info)).text()).toBe('hello');
-    expect(fake.log.at(-1)!.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(required(fake.log.at(-1)).authorization).toBe(`Bearer ${TOKEN}`);
 
     const elsewhere = { ...info, urlPrivateDownload: 'https://files.example.com/log.txt' };
     expect((await caught(client.downloadFile(elsewhere))).code).toBe('API_ERROR');
@@ -194,7 +195,7 @@ describe('files', () => {
     await mkdir(dir);
     expect(await downloadTarget(join(home, 'x.bin'), 'log.txt')).toBe(join(home, 'x.bin'));
     expect(await downloadTarget(dir, 'log.txt')).toBe(join(dir, 'log.txt'));
-    expect(await downloadTarget(join(home, 'new') + '/', '../evil.txt')).toBe(join(home, 'new', '_evil.txt'));
+    expect(await downloadTarget(`${join(home, 'new')}/`, '../evil.txt')).toBe(join(home, 'new', '_evil.txt'));
     expect(await downloadTarget(undefined, 'a/b.txt')).toBe(join(process.cwd(), 'a_b.txt'));
   });
 

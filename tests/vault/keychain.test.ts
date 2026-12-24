@@ -1,8 +1,9 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'fs';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { keychainWithFileFallback, macKeychain, type Keychain, type SecurityRun } from '../../src/vault/keychain';
 import { fileProvider } from '../../src/vault/passphrase';
 
@@ -155,7 +156,7 @@ describe('macKeychain', () => {
     let stored = '';
     const { run } = recorder((call) => {
       if (call.stdin) {
-        stored = /-w "([^"]*)"/.exec(call.stdin)![1]!;
+        stored = required(/-w "([^"]*)"/.exec(call.stdin))[1];
         return { exitCode: 0 };
       }
       return { exitCode: 0, stdout: `${stored}\n` };
@@ -169,7 +170,7 @@ describe('macKeychain', () => {
     let stored = '';
     const { run } = recorder((call) => {
       if (call.stdin) {
-        stored = /-w "([^"]*)"/.exec(call.stdin)![1]!;
+        stored = required(/-w "([^"]*)"/.exec(call.stdin))[1];
         return { exitCode: 0 };
       }
       return { exitCode: 0, stdout: `${stored}\n` };
@@ -188,7 +189,7 @@ describe('macKeychain', () => {
   test('an account path with quotes or backslashes is quoted for `security -i`', async () => {
     const { calls, run } = recorder(() => ({ exitCode: 0 }));
     await macKeychain(run).set('vault@/Users/o"brien\\x', 'value-value-value');
-    expect(calls[0]!.stdin).toContain('-a "vault@/Users/o\\"brien\\\\x"');
+    expect(calls[0].stdin).toContain('-a "vault@/Users/o\\"brien\\\\x"');
   });
 
   test('an item written by something else (not base64-wrapped) is refused rather than misread', async () => {

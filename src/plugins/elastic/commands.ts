@@ -1,4 +1,5 @@
-import { Command } from 'commander';
+import { required } from '../../utils/required';
+import type { Command } from 'commander';
 import { createClientGetter } from '../../utils/client-factory';
 import { CliError, handleError } from '../../utils/errors';
 import { addExamples } from '../../utils/command-tree';
@@ -118,7 +119,7 @@ export async function elasticProfileAdd(options: ElasticProfileAddOptions, conte
   const names = Object.keys(credentials) as EndpointName[];
   for (const name of names) {
     await client.check(name);
-    context.log(`${ENDPOINT_LABELS[name]} answers at ${credentials[name]!.url}`);
+    context.log(`${ENDPOINT_LABELS[name]} answers at ${required(credentials[name]).url}`);
   }
   return {
     credentials,
@@ -138,8 +139,26 @@ function leaf(parent: Command, name: string, description: string): Command {
   );
 }
 
+interface CommandOptions {
+  body?: string;
+  cloudApiKey?: string;
+  cloudUrl?: string;
+  esApiKey?: string;
+  esUrl?: string;
+  fields?: string;
+  force?: boolean;
+  json?: boolean;
+  kibanaApiKey?: string;
+  kibanaUrl?: string;
+  profile?: string;
+  query?: string;
+  readOnly?: boolean;
+  size?: string;
+  sort?: string[];
+}
+
 /** Run an action with its positional arguments and options; errors go through handleError. */
-function run(action: (args: string[], options: Record<string, any>) => Promise<void>) {
+function run(action: (args: string[], options: CommandOptions) => Promise<void>) {
   return async (...received: unknown[]) => {
     const command = received[received.length - 1] as Command;
     try {
@@ -316,7 +335,7 @@ export function registerElasticCommands(program: Command): void {
       .option('--body <json>', 'The document, a JSON object; - or no --body reads it from stdin')
       .action(run(async ([index, id], options) => {
         const text = await readBody(options.body ?? '-');
-        const document = parseJsonBody(text!, options.body === undefined || options.body === '-' ? 'stdin' : '--body');
+        const document = parseJsonBody(required(text), options.body === undefined || options.body === '-' ? 'stdin' : '--body');
         const client = await getWritableClient(options.profile, 'index a document');
         printResult(await client.index(index, id, document), options.json);
       })),

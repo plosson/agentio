@@ -1,7 +1,8 @@
-import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { required } from '../../src/utils/required';
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /** The environment variables every fake records; `null` when unset. */
 const WATCHED = [
@@ -81,10 +82,10 @@ exit "\${FAKE_EXIT:-0}"
       const env: Record<string, string | null> = {};
       for (const v of WATCHED) env[v] = await read(`env.${v}`);
       return {
-        args: await Promise.all(names.map(async (f) => (await read(f))!)),
+        args: await Promise.all(names.map(async (f) => required((await read(f))))),
         env,
-        cwd: (await read('cwd'))!.trim(),
-        filesAtStart: (await read('files'))!.split('\n').filter(Boolean),
+        cwd: required((await read('cwd'))).trim(),
+        filesAtStart: required((await read('files'))).split('\n').filter(Boolean),
         stdin: (await read('stdin')) ?? '',
         codexHome: { files: ((await read('codex-files')) ?? '').split('\n').filter(Boolean), authJson: await read('auth.json') },
       };

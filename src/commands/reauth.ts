@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { getProfileStatuses, type ProfileStatus } from './status';
 import { getCredentials } from '../auth/token-store';
 import { interactiveCheckbox } from '../utils/interactive';

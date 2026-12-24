@@ -128,11 +128,11 @@ function readParty(partyNode: unknown): UblParty {
   const country = (postal.Country as Record<string, unknown>) ?? {};
   const taxSchemes = (p.PartyTaxScheme as Array<Record<string, unknown>>) ?? [];
   const contact = (p.Contact as Record<string, unknown>) ?? {};
-  const partyName = ((p.PartyName as Record<string, unknown>) ?? {}).Name;
+  const partyName = (p.PartyName as Record<string, unknown>)?.Name;
 
   let vat: string | null = null;
   for (const scheme of taxSchemes) {
-    const schemeId = textOf(((scheme.TaxScheme as Record<string, unknown>) ?? {}).ID);
+    const schemeId = textOf((scheme.TaxScheme as Record<string, unknown>)?.ID);
     const companyId = textOf(scheme.CompanyID);
     if (schemeId && schemeId.toUpperCase() === 'VAT' && companyId) {
       vat = companyId;
@@ -214,7 +214,7 @@ function readPayment(payNode: unknown): UblPayment {
   for (const p of arr) {
     const pm = p as Record<string, unknown>;
     const acct = (pm.PayeeFinancialAccount as Record<string, unknown>) ?? {};
-    const bic = ((acct.FinancialInstitutionBranch as Record<string, unknown>) ?? {}).ID;
+    const bic = (acct.FinancialInstitutionBranch as Record<string, unknown>)?.ID;
     const means = (pm.PaymentMeansCode as Record<string, unknown>) ?? {};
     return {
       iban: textOf(acct.ID),
@@ -239,9 +239,9 @@ export function parseUbl(xml: string): UblInvoice {
   const isCredit = doc.CreditNote !== undefined;
 
   const supplierParty =
-    ((root.AccountingSupplierParty as Record<string, unknown>) ?? {}).Party ?? {};
+    (root.AccountingSupplierParty as Record<string, unknown>)?.Party ?? {};
   const customerParty =
-    ((root.AccountingCustomerParty as Record<string, unknown>) ?? {}).Party ?? {};
+    (root.AccountingCustomerParty as Record<string, unknown>)?.Party ?? {};
 
   const linesNodeKey = isCredit ? 'CreditNoteLine' : 'InvoiceLine';
   const linesRaw =

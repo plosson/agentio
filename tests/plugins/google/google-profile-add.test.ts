@@ -1,5 +1,6 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
-import { dirname } from 'path';
+import { dirname } from 'node:path';
 import { withTempVault } from '../../helpers/vault';
 import { spawnCli } from '../../helpers/cli';
 import { SCOPES, type OAuthService } from '../../../src/plugins/google/oauth';
@@ -18,7 +19,7 @@ describe.each(SERVICES)('%s profile add', (service) => {
     expect(url.host).toBe('accounts.google.com');
     const scope = url.searchParams.get('scope') ?? '';
     for (const wanted of SCOPES[service]) expect(scope).toContain(wanted);
-    const redirect = url.searchParams.get('redirect_uri')!;
+    const redirect = required(url.searchParams.get('redirect_uri'));
     expect(redirect).toMatch(/^http:\/\/localhost:30(0\d|10)\/callback$/);
     // The callback server is already listening.
     expect((await fetch(`${redirect}?error=access_denied`)).status).toBe(200);

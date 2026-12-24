@@ -1,4 +1,5 @@
-import { isIPv6 } from 'net';
+import { required } from '../utils/required';
+import { isIPv6 } from 'node:net';
 import { CliError } from '../utils/errors';
 
 /** Above this many tracked keys, the oldest is dropped on insert instead of scanning the map. */
@@ -28,7 +29,7 @@ export class RateLimiter {
     if (!entry || now - entry.windowStart >= this.windowMs) {
       this.hits.delete(key);
       this.hits.set(key, { windowStart: now, count: 1 });
-      if (this.hits.size > MAX_TRACKED) this.hits.delete(this.hits.keys().next().value!);
+      if (this.hits.size > MAX_TRACKED) this.hits.delete(required(this.hits.keys().next().value));
       return true;
     }
     entry.count += 1;
@@ -38,7 +39,7 @@ export class RateLimiter {
   /** Records a hit and throws RATE_LIMITED when it is over the limit (see allow for `limit`). */
   check(key: string, now = Date.now(), limit: number | null = this.limit): void {
     if (!this.allow(key, now, limit)) {
-      const message = typeof this.message === 'function' ? this.message(limit!) : this.message;
+      const message = typeof this.message === 'function' ? this.message(required(limit)) : this.message;
       throw new CliError('RATE_LIMITED', message);
     }
   }

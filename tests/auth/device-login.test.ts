@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { createRequestHandler } from '../../src/daemon/api';
@@ -61,7 +62,7 @@ describe('device login', () => {
 
     let seen: Awaited<ReturnType<typeof describeDeviceAuth>> | null = null;
     const second = await deviceLogin({ url, pollMs: 20, scopes: ['profiles:read'], currentToken: first.token, onCode: approveWhenShown((v) => (seen = v)) });
-    expect(seen!.replaces).toMatchObject({ id: first.key.id });
+    expect(required<Awaited<ReturnType<typeof describeDeviceAuth>> | null>(seen).replaces).toMatchObject({ id: first.key.id });
     // No --name this time: the key keeps the name it had, not the hostname.
     expect(first.key.name).toBe('first-name');
     expect(second.key.name).toBe('first-name');
@@ -95,7 +96,7 @@ describe('device login', () => {
       },
     });
     const result = await login;
-    expect(shown!.verifyUrl).toBe(`${url}/ui#authorize=${shown!.userCode}`);
+    expect(required<{ userCode: string; verifyUrl: string } | null>(shown).verifyUrl).toBe(`${url}/ui#authorize=${required<{ userCode: string; verifyUrl: string } | null>(shown).userCode}`);
     expect(result.url).toBe(url);
     expect(result.token).toMatch(/^agio1\./);
     expect(result.key).toMatchObject({ name: 'renamed', allowedProfiles: ['slack/ops'], readOnly: true });

@@ -33,6 +33,8 @@ Bun and TypeScript throughout, with Commander.js for the CLI.
 | Command | What it does |
 | --- | --- |
 | `bun run dev [args]` | Run the CLI from source, with its own vault in `.dev-home/` (`AGENTIO_HOME`) |
+| `bun run lint` | Check JavaScript and TypeScript for Biome errors, as CI does |
+| `bun run format <paths...>` | Format selected files with Biome |
 | `bun run typecheck` | `tsc --noEmit` over both source and tests |
 | `bun test --timeout 30000` | Run the test suite (`bun run test` uses the same timeout) |
 | `bun run build` | JS bundle to `dist/index.js` |
@@ -86,8 +88,10 @@ Whenever you add, remove or change a plugin's authentication (sign-in flow, scop
 
 ## Conventions
 
-- TypeScript, ES modules, 2-space indentation, semicolons. No formatter or
-  linter is configured, so match the code around you.
+- TypeScript, ES modules, 2-space indentation, single quotes, semicolons.
+- Use `bun run format <paths...>` on files you intend to format. With no paths,
+  it rewrites all included files. Formatting is optional in CI.
+- Run `bun run biome lint <paths...>` to see warnings too.
 - File names are lowercase and kebab-case.
 - Throw `CliError(code, message, suggestion)` for anything a user will see.
 - Results go to stdout in a form an LLM can read; progress and errors to stderr.

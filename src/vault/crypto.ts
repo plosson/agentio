@@ -1,4 +1,5 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from 'crypto';
+import { required } from '../utils/required';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
 const ALGORITHM = 'aes-256-gcm';
 const SALT_LEN = 32;
@@ -98,7 +99,7 @@ export function clearKeyCache(): void {
 
 export async function encryptVault(plaintext: string, passphrase: string): Promise<string> {
   const reuse = cached && sameCost(cached.cost, COST) && cachedKey(passphrase, cached.salt, COST);
-  const salt = reuse ? cached!.salt : randomBytes(SALT_LEN);
+  const salt = reuse ? required(cached).salt : randomBytes(SALT_LEN);
   const key = reuse || (await deriveKey(passphrase, salt, COST));
   if (!reuse) remember(passphrase, salt, COST, key);
 
@@ -117,7 +118,7 @@ export async function decryptVault(encoded: string, passphrase: string): Promise
       throw new VaultFormatError('vault: encoded payload too short');
     }
     const header = buf.subarray(0, HEADER_LEN);
-    const cost = { logN: header[0]!, r: header[1]!, p: header[2]! };
+    const cost = { logN: header[0], r: header[1], p: header[2] };
     if (cost.logN < MIN_LOG_N || cost.logN > MAX_LOG_N || cost.r !== COST.r || cost.p !== COST.p) {
       throw new VaultFormatError('vault: unsupported key derivation cost');
     }

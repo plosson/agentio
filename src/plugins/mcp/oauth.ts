@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'crypto';
+import { required } from '../../utils/required';
+import { createHash, randomBytes } from 'node:crypto';
 import { CliError } from '../../utils/errors';
 import { createPkcePair } from '../../auth/pkce';
 import { findAvailablePort, DEFAULT_CALLBACK_PATH } from '../../auth/oauth-server';
@@ -26,8 +27,9 @@ export function parseWwwAuthenticate(header: string | null | undefined): WwwAuth
   if (!match) return {};
   const params: Record<string, string> = {};
   const re = /([a-zA-Z_][\w-]*)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s,]+))/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(match[2])) !== null) params[m[1].toLowerCase()] = m[2] !== undefined ? m[2].replace(/\\(.)/g, '$1') : m[3];
+  for (const m of match[2].matchAll(re)) {
+    params[m[1].toLowerCase()] = m[2] !== undefined ? m[2].replace(/\\(.)/g, '$1') : m[3];
+  }
   return { scheme: match[1], resourceMetadata: params.resource_metadata, scope: params.scope, error: params.error };
 }
 
@@ -36,7 +38,7 @@ export function canonicalResource(url: string): string {
   const u = new URL(url);
   u.hash = '';
   u.search = '';
-  let out = u.protocol.toLowerCase() + '//' + u.host.toLowerCase() + u.pathname;
+  let out = `${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${u.pathname}`;
   if (out.endsWith('/')) out = out.slice(0, -1);
   return out;
 }
@@ -54,16 +56,16 @@ const PRIVATE_HOST = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.
  */
 export function checkDiscoveredUrl(raw: string, serverUrl: string, what: string): URL {
   let url: URL;
-  try { url = new URL(raw); } catch { throw new CliError('AUTH_FAILED', 'Invalid ' + what + ' URL: ' + raw); }
+  try { url = new URL(raw); } catch { throw new CliError('AUTH_FAILED', `Invalid ${what} URL: ${raw}`); }
   const server = new URL(serverUrl);
   const serverLocal = isLoopbackHost(server.hostname) || PRIVATE_HOST.test(server.hostname);
   const host = url.hostname;
   const local = isLoopbackHost(host) || PRIVATE_HOST.test(host) || host === 'metadata.google.internal';
-  if (local && !serverLocal) throw new CliError('AUTH_FAILED', 'Refusing ' + what + ' at a private address: ' + url.origin);
+  if (local && !serverLocal) throw new CliError('AUTH_FAILED', `Refusing ${what} at a private address: ${url.origin}`);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(host) && serverLocal)) {
-    throw new CliError('AUTH_FAILED', 'Refusing ' + what + ' over ' + url.protocol.replace(':', '') + ': ' + url.origin, 'Authorization endpoints must use https');
+    throw new CliError('AUTH_FAILED', `Refusing ${what} over ${url.protocol.replace(':', '')}: ${url.origin}`, 'Authorization endpoints must use https');
   }
-  if (url.username || url.password) throw new CliError('AUTH_FAILED', 'Refusing ' + what + ' with credentials in the URL');
+  if (url.username || url.password) throw new CliError('AUTH_FAILED', `Refusing ${what} with credentials in the URL`);
   return url;
 }
 
@@ -76,7 +78,7 @@ async function getJson(url: string, fetchImpl: typeof fetch): Promise<Record<str
   }
   if (!response.ok) { await response.body?.cancel(); return null; }
   const text = await response.text();
-  if (text.length > 1_048_576) throw new CliError('AUTH_FAILED', 'Metadata document too large: ' + url);
+  if (text.length > 1_048_576) throw new CliError('AUTH_FAILED', `Metadata document too large: ${url}`);
   try { return JSON.parse(text) as Record<string, unknown>; } catch { return null; }
 }
 
@@ -88,14 +90,14 @@ export async function discoverProtectedResource(serverUrl: string, challenge: Ww
   const candidates: string[] = [];
   if (challenge.resourceMetadata) candidates.push(checkDiscoveredUrl(challenge.resourceMetadata, serverUrl, 'resource metadata').href);
   const path = server.pathname.replace(/\/$/, '');
-  if (path) candidates.push(server.origin + '/.well-known/oauth-protected-resource' + path);
-  candidates.push(server.origin + '/.well-known/oauth-protected-resource');
+  if (path) candidates.push(`${server.origin}/.well-known/oauth-protected-resource${path}`);
+  candidates.push(`${server.origin}/.well-known/oauth-protected-resource`);
   for (const candidate of candidates) {
     const doc = await getJson(candidate, fetchImpl);
     if (!doc) continue;
     const prm = doc as ProtectedResourceMetadata;
     if (prm.resource && canonicalResource(prm.resource) !== canonicalResource(serverUrl)) {
-      throw new CliError('AUTH_FAILED', 'Protected resource metadata names another resource: ' + prm.resource);
+      throw new CliError('AUTH_FAILED', `Protected resource metadata names another resource: ${prm.resource}`);
     }
     if (!Array.isArray(prm.authorization_servers) || prm.authorization_servers.length === 0) continue;
     return prm;
@@ -119,11 +121,11 @@ export interface AuthServerMetadata {
 export function authServerMetadataUrls(issuer: string): string[] {
   const u = new URL(issuer);
   const path = u.pathname.replace(/\/$/, '');
-  if (!path) return [u.origin + '/.well-known/oauth-authorization-server', u.origin + '/.well-known/openid-configuration'];
+  if (!path) return [`${u.origin}/.well-known/oauth-authorization-server`, `${u.origin}/.well-known/openid-configuration`];
   return [
-    u.origin + '/.well-known/oauth-authorization-server' + path,
-    u.origin + '/.well-known/openid-configuration' + path,
-    u.origin + path + '/.well-known/openid-configuration',
+    `${u.origin}/.well-known/oauth-authorization-server${path}`,
+    `${u.origin}/.well-known/openid-configuration${path}`,
+    `${u.origin + path}/.well-known/openid-configuration`,
   ];
 }
 
@@ -133,7 +135,7 @@ export async function discoverAuthServer(issuer: string, serverUrl: string, fetc
     const doc = await getJson(candidate, fetchImpl) as AuthServerMetadata | null;
     if (!doc) continue;
     if (doc.issuer !== issuer && doc.issuer !== issuer.replace(/\/$/, '')) {
-      throw new CliError('AUTH_FAILED', 'Authorization server metadata issuer ' + doc.issuer + ' does not match ' + issuer);
+      throw new CliError('AUTH_FAILED', `Authorization server metadata issuer ${doc.issuer} does not match ${issuer}`);
     }
     if (!doc.code_challenge_methods_supported?.includes('S256')) {
       throw new CliError('AUTH_FAILED', 'The authorization server does not advertise PKCE S256 support', 'agentio refuses to sign in without PKCE, as the MCP spec requires');
@@ -143,7 +145,7 @@ export async function discoverAuthServer(issuer: string, serverUrl: string, fetc
     if (doc.registration_endpoint) checkDiscoveredUrl(doc.registration_endpoint, serverUrl, 'registration endpoint');
     return doc;
   }
-  throw new CliError('AUTH_FAILED', 'No authorization server metadata found for ' + issuer);
+  throw new CliError('AUTH_FAILED', `No authorization server metadata found for ${issuer}`);
 }
 
 export interface ClientInfo { clientId: string; clientSecret?: string; registration: 'static' | 'cimd' | 'dcr' }
@@ -182,13 +184,13 @@ export async function chooseClient(options: {
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
-      throw new CliError('AUTH_FAILED', 'Client registration was refused (HTTP ' + response.status + ')', 'Pass a pre-registered client with --client-id');
+      throw new CliError('AUTH_FAILED', `Client registration was refused (HTTP ${response.status})`, 'Pass a pre-registered client with --client-id');
     }
     const body = await response.json() as { client_id?: string; client_secret?: string };
     if (!body.client_id) throw new CliError('AUTH_FAILED', 'Client registration returned no client_id');
     return { clientId: body.client_id, clientSecret: body.client_secret, registration: 'dcr' };
   }
-  const id = await context.ask({ label: 'OAuth client id registered with ' + meta.issuer, kind: 'text', help: 'This server offers no automatic registration: register a client with redirect URI ' + redirectUri });
+  const id = await context.ask({ label: `OAuth client id registered with ${meta.issuer}`, kind: 'text', help: `This server offers no automatic registration: register a client with redirect URI ${redirectUri}` });
   const secret = await context.ask({ label: 'OAuth client secret (empty for a public client)', kind: 'secret', required: false });
   return { clientId: id, clientSecret: secret || undefined, registration: 'static' };
 }
@@ -220,22 +222,22 @@ interface TokenResponse { access_token?: string; token_type?: string; expires_in
 async function tokenRequest(endpoint: string, form: Record<string, string>, client: { clientId: string; clientSecret?: string }, fetchImpl: typeof fetch): Promise<TokenResponse> {
   const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' };
   const body = new URLSearchParams(form);
-  if (client.clientSecret) headers.Authorization = 'Basic ' + Buffer.from(encodeURIComponent(client.clientId) + ':' + encodeURIComponent(client.clientSecret)).toString('base64');
+  if (client.clientSecret) headers.Authorization = `Basic ${Buffer.from(`${encodeURIComponent(client.clientId)}:${encodeURIComponent(client.clientSecret)}`).toString('base64')}`;
   else body.set('client_id', client.clientId);
   let response: Response;
   try {
     response = await fetchImpl(endpoint, { method: 'POST', headers, body: body.toString(), redirect: 'error', signal: AbortSignal.timeout(15_000) });
   } catch (err) {
-    throw new CliError('NETWORK_ERROR', 'Token endpoint unreachable: ' + (err instanceof Error ? err.message : String(err)));
+    throw new CliError('NETWORK_ERROR', `Token endpoint unreachable: ${err instanceof Error ? err.message : String(err)}`);
   }
   let json: TokenResponse = {};
   try { json = await response.json() as TokenResponse; } catch { /* handled below */ }
   if (!response.ok || json.error) {
     const code = json.error === 'invalid_grant' ? 'TOKEN_EXPIRED' : 'AUTH_FAILED';
-    throw new CliError(code, 'Token request failed: ' + (json.error ?? 'HTTP ' + response.status) + (json.error_description ? ' - ' + json.error_description : ''));
+    throw new CliError(code, `Token request failed: ${json.error ?? `HTTP ${response.status}`}${json.error_description ? ` - ${json.error_description}` : ''}`);
   }
   if (!json.access_token) throw new CliError('AUTH_FAILED', 'Token response has no access_token');
-  if (json.token_type && json.token_type.toLowerCase() !== 'bearer') throw new CliError('AUTH_FAILED', 'Unsupported token type ' + json.token_type);
+  if (json.token_type && json.token_type.toLowerCase() !== 'bearer') throw new CliError('AUTH_FAILED', `Unsupported token type ${json.token_type}`);
   return json;
 }
 
@@ -265,7 +267,7 @@ export async function runOAuth(options: OAuthOptions): Promise<McpCredentials> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const { context, serverUrl } = options;
   const prm = await discoverProtectedResource(serverUrl, options.challenge, fetchImpl);
-  const servers = options.authServer ? [options.authServer] : prm.authorization_servers!;
+  const servers = options.authServer ? [options.authServer] : required(prm.authorization_servers);
   let meta: AuthServerMetadata | undefined;
   let lastError: unknown;
   for (const issuer of servers) {
@@ -281,7 +283,7 @@ export async function runOAuth(options: OAuthOptions): Promise<McpCredentials> {
   } else {
     port = await findAvailablePort();
   }
-  const redirectUri = 'http://localhost:' + port + DEFAULT_CALLBACK_PATH;
+  const redirectUri = `http://localhost:${port}${DEFAULT_CALLBACK_PATH}`;
   const client = await chooseClient({ meta, redirectUri, staticClient: options.staticClient, stored: options.stored, context, fetchImpl });
   const scopeSet = new Set<string>([
     ...(options.scope ?? options.challenge.scope ?? (prm.scopes_supported ?? []).join(' ')).split(' ').filter(Boolean),
@@ -291,7 +293,7 @@ export async function runOAuth(options: OAuthOptions): Promise<McpCredentials> {
   const pkce = createPkcePair();
   const state = randomBytes(32).toString('base64url');
   const authUrl = buildAuthorizationUrl(meta, { clientId: client.clientId, redirectUri, challenge: pkce.challenge, state, resource, scope });
-  let result;
+  let result: Awaited<ReturnType<typeof context.oauth>>;
   try {
     result = await context.oauth({ serviceName: 'MCP server', expectedState: state, port, authorizationUrl: () => authUrl });
   } catch (err) {

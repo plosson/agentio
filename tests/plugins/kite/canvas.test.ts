@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { KiteClient } from '../../../src/plugins/kite/client';
 import { KiteCanvas, imageName, parseOpsText } from '../../../src/plugins/kite/canvas';
@@ -45,7 +46,7 @@ describe('reading', () => {
     const strict = await canvas.get(doc.id, { strict: true });
     expect(strict.version).toBe(1);
     expect(strict.nodes[1]).not.toHaveProperty('kite');
-    expect(fake.requests('GET', `/api/artifacts/${doc.id}/canvas`).at(-1)!.query).toEqual({ format: 'jsoncanvas-strict' });
+    expect(required(fake.requests('GET', `/api/artifacts/${doc.id}/canvas`).at(-1)).query).toEqual({ format: 'jsoncanvas-strict' });
   });
 
   test('outline passes frame and depth, and gives the version', async () => {
@@ -95,7 +96,7 @@ describe('changing', () => {
     expect(result).toMatchObject({ id: doc.id, version: 2, dryRun: false });
     expect(Object.keys(result.ids)).toEqual(['q']);
     expect(doc.history.length).toBe(2);
-    const sent = fake.requests('POST', `/api/artifacts/${doc.id}/canvas/ops`)[0].body as any;
+    const sent = fake.requests('POST', `/api/artifacts/${doc.id}/canvas/ops`)[0].body as Record<string, unknown>;
     expect(sent.baseVersion).toBe(1);
     expect(sent).not.toHaveProperty('dryRun');
   });
@@ -105,7 +106,7 @@ describe('changing', () => {
     fake.seedEdit(doc, BOARD);
     const result = await canvas.ops(doc.id, [{ op: 'move', id: 'n1', x: 10, y: 20 }]);
     expect(result.version).toBe(3);
-    expect((fake.requests('POST')[0].body as any).baseVersion).toBe(2);
+    expect((fake.requests('POST')[0].body as Record<string, unknown>).baseVersion).toBe(2);
   });
 
   test('a dry run changes nothing', async () => {
@@ -113,7 +114,7 @@ describe('changing', () => {
     const result = await canvas.ops(doc.id, [{ op: 'delete', id: 'n2' }], { baseVersion: 1, dryRun: true });
     expect(result).toMatchObject({ version: 1, dryRun: true });
     expect(doc.version).toBe(1);
-    expect((fake.requests('POST')[0].body as any).dryRun).toBe(true);
+    expect((fake.requests('POST')[0].body as Record<string, unknown>).dryRun).toBe(true);
   });
 
   test('a stale version is refused with which version to read and resend against', async () => {

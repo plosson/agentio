@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtemp, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { exitCodeForError } from '../../../src/utils/errors';
 import { cli, vaultBytes, withSecretsProfiles } from './cli';
 

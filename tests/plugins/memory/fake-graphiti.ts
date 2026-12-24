@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 /**
  * An in-process Graphiti REST server (getzep/graphiti `server/graph_service`) behind a bearer-token proxy,
  * on 127.0.0.1 with a random port. It answers the routes and shapes of routers/ingest.py and
@@ -24,7 +25,7 @@ export interface LoggedRequest {
   path: string;
   query: Record<string, string>;
   authorization: string | null;
-  body: any;
+  body: unknown;
 }
 
 export interface StoredEpisode {
@@ -128,9 +129,17 @@ export class FakeGraphiti {
     const url = new URL(req.url);
     const path = decodeURIComponent(url.pathname);
     const text = await req.text();
-    let body: any = null;
-    try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-    this.log.push({ method: req.method, path, query: Object.fromEntries(url.searchParams), authorization: req.headers.get('authorization'), body });
+    let parsed: unknown;
+    try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
+    const body = parsed as {
+      group_id: string;
+      group_ids?: string[];
+      messages?: { content: string; role_type: string; role: string; timestamp?: string; uuid?: string; name?: string; source_description?: string }[];
+      query: string;
+      max_facts?: number;
+      center_node_uuid?: string;
+    } | null;
+    this.log.push({ method: req.method, path, query: Object.fromEntries(url.searchParams), authorization: req.headers.get('authorization'), body: parsed });
     const json = (status: number, data: unknown) => Response.json(data, { status });
 
     // The proxy: no or a wrong token never reaches the server.
@@ -195,7 +204,7 @@ export class FakeGraphiti {
       const lastN = url.searchParams.get('last_n');
       if (lastN === null) return json(422, { detail: [{ type: 'missing', loc: ['query', 'last_n'], msg: 'Field required' }] });
       const list = this.episodes
-        .filter((e) => e.group_id === m![1])
+        .filter((e) => e.group_id === required(m)[1])
         .sort((a, b) => b.valid_at.localeCompare(a.valid_at))
         .slice(0, Number(lastN));
       return json(200, list.map((e) => ({ ...e, labels: ['Episodic'], source: 'message' })));
@@ -203,7 +212,7 @@ export class FakeGraphiti {
 
     m = /^\/entity-edge\/([^/]+)$/.exec(path);
     if (m) {
-      const fact = this.facts.find((f) => f.uuid === m![1]);
+      const fact = this.facts.find((f) => f.uuid === required(m)[1]);
       if (!fact) return json(404, { detail: `edge ${m[1]} not found` });
       if (req.method === 'GET') return json(200, this.factResult(fact));
       if (req.method === 'DELETE') {
@@ -214,7 +223,7 @@ export class FakeGraphiti {
 
     m = /^\/episode\/([^/]+)$/.exec(path);
     if (m && req.method === 'DELETE') {
-      const episode = this.episodes.find((e) => e.uuid === m![1]);
+      const episode = this.episodes.find((e) => e.uuid === m[1]);
       if (!episode) return json(404, { detail: `node ${m[1]} not found` });
       // As the real server: the episode node only; its facts stay.
       this.episodes = this.episodes.filter((e) => e !== episode);

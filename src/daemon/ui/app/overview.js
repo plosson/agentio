@@ -38,7 +38,8 @@ function profileItem(r) {
   const st = effectiveStatus(r, state.results);
   const sw = statusWord(st.status, isSession(r.service));
   // A result that just came in pops once; a later redraw shows it still.
-  const popped = state.ui.popped || (state.ui.popped = new Set());
+  state.ui.popped ||= new Set();
+  const popped = state.ui.popped;
   const mark = `${refOf(r)}@${st.at}`;
   const pop = st.at !== undefined && st.status !== 'testing' && !popped.has(mark);
   if (pop) popped.add(mark);

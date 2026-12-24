@@ -1,20 +1,21 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { MODEL_SCRIPT } from '../../../src/daemon/ui/assets';
 
 // Runs settings.js (as the page gets it) with stubbed browser globals and a scripted core.
 
-const IN_APP = readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/core.js'), 'utf8').match(/function inApp\(\) \{[^}]*\}/)![0];
+const IN_APP = required(readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/core.js'), 'utf8').match(/function inApp\(\) \{[^}]*\}/))[0];
 const SETTINGS = readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/settings.js'), 'utf8');
 const GUIDANCE = /^Nothing was added\. .*“Use a different passkey”.*turn off its passkey saving for this site\.$/;
 
-function setup(ceremonies: Array<any>, replies: Record<string, any> = {}, window: Record<string, unknown> = { PublicKeyCredential: {} }, passkeys: Array<any> = []) {
+function setup(ceremonies: unknown[], replies: Record<string, unknown> = {}, window: Record<string, unknown> = { PublicKeyCredential: {} }, passkeys: unknown[] = []) {
   const err = { textContent: '', hidden: true };
   const button = { textContent: 'Add a passkey', disabled: false };
-  const els: Record<string, any> = { 'passkey-error': err, 'passkey-add': button };
+  const els: Record<string, Record<string, unknown>> = { 'passkey-error': err, 'passkey-add': button };
   const seen: string[] = [];
-  const prompts: Array<[string, any]> = [];
+  const prompts: Array<[string, unknown]> = [];
   const toasts: string[] = [];
   let renders = 0;
   const names = ['document', 'window', 'location', 'navigator', 'state', 'api', 'passkeyCeremony', 'isIpHost', 'currentRoute', 'toast', 'render', 'listItem', 'pageHead'];
@@ -27,7 +28,7 @@ function setup(ceremonies: Array<any>, replies: Record<string, any> = {}, window
     { userAgent: '' },
     { passkeys: { passkeys, notify: null }, rows: [] },
     api,
-    async (kind: string, options: any) => { prompts.push([kind, options]); return ceremonies.shift(); },
+    async (kind: string, options: unknown) => { prompts.push([kind, options]); return ceremonies.shift(); },
     () => false,
     () => ({ view: 'settings' }),
     (text: string) => toasts.push(text),
@@ -73,7 +74,7 @@ describe('settings: passkey enrolment guidance', () => {
       '/ui/api/passkeys/register/verify': { ok: true, body: { passkey: { id: 'x', name: 'Mac', createdAt: 't', lastUsedAt: null } } },
     });
     await s.SUBMITS['add-passkey'](form);
-    expect(s.prompts.map(([kind]: [string, any]) => kind)).toEqual(['create']);
+    expect(s.prompts.map(([kind]: [string, unknown]) => kind)).toEqual(['create']);
     expect(s.seen).toEqual(['/ui/api/passkeys/register/options', '/ui/api/passkeys/register/verify']);
     expect(s.toasts).toEqual(['Passkey “Mac” added']);
     expect(s.renders).toBe(1);
@@ -128,7 +129,7 @@ describe('settings: passkey enrolment guidance', () => {
   // The three hub steps, each with what reaching it takes and the path that must not follow.
   const twoPrompt = { '/ui/api/passkeys/register/verify': { ok: true, body: { options: { challenge: 'AQ' } } } };
   const steps = [
-    { path: '/ui/api/passkeys/register/options', ceremonies: [] as any[], replies: {}, prompts: 0 },
+    { path: '/ui/api/passkeys/register/options', ceremonies: [] as unknown[], replies: {}, prompts: 0 },
     { path: '/ui/api/passkeys/register/verify', ceremonies: [{ credential: { id: 'x' } }], replies: {}, prompts: 1 },
     { path: '/ui/api/passkeys/register/finish', ceremonies: [{ credential: { id: 'x' } }, { credential: { id: 'x' } }], replies: twoPrompt, prompts: 2 },
   ];

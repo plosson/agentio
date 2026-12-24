@@ -1,12 +1,13 @@
+import { required } from '../../utils/required';
 /**
  * `agentio kite canvas …`: canvases over Kite's HTTP API. Reads print the
  * version they saw; every change is one batch of operations against a
  * version, and a 409 says which version to read and resend against.
  */
 
-import { Command } from 'commander';
-import { readFile, stat, writeFile } from 'fs/promises';
-import { extname, join, resolve } from 'path';
+import type { Command } from 'commander';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { extname, join, resolve } from 'node:path';
 import { addExamples } from '../../utils/command-tree';
 import { CliError } from '../../utils/errors';
 import { writeJson } from '../../utils/output';
@@ -250,7 +251,7 @@ Needs Kite 1.6.0 or later.`,
       if ((file === undefined) === (options.ops === undefined)) {
         throw new CliError('INVALID_PARAMS', 'Give the operations as a file or with --ops, not both or neither');
       }
-      const parsed = parseOpsText(options.ops ?? (await readText(file!)), file ?? '--ops');
+      const parsed = parseOpsText(options.ops ?? (await readText(required(file))), file ?? '--ops');
       const baseVersion = optionalVersion(options.baseVersion) ?? parsed.baseVersion;
       if (baseVersion === undefined) {
         throw new CliError('INVALID_PARAMS', 'A batch needs the version it was planned against',

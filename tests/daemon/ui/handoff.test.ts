@@ -1,20 +1,21 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'fs';
-import { join } from 'path';
-import { MODEL_SCRIPT } from '../../../src/daemon/ui/assets';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { classicScript, MODEL_SCRIPT } from '../../../src/daemon/ui/assets';
 
 // Runs unlock.js and main.js (as the page gets them) with stubbed browser globals and a scripted core:
 // the passkey screen of the AgentIO app's sheet, the gate inside the app, and the boot that picks between them.
 
 const APP = join(import.meta.dir, '../../../src/daemon/ui/app');
-const UNLOCK = readFileSync(join(APP, 'unlock.js'), 'utf8');
-const IN_APP = readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/core.js'), 'utf8').match(/function inApp\(\) \{[^}]*\}/)![0];
+const UNLOCK = classicScript(readFileSync(join(APP, 'unlock.js'), 'utf8'));
+const IN_APP = required(readFileSync(join(import.meta.dir, '../../../src/daemon/ui/app/core.js'), 'utf8').match(/function inApp\(\) \{[^}]*\}/))[0];
 const MAIN = readFileSync(join(APP, 'main.js'), 'utf8');
 
-const CHALLENGE = 'A'.repeat(20) + '-_' + 'z9'.repeat(10) + 'Q';
+const CHALLENGE = `${'A'.repeat(20)}-_${'z9'.repeat(10)}Q`;
 const STATE = 'abcdefghij_-0123456789';
-const CODE = 'c'.repeat(42) + '_';
-const VERIFIER = 'v'.repeat(41) + '-0';
+const CODE = `${'c'.repeat(42)}_`;
+const VERIFIER = `${'v'.repeat(41)}-0`;
 const HASH = `#passkey-handoff?challenge=${CHALLENGE}&state=${STATE}`;
 const CALLBACK = `agentio-companion://passkey?code=${CODE}&state=${STATE}`;
 const CANCELLED = `agentio-companion://passkey?error=cancelled&state=${STATE}`;
@@ -24,30 +25,30 @@ const APP_FAILED = '✗ The AgentIO app could not sign in with a passkey.';
 const INVALID = 'This sign-in link is not valid. Close this window and try again.';
 const HEAD = '<div class="stacked"><svg class="vault" id="vault" aria-hidden="true" viewBox="0 0 1 1"></svg><span>agentio</span></div>';
 
-type Reply = { ok: boolean; status?: number; body?: any; error?: string; suggestion?: string; lost?: boolean };
+type Reply = { ok: boolean; status?: number; body?: unknown; error?: string; suggestion?: string; lost?: boolean };
 
 interface Options {
   hash?: string;
   hostname?: string;
   replies?: Record<string, Reply>;
-  ceremony?: any;
-  companion?: any;
+  ceremony?: unknown;
+  companion?: unknown;
   publicKeyCredential?: boolean;
   passphrase?: boolean;
 }
 
 function unlockPage(opts: Options = {}) {
-  const els: Record<string, any> = {
+  const els: Record<string, Record<string, unknown>> = {
     'unlock-error': { textContent: '', hidden: true },
     'passkey-btn': { textContent: 'Continue with passkey', disabled: false, hidden: true },
     'gate-dialog': { open: false },
   };
   if (opts.passphrase) els.passphrase = { value: '', removeAttribute() {}, setAttribute() {}, focus() {}, select() {} };
-  const posts: Array<{ path: string; body: any }> = [];
-  const prompts: Array<[string, any]> = [];
+  const posts: Array<{ path: string; body: unknown }> = [];
+  const prompts: Array<[string, unknown]> = [];
   const chrome: boolean[] = [];
-  const location: any = { hash: opts.hash ?? HASH, hostname: opts.hostname ?? 'hub.test', origin: 'https://hub.test' };
-  const window: any = { matchMedia: () => ({ matches: true }) };
+  const location: Record<string, unknown> = { hash: opts.hash ?? HASH, hostname: opts.hostname ?? 'hub.test', origin: 'https://hub.test' };
+  const window: Record<string, unknown> = { matchMedia: () => ({ matches: true }) };
   if (opts.publicKeyCredential !== false) window.PublicKeyCredential = {};
   if (opts.companion !== undefined) window.agentioCompanion = opts.companion;
   const replies: Record<string, Reply> = {
@@ -57,11 +58,11 @@ function unlockPage(opts: Options = {}) {
     '/ui/api/session': { ok: true, body: { authenticated: true, passkeys: true } },
     ...opts.replies,
   };
-  const api = async (path: string, init: any = {}) => {
+  const api = async (path: string, init: { body?: string } = {}) => {
     posts.push({ path, body: init.body === undefined ? undefined : JSON.parse(init.body) });
     return replies[path] ?? { ok: true, body: {} };
   };
-  const ceremony = async (kind: string, options: any) => { prompts.push([kind, options]); return opts.ceremony ?? { credential: CREDENTIAL }; };
+  const ceremony = async (kind: string, options: unknown) => { prompts.push([kind, options]); return opts.ceremony ?? { credential: CREDENTIAL }; };
   const main = { innerHTML: '' };
   const names = ['window', 'document', 'location', 'main', 'state', 'api', 'passkeyCeremony', 'isIpHost', 'showChrome', 'setTitle', 'loadAll', 'render', 'currentRoute', 'formOpen', 'VAULT_ICON'];
   const factory = new Function(...names, `${MODEL_SCRIPT}\n${IN_APP}\nconst $ = (id) => document.getElementById(id);\nconst ACTIONS = {}, SUBMITS = {};\n${UNLOCK}\nreturn { ACTIONS, showHandoff, offerPasskey, showUnlock };`);
@@ -162,7 +163,7 @@ describe('the passkey screen in the AgentIO app\'s sheet', () => {
   });
 
   test('a code from the hub that is not 43 characters of base64url never reaches a callback', async () => {
-    for (const body of [{}, { code: CODE.slice(1) }, { code: `${CODE.slice(9)}&state=x` }, { code: 42 }, { code: CODE + '#' }, null]) {
+    for (const body of [{}, { code: CODE.slice(1) }, { code: `${CODE.slice(9)}&state=x` }, { code: 42 }, { code: `${CODE}#` }, null]) {
       const page = unlockPage({ replies: { '/ui/api/passkeys/unlock': { ok: true, body } } });
       await click(page, 'passkey-handoff');
       expect([body, page.location.href]).toEqual([body, undefined]);

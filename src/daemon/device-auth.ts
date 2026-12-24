@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from 'crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { CliError } from '../utils/errors';
 import {
   createApiKey,

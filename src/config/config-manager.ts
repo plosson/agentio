@@ -1,6 +1,7 @@
-import { join } from 'path';
-import { mkdir } from 'fs/promises';
-import { existsSync } from 'fs';
+import { required } from '../utils/required';
+import { join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { loadVault, updateVault } from '../vault/vault';
 import { isRemoteMode, remoteDeleteMcpDefinition, remoteMcpDefinition, remoteMcpDefinitions, remoteProfiles, remoteSaveMcpDefinition } from '../auth/remote';
 import { configDir } from '../vault/pointer';
@@ -64,7 +65,8 @@ export async function saveMcpDefinition<T>(
     return result;
   }
   return updateConfig((config) => {
-    const all = (config.mcp ??= {});
+    config.mcp ??= {};
+    const all = config.mcp;
     const { entry, result } = build(all[cmd]);
     all[cmd] = entry;
     return result;
@@ -75,8 +77,8 @@ export async function saveMcpDefinition<T>(
 export async function removeMcpDefinition(cmd: string): Promise<void> {
   if (isRemoteMode()) return remoteDeleteMcpDefinition(cmd);
   await updateConfig((config) => {
-    if (!config.mcp?.[cmd]) throw new CliError('NOT_FOUND', 'No MCP command ' + cmd);
-    if ((config.profiles[cmd] ?? []).length > 0) throw new CliError('INVALID_PARAMS', cmd + ' still has profiles', 'Remove them first: agentio ' + cmd + ' profile remove --profile <name>');
+    if (!config.mcp?.[cmd]) throw new CliError('NOT_FOUND', `No MCP command ${cmd}`);
+    if ((config.profiles[cmd] ?? []).length > 0) throw new CliError('INVALID_PARAMS', `${cmd} still has profiles`, `Remove them first: agentio ${cmd} profile remove --profile <name>`);
     delete config.mcp[cmd];
   });
 }
@@ -165,7 +167,7 @@ export const MAX_DESCRIPTION_LENGTH = 300;
  */
 export function normalizeDescription(description: string): string | undefined {
   const trimmed = description.trim();
-  if (/[\x00-\x1f\x7f]/.test(trimmed)) {
+  if (/(?=\p{ASCII})\p{Cc}/u.test(trimmed)) {
     throw new CliError('INVALID_PARAMS', 'A profile description must be a single line', 'Remove line breaks and tabs');
   }
   if (trimmed.length > MAX_DESCRIPTION_LENGTH) {
@@ -235,9 +237,10 @@ export function putProfileEntry(
   options?: SetProfileOptions
 ): void {
   const existingIndex = findProfileIndex(config, service, profileName);
-  if (existingIndex === -1) (config.profiles[service] ??= []).push(profileEntry(profileName, options));
+  config.profiles[service] ??= [];
+  const serviceProfiles = config.profiles[service];
+  if (existingIndex === -1) serviceProfiles.push(profileEntry(profileName, options));
   else {
-    const serviceProfiles = config.profiles[service]!;
     let entry = withReadOnly(serviceProfiles[existingIndex], !!options?.readOnly);
     if (options?.description !== undefined) entry = withDescription(entry, options.description);
     serviceProfiles[existingIndex] = entry;
@@ -246,8 +249,8 @@ export function putProfileEntry(
 
 /** The entry at `index`, renamed in place, keeping every other field it carries. */
 export function renameProfileEntry(config: Config, service: ServiceName, index: number, to: string): void {
-  const entry = config.profiles[service]![index];
-  config.profiles[service]![index] = typeof entry === 'string' ? to : { ...entry, name: to };
+  const entry = required(config.profiles[service])[index];
+  required(config.profiles[service])[index] = typeof entry === 'string' ? to : { ...entry, name: to };
 }
 
 /** The `service/name` form a key's allow-list holds. */
@@ -311,7 +314,7 @@ export async function updateProfileEntry(
   return updateConfig((config) => {
     const index = findProfileIndex(config, service, profileName);
     if (index === -1) return false;
-    const serviceProfiles = config.profiles[service]!;
+    const serviceProfiles = required(config.profiles[service]);
     let entry = serviceProfiles[index];
     if (changes.readOnly !== undefined) entry = withReadOnly(entry, changes.readOnly);
     if (changes.description !== undefined) entry = withDescription(entry, changes.description);

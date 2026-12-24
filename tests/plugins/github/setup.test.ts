@@ -1,5 +1,6 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { dirname } from 'path';
+import { dirname } from 'node:path';
 import { githubProfileAdd } from '../../../src/plugins/github/commands';
 import githubPlugin from '../../../src/plugins/github';
 import { performGitHubOAuthFlow } from '../../../src/plugins/github/oauth';
@@ -57,7 +58,7 @@ describe('performGitHubOAuthFlow', () => {
     expect(url.host).toBe('github.com');
     expect(url.searchParams.get('scope')).toBe('repo');
     expect(url.searchParams.get('redirect_uri')).toBe(REDIRECT);
-    expect(url.searchParams.get('state')).toBe(seen[0].expectedState!);
+    expect(url.searchParams.get('state')).toBe(required(seen[0].expectedState));
     expect(url.searchParams.get('state')).toMatch(/^[0-9a-f]{32}$/);
   });
 
@@ -67,7 +68,7 @@ describe('performGitHubOAuthFlow', () => {
     expect(result.accessToken).toBe('new');
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe('https://github.com/login/oauth/access_token');
-    const body = JSON.parse(String(calls[0].init!.body));
+    const body = JSON.parse(String(required(calls[0].init).body));
     expect(body.redirect_uri).toBe(REDIRECT);
     expect(body.code).toBe('c');
   });
@@ -84,19 +85,19 @@ describe('GitHub setup and sign in again', () => {
   test('reauth does not read the existing token: credentials without it still give a fresh one', async () => {
     stubUser({ login: 'octo', email: null });
     const redacted = { username: 'x', email: null } as never;
-    const result = await githubPlugin.profile!.reauthenticate!(redacted, 'p', context({ access_token: 'new' }));
+    const result = await githubPlugin.profile.reauthenticate(redacted, 'p', context({ access_token: 'new' }));
     expect(result).toEqual({ accessToken: 'new', username: 'octo', email: null });
   });
 
   test('reauth replaces an old token and the user', async () => {
     stubUser({ login: 'octo', email: null });
-    const result = await githubPlugin.profile!.reauthenticate!({ accessToken: 'old', username: 'x', email: null }, 'p', context({ access_token: 'new' }));
+    const result = await githubPlugin.profile.reauthenticate({ accessToken: 'old', username: 'x', email: null }, 'p', context({ access_token: 'new' }));
     expect(result).toEqual({ accessToken: 'new', username: 'octo', email: null });
   });
 
   test('a refused code stops before any user lookup', async () => {
     globalThis.fetch = (async () => { throw new Error('GitHub API must not be called'); }) as unknown as typeof fetch;
-    await expect(githubPlugin.profile!.reauthenticate!(null, 'p', context({ error: 'bad_verification_code' }))).rejects.toMatchObject({ code: 'AUTH_FAILED' });
+    await expect(githubPlugin.profile.reauthenticate(null, 'p', context({ error: 'bad_verification_code' }))).rejects.toMatchObject({ code: 'AUTH_FAILED' });
   });
 });
 
@@ -107,7 +108,7 @@ describe('github profile add', () => {
     const url = new URL((await run.printed(/visit:\n(\S+)/))[1]);
     expect(url.host).toBe('github.com');
     expect(url.pathname).toBe('/login/oauth/authorize');
-    const redirect = url.searchParams.get('redirect_uri')!;
+    const redirect = required(url.searchParams.get('redirect_uri'));
     expect((await fetch(`${redirect}?error=access_denied`)).status).toBe(200);
     const res = await run.finish();
     expect(res.exitCode).toBe(2);

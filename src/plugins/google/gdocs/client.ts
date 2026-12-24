@@ -1,4 +1,5 @@
-import { Readable } from 'stream';
+import { required } from '../../../utils/required';
+import { Readable } from 'node:stream';
 import { drive, type drive_v3 } from '@googleapis/drive';
 import { docs, type docs_v1 } from '@googleapis/docs';
 import { OAuth2Client } from 'google-auth-library';
@@ -15,8 +16,8 @@ export class GDocsClient implements ServiceClient {
   constructor(credentials: GDocsCredentials) {
     this.credentials = credentials;
     const auth = this.createOAuthClient();
-    this.drive = drive({ version: 'v3', auth: auth as any });
-    this.docsApi = docs({ version: 'v1', auth: auth as any });
+    this.drive = drive({ version: 'v3', auth: auth });
+    this.docsApi = docs({ version: 'v1', auth: auth });
   }
 
   async validate(): Promise<ValidationResult> {
@@ -78,7 +79,7 @@ export class GDocsClient implements ServiceClient {
       });
 
       return {
-        id: response.data.id!,
+        id: required(response.data.id, 'ID in Google response'),
         title: response.data.name || title,
         webViewLink: response.data.webViewLink || `https://docs.google.com/document/d/${response.data.id}`,
       };
@@ -132,7 +133,7 @@ export class GDocsClient implements ServiceClient {
       });
 
       return {
-        id: response.data.id!,
+        id: required(response.data.id, 'ID in Google response'),
         title: response.data.name || '',
         webViewLink: response.data.webViewLink || `https://docs.google.com/document/d/${response.data.id}`,
       };
@@ -230,7 +231,7 @@ export class GDocsClient implements ServiceClient {
 
       const files = response.data.files || [];
       return files.map((file) => ({
-        id: file.id!,
+        id: required(file.id, 'ID in Google response'),
         title: file.name || 'Untitled',
         owner: file.owners?.[0]?.displayName || file.owners?.[0]?.emailAddress || undefined,
         createdTime: file.createdTime || undefined,

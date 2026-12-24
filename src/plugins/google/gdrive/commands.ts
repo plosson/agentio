@@ -1,5 +1,5 @@
-import { Command } from 'commander';
-import { createGoogleAuth, fetchGoogleUserEmail } from '../token-manager';
+import type { Command } from 'commander';
+import { fetchGoogleUserEmail } from '../token-manager';
 import { createProfileCommands } from '../../../utils/profile-commands';
 import { addProfileWithSetup } from '../../profile-host';
 import { createClientGetter } from '../../../utils/client-factory';
@@ -17,7 +17,7 @@ import { parseShortcutCsv, type ShortcutItem } from './shortcut';
 import { readStdinRaw } from '../../../utils/stdin';
 import { addJsonOption, writeJson } from '../../../utils/output';
 import { fileJson, parseMaxDepth, parseTextFields, TEXT_FIELDS } from './recursive';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 
 export const GDRIVE_ACCESS_INPUT: InputSpec = {
   label: 'Access', kind: 'choice', default: 'readonly',
@@ -750,9 +750,10 @@ export async function resolveMoveItems(
     if (!items.length) throw new CliError('INVALID_PARAMS', 'The batch input holds no moves');
     return items;
   }
-  if (options.to) {
+  const dest = options.to;
+  if (dest) {
     if (!ids.length) throw new CliError('INVALID_PARAMS', 'Give at least one file ID to move with --to');
-    return ids.map((fileId) => ({ fileId, dest: options.to! }));
+    return ids.map((fileId) => ({ fileId, dest }));
   }
   if (ids.length === 2) return [{ fileId: ids[0], dest: ids[1] }];
   throw new CliError(

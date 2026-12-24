@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'fs';
-import { join, dirname } from 'path';
+import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { assertTestWritable, configDir } from './pointer';
 import { writePrivateFile } from './private-file';
 import { keychainWithFileFallback, macKeychain } from './keychain';
@@ -98,7 +98,7 @@ export function memoryOnlyProvider(): PassphraseProvider {
  */
 function defaultProvider(): PassphraseProvider {
   const test = process.env.AGENTIO_PASSPHRASE_STORE;
-  if (test && test.startsWith('memory:')) {
+  if (test?.startsWith('memory:')) {
     return memoryFileProvider(test.slice('memory:'.length));
   }
   if (process.platform === 'darwin' && process.env.NODE_ENV !== 'test') {

@@ -1,3 +1,5 @@
+type ListParams = { q: string; fields: string; [key: string]: unknown };
+import { required } from '../../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import {
   childQuery,
@@ -32,7 +34,7 @@ function fakeDrive(nodes: Node[], pageSize = 1000) {
   const calls: { q: string; pageToken?: string; fields: string }[] = [];
   const listPage: ListPage = async (q, pageToken, fields) => {
     calls.push({ q, pageToken, fields });
-    const parent = q.match(/^'((?:[^'\\]|\\.)+)' in parents/)![1].replace(/\\'/g, "'");
+    const parent = required(q.match(/^'((?:[^'\\]|\\.)+)' in parents/))[1].replace(/\\'/g, "'");
     let hits = nodes.filter((n) => n.parent === parent);
     if (q.includes('trashed = false')) hits = hits.filter((n) => !n.trashed);
     if (q.includes(`mimeType = '${FOLDER_MIME}' or mimeType = '${SHORTCUT_MIME}'`)) hits = hits.filter((n) => n.mimeType === FOLDER_MIME || n.mimeType === SHORTCUT_MIME);
@@ -124,7 +126,7 @@ describe('walkFolder', () => {
     const folderOnly = res.calls.filter((c) => c.q.includes(`mimeType = '${FOLDER_MIME}' or`));
     expect(folderOnly.length).toBe(4);
     expect(folderOnly[0].fields).not.toContain('md5Checksum');
-    expect(res.calls.find((c) => c.q.includes('application/pdf'))!.fields).toContain('md5Checksum');
+    expect(required(res.calls.find((c) => c.q.includes('application/pdf'))).fields).toContain('md5Checksum');
   });
 
   test('--trash includes trashed items', async () => {
@@ -173,26 +175,28 @@ describe('client', () => {
 
   test('list asks for md5Checksum with 1000-item pages and maps it', async () => {
     const client = new GDriveClient(CREDS);
-    let params: any;
-    (client as any).drive.files.list = async (p: any) => {
+    let params: ListParams | undefined;
+    const list = async (p: ListParams) => {
       params = p;
       return { data: { files: [{ id: 'a', name: 'a.pdf', mimeType: 'application/pdf', size: '1234', md5Checksum: 'ff', modifiedTime: 'T' }, { id: 'd', name: 'Doc', mimeType: 'application/vnd.google-apps.document' }] } };
     };
+    Object.assign(client, { drive: { files: { list } } });
     const files = await client.list({ limit: 5000 });
-    expect(params.pageSize).toBe(1000);
-    expect(params.fields).toContain('md5Checksum');
+    expect(params?.pageSize).toBe(1000);
+    expect(params?.fields).toContain('md5Checksum');
     expect(files[0]).toMatchObject({ size: 1234, md5Checksum: 'ff', modifiedTime: 'T' });
     expect(files[1].md5Checksum).toBeUndefined();
   });
 
   test('listRecursive walks with supportsAllDrives and folder,name order', async () => {
     const client = new GDriveClient(CREDS);
-    const seen: any[] = [];
-    (client as any).drive.files.list = async (p: any) => {
+    const seen: ListParams[] = [];
+    const list = async (p: ListParams) => {
       seen.push(p);
       if (p.q.startsWith("'root' in parents")) return { data: { files: [{ id: 'F', name: 'Folder', mimeType: FOLDER_MIME }] } };
       return { data: { files: [{ id: 'x', name: 'x.bin', mimeType: 'application/octet-stream', md5Checksum: '00' }] } };
     };
+    Object.assign(client, { drive: { files: { list } } });
     const { files } = await client.listRecursive({});
     expect(files.map((f) => [f.path, f.depth, f.md5Checksum])).toEqual([['Folder', 1, undefined], ['Folder/x.bin', 2, '00']]);
     expect(seen[0]).toMatchObject({ supportsAllDrives: true, includeItemsFromAllDrives: true, orderBy: 'folder,name', pageSize: 1000 });

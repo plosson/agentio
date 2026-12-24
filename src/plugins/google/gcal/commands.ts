@@ -1,5 +1,4 @@
-import { Command } from 'commander';
-import { calendar } from '@googleapis/calendar';
+import type { Command } from 'commander';
 import { getValidTokens } from '../profile-tokens';
 import { createGoogleAuth } from '../token-manager';
 import { createProfileCommands } from '../../../utils/profile-commands';
@@ -38,7 +37,7 @@ function parseTimeRange(options: { from?: string; to?: string; today?: boolean; 
     timeMax = end.toISOString();
   } else if (options.days) {
     const days = parseInt(options.days, 10);
-    if (!isNaN(days) && days > 0) {
+    if (!Number.isNaN(days) && days > 0) {
       timeMin = now.toISOString();
       const end = new Date(now);
       end.setDate(end.getDate() + days);

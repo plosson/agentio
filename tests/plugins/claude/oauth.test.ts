@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   buildAuthorizeUrl, CLAUDE_CODE_CLIENT_ID, CLAUDE_TOKEN_URL, credentialsFromTokens, exchangeCode, MANUAL_REDIRECT_URI,
@@ -129,7 +130,7 @@ describe('signInWithClaude', () => {
       } as unknown as SetupContext,
     };
   }
-  const stateOf = (url: string) => new URL(url).searchParams.get('state')!;
+  const stateOf = (url: string) => required(new URL(url).searchParams.get('state'));
 
   test('the pasted code is exchanged with the verifier whose challenge was sent', async () => {
     auth.answer({ status: 200, body: { access_token: ACCESS, refresh_token: 'r1', expires_in: 3600 } });
@@ -140,7 +141,7 @@ describe('signInWithClaude', () => {
     expect(credentials).toMatchObject({ kind: 'account', token: ACCESS, refreshToken: 'r1', model: 'opus' });
     const body = auth.log[0].body as Record<string, string>;
     const challenge = new Bun.CryptoHasher('sha256').update(body.code_verifier).digest('base64url');
-    expect(challenge).toBe(new URL(sent).searchParams.get('code_challenge')!);
+    expect(challenge).toBe(required(new URL(sent).searchParams.get('code_challenge')));
     expect(body.state).toBe(stateOf(sent));
   });
 

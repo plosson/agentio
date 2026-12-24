@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { searchQuery, SlackApiError, SlackClient, slackTs, threadTsFromPermalink } from '../../../src/plugins/slack/client';
 import { caught, FakeSlack, fakeChannel, TOKEN, tsAt } from './fake-slack';
@@ -14,7 +15,7 @@ afterEach(() => fake.stop());
 
 const range = (since: string, until: string) => ({ since: new Date(since), until: new Date(until) });
 const methods = () => fake.log.map((c) => c.url.replace('https://slack.com/api/', ''));
-const general = () => fake.channels.find((c) => c.id === 'C0GENERAL')!;
+const general = () => required(fake.channels.find((c) => c.id === 'C0GENERAL'));
 
 describe('slackTs and searchQuery', () => {
   test('slackTs keeps the milliseconds, with six decimals', () => {
@@ -152,7 +153,7 @@ describe('replies and threadParent', () => {
   test('threadParent reads one message only', async () => {
     const got = await client.threadParent('C0GENERAL', parent);
     expect(got?.text).toBe('logo v2');
-    expect(fake.log.at(-1)!.params.limit).toBe('1');
+    expect(required(fake.log.at(-1)).params.limit).toBe('1');
   });
 
   test('a deleted parent is thread_not_found, kept as Slack\'s code', async () => {

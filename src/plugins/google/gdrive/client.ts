@@ -1,6 +1,7 @@
-import { writeFile, stat } from 'fs/promises';
-import { createReadStream } from 'fs';
-import { basename } from 'path';
+import { required } from '../../../utils/required';
+import { writeFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { basename } from 'node:path';
 import { drive, type drive_v3 } from '@googleapis/drive';
 import { OAuth2Client } from 'google-auth-library';
 import { CliError, httpStatusToErrorCode, type ErrorCode } from '../../../utils/errors';
@@ -100,6 +101,22 @@ const EXT_TO_MIME: Record<string, string> = {
   '.odp': 'application/vnd.oasis.opendocument.presentation',
 };
 
+export function extractFileId(fileIdOrUrl: string): string {
+  const patterns = [
+    /\/file\/d\/([a-zA-Z0-9_-]+)/,
+    /\/(?:document|spreadsheets|presentation|drawings|forms)\/d\/([a-zA-Z0-9_-]+)/,
+    /\/folders\/([a-zA-Z0-9_-]+)/,
+    /id=([a-zA-Z0-9_-]+)/,
+  ];
+
+  for (const pattern of patterns) {
+    const match = fileIdOrUrl.match(pattern);
+    if (match) return match[1];
+  }
+
+  return fileIdOrUrl;
+}
+
 export class GDriveClient implements ServiceClient {
   private credentials: GDriveCredentials;
   private auth: OAuth2Client;
@@ -108,7 +125,7 @@ export class GDriveClient implements ServiceClient {
   constructor(credentials: GDriveCredentials) {
     this.credentials = credentials;
     this.auth = this.createOAuthClient();
-    this.drive = drive({ version: 'v3', auth: this.auth as any });
+    this.drive = drive({ version: 'v3', auth: this.auth });
   }
 
   async validate(): Promise<ValidationResult> {
@@ -172,7 +189,7 @@ export class GDriveClient implements ServiceClient {
    * path and depth. See walkFolder for cycles, shortcuts and --query.
    */
   async listRecursive(options: GDriveRecursiveOptions = {}, onFile?: (file: GDriveFile) => void): Promise<{ files: GDriveFile[]; truncated: boolean; folders: number }> {
-    const startId = options.folderId ? this.extractFileId(options.folderId) : 'root';
+    const startId = options.folderId ? extractFileId(options.folderId) : 'root';
     const orderBy = options.orderBy || 'folder,name';
     const files: GDriveFile[] = [];
     try {
@@ -228,7 +245,7 @@ export class GDriveClient implements ServiceClient {
   }
 
   async get(fileIdOrUrl: string): Promise<GDriveFile> {
-    const fileId = this.extractFileId(fileIdOrUrl);
+    const fileId = extractFileId(fileIdOrUrl);
 
     try {
       const response = await this.drive.files.get({
@@ -267,7 +284,7 @@ export class GDriveClient implements ServiceClient {
 
   async download(options: GDriveDownloadOptions): Promise<GDriveDownloadResult> {
     const { fileIdOrUrl, outputPath, exportFormat } = options;
-    const fileId = this.extractFileId(fileIdOrUrl);
+    const fileId = extractFileId(fileIdOrUrl);
 
     try {
       const file = await this.get(fileId);
@@ -345,7 +362,7 @@ export class GDriveClient implements ServiceClient {
     const { filePath, name, folderId, mimeType, convert } = options;
 
     try {
-      const { extname } = await import('path');
+      const { extname } = await import('node:path');
       const fileStats = await stat(filePath);
       const fileName = name || basename(filePath);
       const ext = extname(filePath).toLowerCase();
@@ -388,7 +405,7 @@ export class GDriveClient implements ServiceClient {
       });
 
       return {
-        id: response.data.id!,
+        id: required(response.data.id, 'ID in Google response'),
         name: response.data.name || fileName,
         mimeType: response.data.mimeType || sourceMimeType,
         size: fileStats.size,
@@ -403,7 +420,7 @@ export class GDriveClient implements ServiceClient {
   async copy(options: GDriveCopyOptions): Promise<GDriveCopyResult> {
     this.assertWriteAccess();
 
-    const fileId = this.extractFileId(options.fileIdOrUrl);
+    const fileId = extractFileId(options.fileIdOrUrl);
 
     const requestBody: { name?: string; parents?: string[] } = {};
     if (options.name) requestBody.name = options.name;
@@ -418,7 +435,7 @@ export class GDriveClient implements ServiceClient {
       });
 
       return {
-        id: response.data.id!,
+        id: required(response.data.id, 'ID in Google response'),
         name: response.data.name || 'Untitled',
         mimeType: response.data.mimeType || 'application/octet-stream',
         parents: response.data.parents || undefined,
@@ -430,7 +447,7 @@ export class GDriveClient implements ServiceClient {
   }
 
   async trash(fileIdOrUrl: string): Promise<GDriveFile> {
-    const fileId = this.extractFileId(fileIdOrUrl);
+    const fileId = extractFileId(fileIdOrUrl);
 
     try {
       const response = await this.drive.files.update({
@@ -448,7 +465,7 @@ export class GDriveClient implements ServiceClient {
 
   async rename(fileIdOrUrl: string, name: string): Promise<GDriveFile> {
     this.assertWriteAccess();
-    const fileId = this.extractFileId(fileIdOrUrl);
+    const fileId = extractFileId(fileIdOrUrl);
 
     try {
       const response = await this.drive.files.update({
@@ -466,8 +483,8 @@ export class GDriveClient implements ServiceClient {
 
   async move(fileIdOrUrl: string, folderIdOrUrl: string): Promise<GDriveFile> {
     this.assertWriteAccess();
-    const fileId = this.extractFileId(fileIdOrUrl);
-    const folderId = this.extractFileId(folderIdOrUrl);
+    const fileId = extractFileId(fileIdOrUrl);
+    const folderId = extractFileId(folderIdOrUrl);
 
     try {
       const current = await this.drive.files.get({
@@ -497,7 +514,7 @@ export class GDriveClient implements ServiceClient {
    */
   async moveMany(items: MoveItem[], options: BatchMoveOptions = {}): Promise<{ results: MoveResult[]; summary: MoveSummary }> {
     if (!options.dryRun) this.assertWriteAccess();
-    const normalized = items.map((item) => ({ fileId: this.extractFileId(item.fileId), dest: this.extractFileId(item.dest) }));
+    const normalized = items.map((item) => ({ fileId: extractFileId(item.fileId), dest: extractFileId(item.dest) }));
     return batchMove(normalized, this.batchDeps(), options);
   }
 
@@ -507,7 +524,7 @@ export class GDriveClient implements ServiceClient {
    */
   async createShortcuts(items: ShortcutItem[], options: BatchShortcutOptions = {}): Promise<{ results: ShortcutResult[]; summary: ShortcutSummary }> {
     if (!options.dryRun) this.assertWriteAccess();
-    const normalized = items.map((item) => ({ ...item, targetId: this.extractFileId(item.targetId), parent: this.extractFileId(item.parent) }));
+    const normalized = items.map((item) => ({ ...item, targetId: extractFileId(item.targetId), parent: extractFileId(item.parent) }));
     return batchShortcut(normalized, this.batchDeps(), options);
   }
 
@@ -531,7 +548,7 @@ export class GDriveClient implements ServiceClient {
     };
 
     if (parentIdOrUrl) {
-      requestBody.parents = [this.extractFileId(parentIdOrUrl)];
+      requestBody.parents = [extractFileId(parentIdOrUrl)];
     }
 
     try {
@@ -548,7 +565,7 @@ export class GDriveClient implements ServiceClient {
   }
 
   async permissions(fileIdOrUrl: string): Promise<GDrivePermission[]> {
-    const fileId = this.extractFileId(fileIdOrUrl);
+    const fileId = extractFileId(fileIdOrUrl);
 
     try {
       const response = await this.drive.permissions.list({
@@ -558,7 +575,7 @@ export class GDriveClient implements ServiceClient {
       });
 
       return (response.data.permissions || []).map((p) => ({
-        id: p.id!,
+        id: required(p.id, 'ID in Google response'),
         type: p.type as GDrivePermission['type'],
         role: p.role as GDrivePermission['role'],
         emailAddress: p.emailAddress || undefined,
@@ -572,7 +589,7 @@ export class GDriveClient implements ServiceClient {
   }
 
   async share(fileIdOrUrl: string, options: GDriveShareOptions): Promise<GDriveShareResult> {
-    const fileId = this.extractFileId(fileIdOrUrl);
+    const fileId = extractFileId(fileIdOrUrl);
     const role = options.role || 'reader';
 
     // Google only accepts allowFileDiscovery on type=anyone (and rejects it for
@@ -598,7 +615,7 @@ export class GDriveClient implements ServiceClient {
       });
 
       return {
-        permissionId: response.data.id!,
+        permissionId: required(response.data.id, 'ID in Google response'),
         type: response.data.type as GDriveShareResult['type'],
         role: response.data.role as GDriveShareResult['role'],
         emailAddress: response.data.emailAddress || undefined,
@@ -610,7 +627,7 @@ export class GDriveClient implements ServiceClient {
   }
 
   async unshare(fileIdOrUrl: string, permissionId: string): Promise<void> {
-    const fileId = this.extractFileId(fileIdOrUrl);
+    const fileId = extractFileId(fileIdOrUrl);
 
     try {
       await this.drive.permissions.delete({
@@ -634,22 +651,6 @@ export class GDriveClient implements ServiceClient {
     }
   }
 
-  private extractFileId(fileIdOrUrl: string): string {
-    const patterns = [
-      /\/file\/d\/([a-zA-Z0-9_-]+)/,
-      /\/(?:document|spreadsheets|presentation|drawings|forms)\/d\/([a-zA-Z0-9_-]+)/,
-      /\/folders\/([a-zA-Z0-9_-]+)/,
-      /id=([a-zA-Z0-9_-]+)/,
-    ];
-
-    for (const pattern of patterns) {
-      const match = fileIdOrUrl.match(pattern);
-      if (match) return match[1];
-    }
-
-    return fileIdOrUrl;
-  }
-
   private createOAuthClient() {
     const oauth2Client = new OAuth2Client(
       GOOGLE_OAUTH_CONFIG.clientId,
@@ -667,7 +668,7 @@ export class GDriveClient implements ServiceClient {
 
   private parseFile(file: drive_v3.Schema$File): GDriveFile {
     return {
-      id: file.id!,
+      id: required(file.id, 'ID in Google response'),
       name: file.name || 'Untitled',
       mimeType: file.mimeType || 'application/octet-stream',
       size: file.size ? parseInt(file.size, 10) : undefined,

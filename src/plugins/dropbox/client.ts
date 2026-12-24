@@ -1,5 +1,5 @@
-import { readFile, writeFile, stat, open } from 'fs/promises';
-import { basename } from 'path';
+import { readFile, writeFile, stat, open } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { CliError, httpStatusToErrorCode, type ErrorCode } from '../../utils/errors';
 import { normalizeDropboxPath } from './types';
 import type { ServiceClient, ValidationResult } from '../../types/service';

@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
 import { CliError } from '../../utils/errors';
 import type { OptionSpec } from '../../plugin-sdk';
 import type { JsonSchema } from './types';
@@ -34,8 +34,8 @@ export function bindFlags(schema: JsonSchema): FlagBinding[] {
   const bindings: FlagBinding[] = [];
   for (const [property, sub] of Object.entries(schema.properties ?? {})) {
     let flag = kebab(property);
-    if (RESERVED_FLAGS.has(flag) || flag.startsWith('no-')) flag = 'arg-' + flag;
-    while (seen.has(flag)) flag = 'arg-' + flag;
+    if (RESERVED_FLAGS.has(flag) || flag.startsWith('no-')) flag = `arg-${flag}`;
+    while (seen.has(flag)) flag = `arg-${flag}`;
     seen.add(flag);
     bindings.push({ property, flag, key: camel(flag), schema: sub ?? {}, required: required.has(property) });
   }
@@ -47,7 +47,7 @@ function describe(binding: FlagBinding): string {
   const parts: string[] = [];
   if (s.description) parts.push(String(s.description).split('\n')[0].trim());
   const type = typeOf(s);
-  if (s.enum) parts.push('one of: ' + s.enum.map(String).join(', '));
+  if (s.enum) parts.push(`one of: ${s.enum.map(String).join(', ')}`);
   else if (type === 'array') parts.push('repeatable, or a JSON array');
   else if (type === 'object' || type === 'json') parts.push('JSON or @file');
   if (binding.required) parts.push('required');
@@ -57,7 +57,7 @@ function describe(binding: FlagBinding): string {
 export function optionSpecs(bindings: FlagBinding[]): OptionSpec[] {
   return bindings.map((binding) => {
     const type = typeOf(binding.schema);
-    const syntax = type === 'boolean' ? '--' + binding.flag + ' [bool]' : type === 'array' ? '--' + binding.flag + ' <value...>' : '--' + binding.flag + ' <value>';
+    const syntax = type === 'boolean' ? `--${binding.flag} [bool]` : type === 'array' ? `--${binding.flag} <value...>` : `--${binding.flag} <value>`;
     return { flags: syntax, description: describe(binding) };
   });
 }
@@ -67,7 +67,7 @@ function readJson(raw: string, what: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    throw new CliError('INVALID_PARAMS', 'Invalid JSON for ' + what);
+    throw new CliError('INVALID_PARAMS', `Invalid JSON for ${what}`);
   }
 }
 
@@ -77,7 +77,7 @@ function convert(value: unknown, schema: JsonSchema, what: string): unknown {
     if (value === true || value === undefined) return true;
     if (value === 'true' || value === '1') return true;
     if (value === 'false' || value === '0') return false;
-    throw new CliError('INVALID_PARAMS', what + ' must be true or false');
+    throw new CliError('INVALID_PARAMS', `${what} must be true or false`);
   }
   if (type === 'array') {
     const values = Array.isArray(value) ? value : [value];
@@ -86,13 +86,13 @@ function convert(value: unknown, schema: JsonSchema, what: string): unknown {
   }
   if (type === 'number' || type === 'integer') {
     const n = Number(value);
-    if (!Number.isFinite(n) || (type === 'integer' && !Number.isInteger(n))) throw new CliError('INVALID_PARAMS', what + ' must be ' + (type === 'integer' ? 'an integer' : 'a number'));
-    if (schema.enum && !schema.enum.includes(n)) throw new CliError('INVALID_PARAMS', what + ' must be one of ' + schema.enum.join(', '));
+    if (!Number.isFinite(n) || (type === 'integer' && !Number.isInteger(n))) throw new CliError('INVALID_PARAMS', `${what} must be ${type === 'integer' ? 'an integer' : 'a number'}`);
+    if (schema.enum && !schema.enum.includes(n)) throw new CliError('INVALID_PARAMS', `${what} must be one of ${schema.enum.join(', ')}`);
     return n;
   }
   if (type === 'object' || type === 'json') return readJson(String(value), what);
   const text = String(value);
-  if (schema.enum && !schema.enum.map(String).includes(text)) throw new CliError('INVALID_PARAMS', what + ' must be one of ' + schema.enum.join(', '));
+  if (schema.enum && !schema.enum.map(String).includes(text)) throw new CliError('INVALID_PARAMS', `${what} must be one of ${schema.enum.join(', ')}`);
   return text;
 }
 
@@ -106,9 +106,9 @@ export function toolArguments(bindings: FlagBinding[], options: Record<string, u
   }
   for (const binding of bindings) {
     if (options[binding.key] === undefined) continue;
-    args[binding.property] = convert(options[binding.key], binding.schema, '--' + binding.flag);
+    args[binding.property] = convert(options[binding.key], binding.schema, `--${binding.flag}`);
   }
   const missing = bindings.filter((binding) => binding.required && args[binding.property] === undefined);
-  if (missing.length > 0) throw new CliError('INVALID_PARAMS', 'Missing required ' + missing.map((b) => '--' + b.flag).join(', '));
+  if (missing.length > 0) throw new CliError('INVALID_PARAMS', `Missing required ${missing.map((b) => `--${b.flag}`).join(', ')}`);
   return args;
 }

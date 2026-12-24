@@ -1,4 +1,4 @@
-import { hostname } from 'os';
+import { hostname } from 'node:os';
 import { CliError } from '../utils/errors';
 import { sleep } from '../utils/batch';
 import { validateHubUrl, type ApiKeyView } from './api-keys';

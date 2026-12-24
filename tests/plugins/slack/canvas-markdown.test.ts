@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { htmlToCanvasMarkdown } from '../../../src/plugins/slack/canvas-markdown';
 
 const FIXTURE = readFileSync(join(import.meta.dir, 'fixtures', 'canvas.html'), 'utf-8');

@@ -15,7 +15,7 @@ export function printConfluenceSpaceList(spaces: ConfluenceSpace[]): void {
     console.log(`    Type: ${space.type} | Status: ${space.status}`);
     if (space.description) {
       const desc = space.description.length > 100
-        ? space.description.slice(0, 100) + '...'
+        ? `${space.description.slice(0, 100)}...`
         : space.description;
       console.log(`    > ${desc}`);
     }
@@ -68,7 +68,7 @@ export function printConfluenceCommentList(comments: ConfluenceComment[]): void 
   for (const c of comments) {
     console.log(`[${c.id}] v${c.version} ${c.createdAt}`);
     if (c.authorId) console.log(`    Author: ${c.authorId}`);
-    const preview = c.body.length > 200 ? c.body.slice(0, 200) + '...' : c.body;
+    const preview = c.body.length > 200 ? `${c.body.slice(0, 200)}...` : c.body;
     console.log(`    > ${preview}`);
     console.log('');
   }
@@ -88,7 +88,7 @@ export function printConfluenceSearchResults(results: ConfluenceSearchResult[]):
     if (r.lastModified) console.log(`    Modified: ${r.lastModified}`);
     if (r.url) console.log(`    Link: ${r.url}`);
     if (r.excerpt) {
-      const snippet = r.excerpt.length > 150 ? r.excerpt.slice(0, 150) + '...' : r.excerpt;
+      const snippet = r.excerpt.length > 150 ? `${r.excerpt.slice(0, 150)}...` : r.excerpt;
       console.log(`    > ${snippet}`);
     }
     console.log('');

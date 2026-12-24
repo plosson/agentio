@@ -1,7 +1,8 @@
+import { required } from '../../src/utils/required';
 /** A local stand-in for Pocket Pager: records every POST and answers with `status` (202 accepts). */
 export interface StubPager {
   server: ReturnType<typeof Bun.serve>;
-  hits: Array<{ path: string; body: any }>;
+  hits: Array<{ path: string; body: Record<string, unknown> }>;
   status: number;
   port: number;
   stop(): void;
@@ -25,6 +26,6 @@ export function startStubPager(): StubPager {
         : new Response('{}', { status: stub.status });
     },
   });
-  stub.port = stub.server.port!;
+  stub.port = required(stub.server.port);
   return stub;
 }

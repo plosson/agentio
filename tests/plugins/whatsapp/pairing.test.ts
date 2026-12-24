@@ -1,9 +1,10 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { WhatsAppSession, whatsappSessions } from '../../../src/plugins/whatsapp/session';
 import { CREDS_KEY } from '../../../src/plugins/whatsapp/records';
 import type { Pairing } from '../../../src/plugins/types';
 import { defineServicePlugin } from '../../../src/plugins/types';
-import { FakeBaileys, fakeHost, memoryStore, tick } from '../../helpers/fake-baileys';
+import { FakeBaileys, fakeHost, tick } from '../../helpers/fake-baileys';
 import { withTempVault } from '../../helpers/vault';
 import { lockVault, unlockVault } from '../../../src/vault/vault';
 import { readPointer } from '../../../src/vault/pointer';
@@ -54,11 +55,11 @@ describe('pairing with a QR code', () => {
     scan(api);
     expect(await outcome(pair)).toEqual({ paired: true, account: '+33600000000' });
     expect(pair.status()).toEqual({ state: 'paired', account: '+33600000000' });
-    const session = (await pair.done)!.session;
+    const session = required((await pair.done)).session;
     expect(session.status()).toEqual({ state: 'open', account: '+33600000000' });
     await tick();
     // The linked identity is in the store, so the next start connects without pairing.
-    expect((await host.store.get<any>(CREDS_KEY)).me).toEqual({ id: ME });
+    expect((await host.store.get<Record<string, unknown>>(CREDS_KEY))?.me).toEqual({ id: ME });
     const again = new FakeBaileys();
     expect((await WhatsAppSession.start(again, fakeHost(host.store))).status().state).toBe('connecting');
     // And the history sync that follows a link lands in the store.
@@ -195,7 +196,7 @@ describe('pairing through the daemon', () => {
     await whenPairingEnds('whatsapp', 'work');
     expect(await (await call('/v1/sessions/whatsapp/work/pair')).json()).toEqual({ state: 'paired', account: '+33600000000' });
     const credentials = await getCredentials<Record<string, unknown>>('whatsapp', 'work');
-    expect(Object.keys(credentials!)).toEqual(['storeKey']);
+    expect(Object.keys(required(credentials))).toEqual(['storeKey']);
     expect(await (await call('/v1/sessions/whatsapp/work')).json()).toEqual({ state: 'open', account: '+33600000000', readOnly: false });
 
     api.last.registered.set('33611111111', '33611111111@s.whatsapp.net');
@@ -208,7 +209,7 @@ describe('pairing through the daemon', () => {
     await call('/v1/sessions/whatsapp/work/pair', 'POST', {});
     scan(api);
     await whenPairingEnds('whatsapp', 'work');
-    const path = (await readPointer())!;
+    const path = required((await readPointer()));
     const before = Bun.file(path).lastModified;
     await Bun.sleep(15);
     api.last.emit('messages.upsert', { type: 'notify', messages: [{ key: { remoteJid: '33611111111@s.whatsapp.net', id: 'x', fromMe: false }, message: { conversation: 'hi' }, messageTimestamp: 5 }] });

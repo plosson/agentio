@@ -6,8 +6,8 @@
  * request and say what would have been accepted.
  */
 
-import { Command } from 'commander';
-import { basename } from 'path';
+import type { Command } from 'commander';
+import { basename } from 'node:path';
 import { CliError } from '../../utils/errors';
 import { parseNumber, type CanvasOp } from './canvas';
 
@@ -90,7 +90,7 @@ function addFlags(command: Command, flags: Flag[]): Command {
 }
 
 function flagName(f: Flag): string {
-  return f.flag.split(' ')[0]!;
+  return f.flag.split(' ')[0];
 }
 
 function read(options: Options, flags: Flag[]): Style {

@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import type { JsonSchema, McpTool, McpToolAnnotations } from './types';
 
 /** Subcommand names the plugin itself uses. */
@@ -35,7 +35,7 @@ export function buildCatalog(
     let base = kebab(name);
     if (RESERVED_TOOL_SLUGS.has(base)) base += '-tool';
     let slug = base;
-    for (let n = 2; used.has(slug); n++) slug = base + '-' + n;
+    for (let n = 2; used.has(slug); n++) slug = `${base}-${n}`;
     used.add(slug);
     const annotations = (entry.annotations ?? undefined) as McpToolAnnotations | undefined;
     const access: 'read' | 'write' = annotations?.readOnlyHint === true ? 'read' : 'write';

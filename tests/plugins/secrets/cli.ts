@@ -1,5 +1,5 @@
 import { beforeEach } from 'bun:test';
-import { join } from 'path';
+import { join } from 'node:path';
 import { withTempVault } from '../../helpers/vault';
 
 export interface SeedProfile {

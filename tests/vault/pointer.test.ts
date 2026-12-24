@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   readPointer,
   writePointer,
@@ -73,8 +73,8 @@ describe('vault pointer', () => {
 describe('test write guard', () => {
   test('accepts paths under the temp directory and refuses the rest', async () => {
     const { assertTestWritable } = await import('../../src/vault/pointer');
-    const { tmpdir } = await import('os');
-    const { join } = await import('path');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
     expect(() => assertTestWritable(join(tmpdir(), 'x', 'vault.enc'), 'vault')).not.toThrow();
     expect(() => assertTestWritable('/Users/someone/.config/agentio/vault.enc', 'vault')).toThrow(/Refusing to write a vault/);
   });

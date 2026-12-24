@@ -1,4 +1,4 @@
-import type { GScriptProject, GScriptListItem, GScriptFile, GScriptPullResult, GScriptPushResult } from './types';
+import type { GScriptProject, GScriptListItem, GScriptPullResult, GScriptPushResult } from './types';
 
 // Google Apps Script specific formatters
 export function printGScriptProject(project: GScriptProject): void {

@@ -1,3 +1,4 @@
+import { required } from '../utils/required';
 import { findProfileIndex, getProfile, hasProfile, isInheritedName, optionsOf, profileRef, putProfileEntry, renameProfileEntry, type SetProfileOptions } from './config-manager';
 import { putCredentials } from '../auth/token-store';
 import { grantProfileToKey, keyAllows, keyInConfig, pruneDanglingScopes, renameProfileInScopes } from '../auth/api-keys';
@@ -110,7 +111,7 @@ export function validateProfileName(profileName: string): void {
 function keptOptions(vault: VaultContents, service: ServiceName, index: number, options: SetProfileOptions): SetProfileOptions {
   if (index === -1) return options;
   return {
-    readOnly: options.readOnly ?? optionsOf(vault.config.profiles[service]![index]).readOnly,
+    readOnly: options.readOnly ?? optionsOf(required(vault.config.profiles[service])[index]).readOnly,
     description: options.description,
   };
 }
@@ -222,7 +223,7 @@ function moveProfile(vault: VaultContents, service: ServiceName, from: string, t
   const stored = vault.credentials[service]?.[from];
   if (stored !== undefined && from !== to) {
     putCredentials(vault.credentials, service, to, stored);
-    delete vault.credentials[service]![from];
+    delete vault.credentials[service][from];
   }
   renameProfileInScopes(vault.config, service, from, to);
   return 'ok';
@@ -243,7 +244,7 @@ function removeProfile(vault: VaultContents, service: ServiceName, profileName: 
   const index = findProfileIndex(vault.config, service, profileName);
   const removed = index !== -1;
   if (removed) {
-    vault.config.profiles[service]!.splice(index, 1);
+    required(vault.config.profiles[service]).splice(index, 1);
     pruneDanglingScopes(vault.config);
   }
   delete vault.credentials[service]?.[profileName];

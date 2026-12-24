@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { createProfileCommands } from '../../utils/profile-commands';
 import { addProfileWithSetup } from '../profile-host';
 import { createClientGetter } from '../../utils/client-factory';
@@ -56,7 +56,7 @@ export function registerSqlCommands(program: Command): void {
         }
 
         const limit = parseInt(options.limit, 10);
-        if (isNaN(limit) || limit <= 0) {
+        if (Number.isNaN(limit) || limit <= 0) {
           throw new CliError('INVALID_PARAMS', 'Limit must be a positive number');
         }
 

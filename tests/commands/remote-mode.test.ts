@@ -1,7 +1,8 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { withTempVault } from '../helpers/vault';
 import { loadVault, lockVault, unlockVault } from '../../src/vault/vault';
 import { createApiKey, listApiKeys, revokeApiKey } from '../../src/auth/api-keys';
@@ -320,12 +321,12 @@ describe('MCP servers through the hub', () => {
       const manager = (await createApiKey({ name: 'manager', allowedProfiles: ['slack/ops'], canManageProfiles: true }, url)).token;
       const as = (args: string[]) => cli(args, { AGENTIO_TOKEN: manager });
 
-      const add = await as(['mcp', 'add', 'modern-svc', mock.base + '/modern/mcp', '--bearer', 'secret-token', '--profile', 'work']);
+      const add = await as(['mcp', 'add', 'modern-svc', `${mock.base}/modern/mcp`, '--bearer', 'secret-token', '--profile', 'work']);
       expect(add.stderr).toContain('Stored on the vault hub');
       expect(add.exitCode).toBe(0);
       const { loadConfig } = await import('../../src/config/config-manager');
       const { getCredentials } = await import('../../src/auth/token-store');
-      expect((await loadConfig()).mcp!['modern-svc']!.url).toBe(mock.base + '/modern/mcp');
+      expect(required((await loadConfig()).mcp)['modern-svc'].url).toBe(`${mock.base}/modern/mcp`);
       expect(await getCredentials('modern-svc', 'work')).toMatchObject({ auth: 'bearer', bearerToken: 'secret-token' });
 
       const list = await as(['mcp', 'list', '--json']);
@@ -339,10 +340,10 @@ describe('MCP servers through the hub', () => {
       expect(refresh.exitCode).toBe(0);
 
       // The name is taken now, even for a key that cannot see it.
-      const again = await as(['mcp', 'add', 'linear', mock.base + '/modern/mcp', '--bearer', 'secret-token']);
+      const again = await as(['mcp', 'add', 'linear', `${mock.base}/modern/mcp`, '--bearer', 'secret-token']);
       expect(again.exitCode).not.toBe(0);
       expect(again.stderr).toContain('already taken on the hub');
-      expect((await loadConfig()).mcp!.linear!.url).toBe('https://mcp.linear.example/mcp');
+      expect(required((await loadConfig()).mcp).linear.url).toBe('https://mcp.linear.example/mcp');
 
       const early = await as(['mcp', 'remove', 'modern-svc']);
       expect(early.exitCode).not.toBe(0);
@@ -350,7 +351,7 @@ describe('MCP servers through the hub', () => {
       for (const name of ['work', 'other']) expect((await as(['modern-svc', 'profile', 'remove', '--profile', name])).exitCode).toBe(0);
       const remove = await as(['mcp', 'remove', 'modern-svc']);
       expect(remove.exitCode).toBe(0);
-      expect((await loadConfig()).mcp!['modern-svc']).toBeUndefined();
+      expect(required((await loadConfig()).mcp)['modern-svc']).toBeUndefined();
     } finally {
       mock.server.stop(true);
     }

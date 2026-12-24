@@ -1,5 +1,6 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { dirname } from 'path';
+import { dirname } from 'node:path';
 import { withTempVault } from '../../helpers/vault';
 import { runCli } from '../../helpers/cli';
 import { getCredentials } from '../../../src/auth/token-store';
@@ -27,7 +28,7 @@ test('--json: only the code event on stdout, then the profile is saved read-only
   clearVaultCache();
   const saved = await getCredentials<KiteCredentials>('kite', EMAIL);
   expect(saved?.baseUrl).toBe(fake.url);
-  for (const secret of [saved!.token, device.deviceCode]) {
+  for (const secret of [required(saved).token, device.deviceCode]) {
     expect(res.stdout).not.toContain(secret);
     expect(res.stderr).not.toContain(secret);
   }

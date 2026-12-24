@@ -181,7 +181,7 @@ function mcpServerSection() {
  * `{ id, title }` items and `'-'` separators. Null in a browser, in an app without the call,
  * or for a profile that is gone: the usual menu shows then.
  */
-function profileMenu(ref) {
+export function profileMenu(ref) {
   const r = rowByRef(ref);
   if (!r || typeof window.agentioCompanion?.contextMenu !== 'function') return null;
   return [
@@ -195,7 +195,7 @@ function profileMenu(ref) {
 }
 
 /** What each item of `profileMenu` does: the page's own actions, for the row's profile. */
-const PROFILE_MENU = {
+export const PROFILE_MENU = {
   test: (ref) => testProfiles([ref]),
   'sign-in-again': (ref) => ACTIONS['reauth-in-app']({ dataset: { ref } }),
   // Renaming happens on the profile's page: open it first, then start (a page change ends any rename).

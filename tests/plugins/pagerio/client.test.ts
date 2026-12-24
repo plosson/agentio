@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { PagerioClient, parsePagerUrl } from '../../../src/plugins/pagerio/client';
 import { pageInput } from '../../../src/plugins/pagerio/commands';
@@ -23,7 +24,7 @@ describe('parsePagerUrl', () => {
       '',
       '   ',
       TOKEN,
-      'pagerio.chuut.com/p/' + TOKEN,
+      `pagerio.chuut.com/p/${TOKEN}`,
       `http://pagerio.chuut.com/p/${TOKEN}`, // plain http off localhost would send the secret in clear
       `https://pagerio.chuut.com/v/${TOKEN}`, // a page view link, not the pager
       `https://pagerio.chuut.com/p/${TOKEN}/`,
@@ -77,7 +78,7 @@ describe('send', () => {
     expect(req.url).toBe(PAGER_URL);
     expect(req.headers['content-type']).toBe('application/json');
     expect(req.headers['idempotency-key']).toBe('deploy-42');
-    expect(JSON.parse(req.body!)).toEqual({ title: 'T', message: 'M' });
+    expect(JSON.parse(required(req.body))).toEqual({ title: 'T', message: 'M' });
   });
 
   test('without a key there is no Idempotency-Key header', async () => {

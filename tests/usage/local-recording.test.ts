@@ -1,7 +1,8 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { chmodSync, existsSync } from 'fs';
-import { dirname } from 'path';
+import { chmodSync, existsSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { withTempVault } from '../helpers/vault';
 import { getCredentials } from '../../src/auth/token-store';
 import { closeUsageStore, recordUsage, usageDbPath } from '../../src/usage/store';
@@ -16,7 +17,7 @@ beforeEach(() => resetUsageContext());
 afterEach(() => { resetUsageContext(); closeUsageStore(); });
 
 async function events(): Promise<Array<Record<string, unknown>>> {
-  const path = (await usageDbPath())!;
+  const path = required((await usageDbPath()));
   if (!existsSync(path)) return [];
   const db = new Database(path, { readonly: true });
   try {
@@ -55,7 +56,7 @@ describe('local recording', () => {
     const before = (await events()).length;
     expect(before).toBe(1);
     setUsageCommand(['gmail', 'list']);
-    const file = (await usageDbPath())!;
+    const file = required((await usageDbPath()));
     const dir = dirname(file);
     chmodSync(dir, 0o500);
     chmodSync(file, 0o400);

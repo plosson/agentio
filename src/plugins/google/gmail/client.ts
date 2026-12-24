@@ -1,6 +1,7 @@
+import { required } from '../../../utils/required';
 import { gmail, type gmail_v1 } from '@googleapis/gmail';
 import type { OAuth2Client } from 'google-auth-library';
-import { basename } from 'path';
+import { basename } from 'node:path';
 import type { GmailMessage, GmailListOptions, GmailSendOptions, GmailDraftResult, GmailAttachment, GmailAttachmentInfo, GmailLabel, GmailFilter, GmailFilterCriteria, GmailFilterAction, GmailFilterCreateOptions } from './types';
 import { GMAIL_LIST_HARD_CAP } from './types';
 import type { ServiceClient, ValidationResult } from '../../../types/service';
@@ -31,8 +32,7 @@ export interface BatchModifyResult {
 
 // RFC 2047 encode a header value if it contains non-ASCII characters
 function encodeHeaderValue(value: string): string {
-  // eslint-disable-next-line no-control-regex
-  if (/^[\x00-\x7F]*$/.test(value)) return value;
+  if (/^\p{ASCII}*$/u.test(value)) return value;
   return `=?UTF-8?B?${Buffer.from(value, 'utf-8').toString('base64')}?=`;
 }
 
@@ -75,7 +75,7 @@ export class GmailClient implements ServiceClient {
   private userEmail: string | null = null;
 
   constructor(auth: OAuth2Client) {
-    this.gmail = gmail({ version: 'v1', auth: auth as any });
+    this.gmail = gmail({ version: 'v1', auth: auth });
   }
 
   async validate(): Promise<ValidationResult> {
@@ -143,13 +143,13 @@ export class GmailClient implements ServiceClient {
     };
 
     const result: GmailMessage = {
-      id: message.id!,
-      threadId: message.threadId!,
-      subject: headers['subject'] || '(no subject)',
-      from: headers['from'] || '',
-      to: parseAddresses(headers['to']),
-      cc: parseAddresses(headers['cc']),
-      date: headers['date'] || '',
+      id: required(message.id, 'ID in Google response'),
+      threadId: required(message.threadId, 'thread ID in Google response'),
+      subject: headers.subject || '(no subject)',
+      from: headers.from || '',
+      to: parseAddresses(headers.to),
+      cc: parseAddresses(headers.cc),
+      date: headers.date || '',
       snippet: message.snippet || '',
       labels: message.labelIds || [],
     };
@@ -191,7 +191,7 @@ export class GmailClient implements ServiceClient {
 
     let q = query || '';
     if (labels?.length) {
-      q += ' ' + labels.map((l) => `label:${l}`).join(' ');
+      q += ` ${labels.map((l) => `label:${l}`).join(' ')}`;
     }
 
     try {
@@ -360,15 +360,15 @@ export class GmailClient implements ServiceClient {
     const lastMessage = realMessages[realMessages.length - 1];
     const headers = this.parseHeaders(lastMessage.payload?.headers);
 
-    const to = [headers['reply-to'] || headers['from'] || ''];
-    const subject = headers['subject']?.startsWith('Re:')
-      ? headers['subject']
-      : `Re: ${headers['subject'] || '(no subject)'}`;
+    const to = [headers['reply-to'] || headers.from || ''];
+    const subject = headers.subject?.startsWith('Re:')
+      ? headers.subject
+      : `Re: ${headers.subject || '(no subject)'}`;
     const messageId = headers['message-id'] || '';
 
     const extraHeaders: string[] = [];
     if (messageId) {
-      const references = [headers['references'], messageId].filter(Boolean).join(' ');
+      const references = [headers.references, messageId].filter(Boolean).join(' ');
       extraHeaders.push(`In-Reply-To: ${messageId}`);
       extraHeaders.push(`References: ${references}`);
     }
@@ -453,8 +453,8 @@ export class GmailClient implements ServiceClient {
       });
 
       return {
-        id: response.data.id!,
-        threadId: response.data.threadId!,
+        id: required(response.data.id, 'ID in Google response'),
+        threadId: required(response.data.threadId, 'thread ID in Google response'),
         labelIds: response.data.labelIds || ['SENT'],
       };
     } catch (error) {
@@ -478,7 +478,7 @@ export class GmailClient implements ServiceClient {
       });
 
       return {
-        id: response.data.id!,
+        id: required(response.data.id, 'ID in Google response'),
         messageId: response.data.message?.id || '',
         threadId: response.data.message?.threadId || options.replyTo || '',
         account: await this.getUserEmail(),
@@ -517,7 +517,7 @@ export class GmailClient implements ServiceClient {
       });
 
       result = {
-        id: response.data.id!,
+        id: required(response.data.id, 'ID in Google response'),
         messageId: response.data.message?.id || '',
         threadId: response.data.message?.threadId || threadId || '',
         account: await this.getUserEmail(),
@@ -761,8 +761,8 @@ export class GmailClient implements ServiceClient {
 
   private mapLabel(label: gmail_v1.Schema$Label): GmailLabel {
     return {
-      id: label.id!,
-      name: label.name!,
+      id: required(label.id, 'ID in Google response'),
+      name: required(label.name, 'label name in Google response'),
       type: label.type === 'system' ? 'system' : 'user',
       ...(label.messageListVisibility ? { messageListVisibility: label.messageListVisibility } : {}),
       ...(label.labelListVisibility ? { labelListVisibility: label.labelListVisibility } : {}),
@@ -999,7 +999,7 @@ export class GmailClient implements ServiceClient {
     if (rawAction.removeLabelIds?.length) action.removeLabelIds = rawAction.removeLabelIds;
     if (rawAction.forward) action.forward = rawAction.forward;
 
-    return { id: filter.id!, criteria, action };
+    return { id: required(filter.id, 'ID in Google response'), criteria, action };
   }
 
   async listFilters(): Promise<GmailFilter[]> {

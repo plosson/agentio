@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { RecommandApiError, RecommandClient } from '../../../src/plugins/recommand/client';
 import { lastAndNext } from '../../../src/plugins/recommand/commands';
@@ -122,7 +123,7 @@ describe.skipIf(!CREDENTIALS)('Recommand Test Network playground (live)', () => 
       if (!incoming) await Bun.sleep(3000);
     }
     expect(incoming).toBeDefined();
-    const id = String(incoming!.id);
+    const id = String(required(incoming).id);
     created.documents.push(id);
     const document = await client.getDocument(id);
     expect(String(document.xml)).toContain(number);
@@ -160,7 +161,7 @@ describe.skipIf(!CREDENTIALS)('Recommand Test Network playground (live)', () => 
       if (!incoming) await Bun.sleep(3000);
     }
     expect(incoming).toBeDefined();
-    created.documents.push(String(incoming!.id));
+    created.documents.push(String(required(incoming).id));
   }, LONG * 2);
 
   test('labels, customers and webhooks round-trip and are removed', async () => {

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PicsiClient } from '../../../src/plugins/picsi/client';
 import { picsiProfileAdd } from '../../../src/plugins/picsi/commands';
 import { checkDestination, readImage, saveImage } from '../../../src/plugins/picsi/files';
@@ -119,7 +119,7 @@ test('one swap waits for a job token, uploads both images and options once, and 
     expect(form.get('d_tc')).toBe('2');
     expect(Buffer.from(await (form.get('source_0') as File).arrayBuffer())).toEqual(PNG);
     expect(Buffer.from(await (form.get('target') as File).arrayBuffer())).toEqual(PNG);
-    return Response.json({ code: 0, data: { output: url + '/output.png', userInfo: USER } });
+    return Response.json({ code: 0, data: { output: `${url}/output.png`, userInfo: USER } });
   });
   const client = new PicsiClient({ token: TOKEN }, { baseUrl: url, pollMs: 0 });
   const dir = await directory();

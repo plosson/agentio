@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { createProfileCommands } from '../../utils/profile-commands';
 import { addProfileWithSetup } from '../profile-host';
 import { createClientGetter } from '../../utils/client-factory';
@@ -31,7 +31,7 @@ const getDropboxClient = createClientGetter<DropboxCredentials, DropboxClient>({
 
 function parseLimit(value: string): number {
   const limit = parseInt(value, 10);
-  if (isNaN(limit) || limit < 1) {
+  if (Number.isNaN(limit) || limit < 1) {
     throw new CliError('INVALID_PARAMS', '--limit must be a positive number');
   }
   return limit;

@@ -1,6 +1,6 @@
-import { Command } from 'commander';
-import { readFile, stat, writeFile } from 'fs/promises';
-import { dirname, resolve } from 'path';
+import type { Command } from 'commander';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { createClientGetter } from '../../utils/client-factory';
 import { CliError, handleError } from '../../utils/errors';
 import { addExamples } from '../../utils/command-tree';

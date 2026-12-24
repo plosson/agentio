@@ -1,3 +1,4 @@
+import { CliError } from '../../../src/utils/errors';
 import { describe, expect, test } from 'bun:test';
 import {
   contactRows,
@@ -119,12 +120,13 @@ describe('names', () => {
   });
 
   test('a name two people share fails and names both', () => {
-    let error: any;
+    let error: unknown;
     try {
       resolveName(records, 'bob');
     } catch (err) {
       error = err;
     }
+    if (!(error instanceof CliError)) throw error;
     expect(error.code).toBe('INVALID_PARAMS');
     expect(error.message).toContain('+33622222222');
     expect(error.message).toContain('+33633333333');

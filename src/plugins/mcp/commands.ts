@@ -24,12 +24,12 @@ export function registerMcpCommands(program: Command, takenIds: () => ReadonlySe
   for (const option of MCP_SIGN_IN_OPTIONS) addOption(add, option);
   add.action(async (cmd: string, url: string, options: Record<string, unknown>) => {
       try {
-        if (!MCP_CMD_PATTERN.test(cmd)) throw new CliError('INVALID_PARAMS', 'Command name must be lowercase letters, digits and dashes: ' + cmd);
+        if (!MCP_CMD_PATTERN.test(cmd)) throw new CliError('INVALID_PARAMS', `Command name must be lowercase letters, digits and dashes: ${cmd}`);
         // Another profile of a server already added is added like any profile: one way to do each thing.
         if ((await mcpDefinitions())[cmd]) {
-          throw new CliError('INVALID_PARAMS', cmd + ' already exists', 'Add a profile to it: agentio ' + cmd + ' profile add --profile <name>');
+          throw new CliError('INVALID_PARAMS', `${cmd} already exists`, `Add a profile to it: agentio ${cmd} profile add --profile <name>`);
         }
-        if (takenIds().has(cmd)) throw new CliError('INVALID_PARAMS', '"' + cmd + '" is already an agentio command', 'Pick another name');
+        if (takenIds().has(cmd)) throw new CliError('INVALID_PARAMS', `"${cmd}" is already an agentio command`, 'Pick another name');
         checkMcpUrl(url);
         const { profile, readOnly, browser, ...signIn } = options;
         await addProfileWithSetup(cmd, (o, context) => setupMcp(cmd, { ...o, ...signIn, url } as McpSetupOptions, context, null), {
@@ -37,7 +37,7 @@ export function registerMcpCommands(program: Command, takenIds: () => ReadonlySe
           readOnly: readOnly === true,
           noBrowser: browser === false,
         });
-        console.log('Try: agentio ' + cmd + ' tools');
+        console.log(`Try: agentio ${cmd} tools`);
       } catch (error) {
         handleError(error);
       }
@@ -57,14 +57,14 @@ export function registerMcpCommands(program: Command, takenIds: () => ReadonlySe
           cmd,
           url: entry.url,
           name: entry.displayName,
-          protocol: entry.era ? entry.era.kind + ' ' + entry.era.protocolVersion : undefined,
+          protocol: entry.era ? `${entry.era.kind} ${entry.era.protocolVersion}` : undefined,
           tools: entry.catalog.tools.length,
           profiles: profileCounts.get(cmd) ?? 0,
           fetchedAt: entry.catalog.fetchedAt,
         }));
         if (options.json) console.log(JSON.stringify(rows, null, 2));
         else if (rows.length === 0) console.log('No MCP commands. Add one: agentio mcp add <cmd> <url>');
-        else for (const row of rows) console.log(row.cmd.padEnd(16) + String(row.tools).padStart(4) + ' tools  ' + row.profiles + ' profile(s)  ' + row.url);
+        else for (const row of rows) console.log(`${row.cmd.padEnd(16) + String(row.tools).padStart(4)} tools  ${row.profiles} profile(s)  ${row.url}`);
       } catch (error) {
         handleError(error);
       }
@@ -79,7 +79,7 @@ export function registerMcpCommands(program: Command, takenIds: () => ReadonlySe
     .action(async (cmd: string) => {
       try {
         await removeMcpDefinition(cmd);
-        console.log('Removed ' + cmd);
+        console.log(`Removed ${cmd}`);
       } catch (error) {
         handleError(error);
       }

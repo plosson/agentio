@@ -652,7 +652,7 @@ export function usageStacks(rows: UsageDay[], days: string[], top: number): { st
   const totals = new Map<string, number>();
   for (const r of inWindow) totals.set(r.service, (totals.get(r.service) ?? 0) + r.count);
   const services = [...totals.keys()]
-    .sort((a, b) => totals.get(b)! - totals.get(a)! || a.localeCompare(b))
+    .sort((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0) || a.localeCompare(b))
     .slice(0, Math.max(0, top));
   const order = [...services, OTHER_SERVICES];
   const stacks = days.map((day) => {
@@ -662,7 +662,7 @@ export function usageStacks(rows: UsageDay[], days: string[], top: number): { st
       const part = services.includes(r.service) ? r.service : OTHER_SERVICES;
       byPart.set(part, (byPart.get(part) ?? 0) + r.count);
     }
-    const parts = order.filter((s) => byPart.has(s)).map((service) => ({ service, count: byPart.get(service)! }));
+    const parts = order.filter((s) => byPart.has(s)).map((service) => ({ service, count: byPart.get(service) ?? 0 }));
     return { day, total: parts.reduce((n, p) => n + p.count, 0), parts };
   });
   return {
@@ -738,43 +738,75 @@ export function fromBase64url(text: string): Uint8Array {
   return Uint8Array.from(binary, (c) => c.charCodeAt(0));
 }
 
-type Json = any;
+type Salts<T> = Record<string, T>;
+interface Extensions<T> {
+  [name: string]: unknown;
+  prf?: { eval?: Salts<T>; evalByCredential?: Record<string, Salts<T>> };
+}
+type CredentialId<T> = { id: T; [key: string]: unknown };
+interface CeremonyOptions<T> {
+  [key: string]: unknown;
+  challenge: T;
+  extensions?: Extensions<T>;
+  allowCredentials?: CredentialId<T>[];
+  excludeCredentials?: CredentialId<T>[];
+}
 
-const decodeSalts = (input: Json): Json =>
-  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, fromBase64url(value as string)]));
+const decodeSalts = (input: Salts<string>) =>
+  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, fromBase64url(value)]));
 
-/** Options with their PRF salts (eval, evalByCredential) decoded to bytes; the rest is left as it is. */
-function withPrfSalts(json: Json, out: Json): Json {
-  const prf = json.extensions && json.extensions.prf;
-  if (prf) {
-    const decoded = { ...prf };
-    if (prf.eval) decoded.eval = decodeSalts(prf.eval);
-    if (prf.evalByCredential) {
-      decoded.evalByCredential = Object.fromEntries(Object.entries(prf.evalByCredential).map(([id, salts]) => [id, decodeSalts(salts as Json)]));
-    }
-    out.extensions = { ...json.extensions, prf: decoded };
+function decodeExtensions(input: Extensions<string>): Extensions<Uint8Array> {
+  const { prf, ...other } = input;
+  if (!prf) return other;
+  const decoded: Extensions<Uint8Array>['prf'] = {};
+  if (prf.eval) decoded.eval = decodeSalts(prf.eval);
+  if (prf.evalByCredential) {
+    decoded.evalByCredential = Object.fromEntries(Object.entries(prf.evalByCredential).map(([id, salts]) => [id, decodeSalts(salts)]));
   }
-  return out;
+  return { ...input, prf: { ...prf, ...decoded } } as Extensions<Uint8Array>;
 }
 
-/** The creation options the hub sent, with every binary field (PRF salt included) decoded for navigator.credentials.create. */
-export function creationOptionsFromJSON(json: Json): Json {
-  const out = { ...json, challenge: fromBase64url(json.challenge), user: { ...json.user, id: fromBase64url(json.user.id) } };
-  if (json.excludeCredentials) out.excludeCredentials = json.excludeCredentials.map((c: Json) => ({ ...c, id: fromBase64url(c.id) }));
-  return withPrfSalts(json, out);
+function decodeOptions(json: CeremonyOptions<string>): CeremonyOptions<Uint8Array> {
+  const { challenge, extensions, allowCredentials, excludeCredentials, ...rest } = json;
+  const decodeId = (c: CredentialId<string>) => ({ ...c, id: fromBase64url(c.id) });
+  return {
+    ...rest,
+    challenge: fromBase64url(challenge),
+    ...(extensions && { extensions: decodeExtensions(extensions) }),
+    ...(allowCredentials && { allowCredentials: allowCredentials.map(decodeId) }),
+    ...(excludeCredentials && { excludeCredentials: excludeCredentials.map(decodeId) }),
+  };
 }
 
-/** The request options the hub sent, with challenge, credential ids and PRF salts decoded for navigator.credentials.get. */
-export function requestOptionsFromJSON(json: Json): Json {
-  const out = { ...json, challenge: fromBase64url(json.challenge) };
-  if (json.allowCredentials) out.allowCredentials = json.allowCredentials.map((c: Json) => ({ ...c, id: fromBase64url(c.id) }));
-  return withPrfSalts(json, out);
+export function creationOptionsFromJSON(json: CeremonyOptions<string> & { user: CredentialId<string> }): CeremonyOptions<Uint8Array> & { user: CredentialId<Uint8Array> } {
+  return { ...decodeOptions(json), user: { ...json.user, id: fromBase64url(json.user.id) } };
 }
 
-/** A credential from the browser as the JSON the hub verifies: buffers as base64url, PRF results included. */
-export function credentialToJSON(credential: Json): Json {
+export function requestOptionsFromJSON(json: CeremonyOptions<string>) {
+  return decodeOptions(json);
+}
+
+type Binary = ArrayBuffer | Uint8Array;
+interface BrowserCredential {
+  id: string;
+  type: string;
+  rawId: Binary;
+  authenticatorAttachment?: string;
+  response: {
+    clientDataJSON: Binary;
+    attestationObject?: Binary;
+    getTransports?(): string[];
+    authenticatorData?: Binary;
+    signature?: Binary;
+    userHandle?: Binary | null;
+  };
+  getClientExtensionResults(): { prf?: { enabled?: boolean; results?: Salts<Binary> } };
+}
+
+/** A credential from the browser as the JSON the hub verifies. */
+export function credentialToJSON(credential: BrowserCredential) {
   const raw = credential.response;
-  const response: Json = { clientDataJSON: toBase64url(raw.clientDataJSON) };
+  const response: Record<string, string | string[]> = { clientDataJSON: toBase64url(raw.clientDataJSON) };
   if (raw.attestationObject) {
     response.attestationObject = toBase64url(raw.attestationObject);
     if (typeof raw.getTransports === 'function') response.transports = raw.getTransports();
@@ -782,8 +814,11 @@ export function credentialToJSON(credential: Json): Json {
   if (raw.authenticatorData) response.authenticatorData = toBase64url(raw.authenticatorData);
   if (raw.signature) response.signature = toBase64url(raw.signature);
   if (raw.userHandle) response.userHandle = toBase64url(raw.userHandle);
-  const out: Json = { id: credential.id, rawId: toBase64url(credential.rawId), type: credential.type, response, clientExtensionResults: {} };
-  if (credential.authenticatorAttachment) out.authenticatorAttachment = credential.authenticatorAttachment;
+  const clientExtensionResults: { prf?: { enabled?: boolean; results?: Salts<string> } } = {};
+  const out = {
+    id: credential.id, rawId: toBase64url(credential.rawId), type: credential.type, response, clientExtensionResults,
+    ...(credential.authenticatorAttachment && { authenticatorAttachment: credential.authenticatorAttachment }),
+  };
   const prf = credential.getClientExtensionResults().prf;
   if (prf) {
     out.clientExtensionResults.prf = {};

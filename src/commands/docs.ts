@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { collectCommands, type CommandInfo } from '../utils/command-tree';
 import { CliError, ERROR_CODES, exitCodeForError, handleError } from '../utils/errors';
 import { findServicePlugin } from '../plugins/registry';

@@ -1,3 +1,4 @@
+import { required } from '../../../utils/required';
 import { sheets, type sheets_v4 } from '@googleapis/sheets';
 import { drive, type drive_v3 } from '@googleapis/drive';
 import { OAuth2Client } from 'google-auth-library';
@@ -118,8 +119,8 @@ export class GSheetsClient implements ServiceClient {
   constructor(credentials: GSheetsCredentials) {
     this.credentials = credentials;
     const auth = this.createOAuthClient();
-    this.sheets = sheets({ version: 'v4', auth: auth as any });
-    this.drive = drive({ version: 'v3', auth: auth as any });
+    this.sheets = sheets({ version: 'v4', auth: auth });
+    this.drive = drive({ version: 'v3', auth: auth });
   }
 
   async validate(): Promise<ValidationResult> {
@@ -156,7 +157,7 @@ export class GSheetsClient implements ServiceClient {
 
       const files = response.data.files || [];
       return files.map((file) => ({
-        id: file.id!,
+        id: required(file.id, 'ID in Google response'),
         title: file.name || 'Untitled',
         owner: file.owners?.[0]?.displayName || file.owners?.[0]?.emailAddress || undefined,
         createdTime: file.createdTime || undefined,
@@ -281,7 +282,7 @@ export class GSheetsClient implements ServiceClient {
         spreadsheetId,
       });
 
-      const props = response.data.properties!;
+      const props = required(response.data.properties, 'spreadsheet properties in Google response');
       const sheets: GSheetsSheet[] = (response.data.sheets || []).map((sheet) => ({
         id: sheet.properties?.sheetId || 0,
         title: sheet.properties?.title || 'Untitled',
@@ -290,7 +291,7 @@ export class GSheetsClient implements ServiceClient {
       }));
 
       return {
-        id: response.data.spreadsheetId!,
+        id: required(response.data.spreadsheetId, 'spreadsheet ID in Google response'),
         title: props.title || 'Untitled',
         locale: props.locale || undefined,
         timeZone: props.timeZone || undefined,
@@ -320,7 +321,7 @@ export class GSheetsClient implements ServiceClient {
       });
 
       return {
-        id: response.data.spreadsheetId!,
+        id: required(response.data.spreadsheetId, 'spreadsheet ID in Google response'),
         title: response.data.properties?.title || title,
         url: response.data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${response.data.spreadsheetId}`,
       };
@@ -343,7 +344,7 @@ export class GSheetsClient implements ServiceClient {
       });
 
       return {
-        id: response.data.id!,
+        id: required(response.data.id, 'ID in Google response'),
         title: response.data.name || newTitle,
         url: response.data.webViewLink || `https://docs.google.com/spreadsheets/d/${response.data.id}`,
       };

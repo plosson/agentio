@@ -1,7 +1,8 @@
-import { Command } from 'commander';
-import { createHash } from 'crypto';
-import { mkdir, readFile, writeFile } from 'fs/promises';
-import { dirname, resolve } from 'path';
+import { required } from '../../utils/required';
+import type { Command } from 'commander';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { createClientGetter } from '../../utils/client-factory';
 import { addExamples } from '../../utils/command-tree';
 import { CliError, handleError } from '../../utils/errors';
@@ -110,7 +111,7 @@ export function registerArtifactCommands(claude: Command): void {
 
   const list = async (options: Options, query?: string) => {
     const params = listOptions(options, query);
-    if (!Number.isInteger(params.limit) || params.limit! < 1 || params.limit! > 100) throw new CliError('INVALID_PARAMS', 'Artifact page size must be an integer from 1 to 100');
+    if (params.limit === undefined || !Number.isInteger(params.limit) || params.limit < 1 || params.limit > 100) throw new CliError('INVALID_PARAMS', 'Artifact page size must be an integer from 1 to 100');
     const { client } = await getClient(options.profile);
     const result = await client.list(params);
     if (options.json) printJson(result);
@@ -135,8 +136,8 @@ export function registerArtifactCommands(claude: Command): void {
     .option('--icon <name>', 'Generic tab icon name, such as document or chart', 'document')
     .option('--label <label>', 'Version label')
     .action(run(async (options: Options) => {
-      const title = validateArtifactTitle(options.title!);
-      const content = await readInput(options.file!);
+      const title = validateArtifactTitle(required(options.title));
+      const content = await readInput(required(options.file));
       validateArtifactHtml(content);
       const client = await writableClient(options, 'create artifacts');
       printWritten(await client.create(content, { title, icon: options.icon, label: options.label }), options.json);
@@ -148,9 +149,9 @@ export function registerArtifactCommands(claude: Command): void {
     .option('--title <title>', 'New title; omitted to keep the current title')
     .option('--label <label>', 'Version label')
     .action(run(async (artifact: string, options: Options) => {
-      const baseVersion = validateArtifactBaseVersion(options.baseVersion!, true);
+      const baseVersion = validateArtifactBaseVersion(required(options.baseVersion), true);
       if (options.title !== undefined) validateArtifactTitle(options.title);
-      const content = await readInput(options.file!);
+      const content = await readInput(required(options.file));
       validateArtifactHtml(content);
       const client = await writableClient(options, 'update artifacts');
       printWritten(await client.update(artifact, content, { baseVersion, title: options.title, label: options.label }), options.json);
@@ -163,9 +164,9 @@ export function registerArtifactCommands(claude: Command): void {
     .option('--path <path>', 'Served text file to edit in place of index.html')
     .option('--label <label>', 'Version label')
     .action(run(async (artifact: string, options: Options) => {
-      const writeOptions = { baseVersion: options.baseVersion!, title: options.title, path: options.path, label: options.label };
+      const writeOptions = { baseVersion: required(options.baseVersion), title: options.title, path: options.path, label: options.label };
       validateArtifactEditOptions(writeOptions);
-      const input = await readInput(options.edits!);
+      const input = await readInput(required(options.edits));
       let value: unknown;
       try { value = JSON.parse(input); }
       catch { throw new CliError('INVALID_PARAMS', 'The edits input is not valid JSON'); }
@@ -196,7 +197,7 @@ export function registerArtifactCommands(claude: Command): void {
     .action(run(async (artifact: string, options: Options) => {
       const { client } = await getClient(options.profile);
       const { info, data } = await client.document(artifact);
-      const path = resolve(options.output!);
+      const path = resolve(required(options.output));
       try {
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, data, { flag: options.force ? 'w' : 'wx', mode: 0o600 });
@@ -222,7 +223,7 @@ export function registerArtifactCommands(claude: Command): void {
     .action(run(async (artifact: string, options: Options) => {
       const { client, profile } = await getClient(options.profile);
       await enforceWriteAccess('claude', profile, 'delete artifacts');
-      const result = await client.delete(artifact, options.confirmTitle!);
+      const result = await client.delete(artifact, required(options.confirmTitle));
       if (options.json) printJson(result);
       else console.log(`Deleted ${display(result.title)} (${result.slug})`);
     }));

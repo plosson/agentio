@@ -5,7 +5,7 @@ function formatBytes(bytes: number): string {
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+  return `${parseFloat((bytes / k ** i).toFixed(1))} ${sizes[i]}`;
 }
 
 export function printAttachmentDownloaded(filename: string, path: string, size: number): void {
@@ -98,31 +98,31 @@ export function printRevolutTransaction(transaction: RevolutTransaction): void {
   }
 }
 
-export function printRevolutTransactionsCsv(transactions: RevolutTransaction[]): void {
-  const escape = (value: string | number | undefined): string => {
-    if (value === undefined) return '';
-    const text = String(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
+function escapeCsv(value: string | number | undefined): string {
+  if (value === undefined) return '';
+  const text = String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
 
+export function printRevolutTransactionsCsv(transactions: RevolutTransaction[]): void {
   console.log('date,transaction_id,leg_id,type,state,amount,currency,description,merchant,reference,account_id,counterparty_id');
 
   for (const transaction of transactions) {
     const date = transaction.completedAt || transaction.createdAt;
     for (const leg of transaction.legs) {
       console.log([
-        escape(date),
-        escape(transaction.id),
-        escape(leg.legId),
-        escape(transaction.type),
-        escape(transaction.state),
-        escape(leg.amount.toFixed(2)),
-        escape(leg.currency),
-        escape(leg.description),
-        escape(transaction.merchant?.name),
-        escape(transaction.reference),
-        escape(leg.accountId),
-        escape(leg.counterpartyId),
+        escapeCsv(date),
+        escapeCsv(transaction.id),
+        escapeCsv(leg.legId),
+        escapeCsv(transaction.type),
+        escapeCsv(transaction.state),
+        escapeCsv(leg.amount.toFixed(2)),
+        escapeCsv(leg.currency),
+        escapeCsv(leg.description),
+        escapeCsv(transaction.merchant?.name),
+        escapeCsv(transaction.reference),
+        escapeCsv(leg.accountId),
+        escapeCsv(leg.counterpartyId),
       ].join(','));
     }
   }
@@ -189,28 +189,22 @@ export function printRevolutExpense(expense: RevolutExpense): void {
 }
 
 export function printRevolutExpensesCsv(expenses: RevolutExpense[]): void {
-  const escape = (value: string | number | undefined): string => {
-    if (value === undefined) return '';
-    const text = String(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-
   console.log('date,expense_id,state,amount,currency,merchant,category,description,spender,transaction_id,receipt_count,receipt_ids');
 
   for (const expense of expenses) {
     console.log([
-      escape(expense.expenseDate || expense.completedAt),
-      escape(expense.id),
-      escape(expense.state),
-      escape(expense.amount === undefined ? undefined : expense.amount.toFixed(2)),
-      escape(expense.currency),
-      escape(expense.merchant),
-      escape(expense.category),
-      escape(expense.description),
-      escape(expense.spender),
-      escape(expense.transactionId),
-      escape(expense.receiptIds.length),
-      escape(expense.receiptIds.join(' ')),
+      escapeCsv(expense.expenseDate || expense.completedAt),
+      escapeCsv(expense.id),
+      escapeCsv(expense.state),
+      escapeCsv(expense.amount === undefined ? undefined : expense.amount.toFixed(2)),
+      escapeCsv(expense.currency),
+      escapeCsv(expense.merchant),
+      escapeCsv(expense.category),
+      escapeCsv(expense.description),
+      escapeCsv(expense.spender),
+      escapeCsv(expense.transactionId),
+      escapeCsv(expense.receiptIds.length),
+      escapeCsv(expense.receiptIds.join(' ')),
     ].join(','));
   }
 }

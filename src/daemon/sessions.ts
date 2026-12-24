@@ -1,3 +1,4 @@
+import { required } from '../utils/required';
 import { listProfileRefs } from '../config/config-manager';
 import { saveProfileForKey, validateProfileName, writeFailure } from '../config/profile-store';
 import { findSessionPlugin, getPluginRegistry } from '../plugins/registry';
@@ -129,7 +130,7 @@ async function reconcile(): Promise<void> {
     if (!active) return;
     const ref = refOf(service, name);
     // A profile being paired again has a new, not yet recorded, store.
-    if (!entries.has(ref) && !pairingInProgress(ref)) await startOne(findSessionPlugin(service)!, service, name);
+    if (!entries.has(ref) && !pairingInProgress(ref)) await startOne(required(findSessionPlugin(service)), service, name);
   }
 }
 

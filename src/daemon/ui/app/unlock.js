@@ -79,7 +79,7 @@ async function offerPasskey() {
 }
 
 /** Sign out or lock on purpose: forget the screen and show the full-page gate. */
-function leaveHub(locked) {
+export function leaveHub(locked) {
   state.loaded = false;
   state.passkeys = undefined;
   // The owner chose to leave: a key shown once is forgotten, not kept in memory.
@@ -225,7 +225,7 @@ const HANDOFF_INVALID = 'This sign-in link is not valid. Close this window and t
  * the page says who should continue. A link that does not validate (null) gets the screen with no
  * button and no way back: there is no state to send back.
  */
-function showHandoff(handoff) {
+export function showHandoff(handoff) {
   showChrome(false);
   main.innerHTML = html`<div class="gate">${gateHead()}
     <h1>Sign in to the AgentIO app</h1>
@@ -245,7 +245,7 @@ ACTIONS['passkey-handoff'] = (button) => passkeyStep(button, async () => {
   if (!handoff) { passkeyRefused(HANDOFF_INVALID); return false; }
   const res = await passkeyAssertion({ handoff: { challenge: handoff.challenge } }, 'Close this window and use the passphrase in the AgentIO app.');
   if (!res) return false;
-  const callback = handoffCallback({ code: res.body && res.body.code }, handoff.state);
+  const callback = handoffCallback({ code: res.body?.code }, handoff.state);
   if (!callback) { passkeyRefused('The hub did not give a sign-in code. Close this window and try again.'); return false; }
   button.textContent = 'Opening the app…';
   vaultMood('open');

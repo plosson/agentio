@@ -150,13 +150,13 @@ export function createProgram(base: PluginRegistry = DEFAULT_PLUGIN_REGISTRY, st
   });
 
   // Setup
-  ['vault', 'login', 'logout', 'status', 'doctor', 'update'].forEach((n) => setGroup(n, 'Setup'));
+  for (const n of ['vault', 'login', 'logout', 'status', 'doctor', 'update']) setGroup(n, 'Setup');
 
   // Services
-  registry.plugins.forEach(({ id }) => setGroup(id, 'Services'));
+  for (const { id } of registry.plugins) setGroup(id, 'Services');
 
   // Advanced
-  ['daemon', 'key', 'plugin', 'profile', 'usage'].forEach((n) => setGroup(n, 'Advanced'));
+  for (const n of ['daemon', 'key', 'plugin', 'profile', 'usage']) setGroup(n, 'Advanced');
 
   // Show help (exit 0) when no command is provided
   program.action(() => {

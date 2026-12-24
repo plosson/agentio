@@ -1,3 +1,4 @@
+import { required } from '../../../utils/required';
 import { CliError } from '../../../utils/errors';
 
 /**
@@ -41,9 +42,24 @@ export interface BatchSubRequest {
   body?: unknown;
 }
 
+interface DriveBody {
+  id?: string;
+  name?: string;
+  parents?: string[];
+  mimeType?: string;
+  trashed?: boolean;
+  capabilities?: { canAddChildren?: boolean };
+  files?: DriveBody[];
+  error?: { message?: string; errors?: { reason?: string }[] };
+}
+
+export function driveBody(body: unknown): DriveBody | undefined {
+  return body !== null && typeof body === 'object' ? body as DriveBody : undefined;
+}
+
 export interface BatchSubResponse {
   status: number;
-  body: any;
+  body: unknown;
 }
 
 export interface BatchDeps {
@@ -170,7 +186,7 @@ export function buildBatchBody(requests: BatchSubRequest[], boundary: string): s
     }
     return [...head, ...inner, ''].join('\r\n');
   });
-  return parts.join('') + `--${boundary}--\r\n`;
+  return `${parts.join('')}--${boundary}--\r\n`;
 }
 
 export function boundaryFromContentType(contentType: string | null): string | null {
@@ -205,7 +221,7 @@ export function parseBatchResponse(text: string, boundary: string, count: number
     const statusMatch = httpHead.match(/^HTTP\/[\d.]+\s+(\d{3})/);
     const status = statusMatch ? parseInt(statusMatch[1], 10) : 0;
     const bodyText = rawBody.trim();
-    let body: any = bodyText;
+    let body: unknown = bodyText;
     if (bodyText) {
       try {
         body = JSON.parse(bodyText);
@@ -226,9 +242,9 @@ export function parseBatchResponse(text: string, boundary: string, count: number
 
 const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
 
-export function errorReasons(body: any): string[] {
-  const errors = body?.error?.errors;
-  return Array.isArray(errors) ? errors.map((e: any) => e?.reason).filter((r: unknown) => typeof r === 'string') : [];
+export function errorReasons(body: unknown): string[] {
+  const errors = driveBody(body)?.error?.errors;
+  return Array.isArray(errors) ? errors.map((e: { reason?: unknown }) => e?.reason).filter((r: unknown) => typeof r === 'string') : [];
 }
 
 /** 429, 5xx, a missing part, or a 403 whose reason is a rate limit. */
@@ -239,7 +255,7 @@ export function isRetryable(res: BatchSubResponse): boolean {
 }
 
 export function errorMessage(res: BatchSubResponse): string {
-  const msg = res.body?.error?.message;
+  const msg = driveBody(res.body)?.error?.message;
   const text = typeof msg === 'string' && msg ? msg : typeof res.body === 'string' && res.body ? res.body : 'Request failed';
   return res.status ? `${res.status}: ${text}` : text;
 }
@@ -279,7 +295,7 @@ export async function sendBatch(requests: BatchSubRequest[], deps: BatchDeps): P
   const text = await res.text();
   if (!res.ok) {
     // The whole batch was refused (auth, outer rate limit, ...): every call gets that answer.
-    let body: any = text;
+    let body: unknown = text;
     try {
       body = JSON.parse(text);
     } catch {
@@ -397,8 +413,9 @@ export async function batchMove(items: MoveItem[], deps: BatchDeps, options: Bat
         slotResults[index] = { ...item, status: 'error', error: errorMessage(res) };
         return;
       }
-      const previousParents: string[] = Array.isArray(res.body?.parents) ? res.body.parents : [];
-      const name: string | undefined = res.body?.name;
+      const body = driveBody(res.body);
+      const previousParents = Array.isArray(body?.parents) ? body.parents : [];
+      const name = body?.name;
       const remove = previousParents.filter((p) => p !== item.dest);
       if (previousParents.length > 0 && remove.length === 0) {
         slotResults[index] = { ...item, status: 'ok', name, previousParents, parents: previousParents, note: 'Already in destination', ...(options.dryRun ? { dryRun: true } : {}) };
@@ -415,15 +432,16 @@ export async function batchMove(items: MoveItem[], deps: BatchDeps, options: Bat
     const moved = await sendBatchWithRetry(toMove.map(({ index, remove }) => moveRequest(group[index].fileId, group[index].dest, remove)), deps, options);
     toMove.forEach(({ index }, k) => {
       const res = moved[k];
-      const prev = slotResults[index]!;
+      const prev = required(slotResults[index]);
       if (res.status >= 200 && res.status < 300) {
-        slotResults[index] = { ...prev, name: res.body?.name ?? prev.name, parents: res.body?.parents };
+        const body = driveBody(res.body);
+        slotResults[index] = { ...prev, name: body?.name ?? prev.name, parents: body?.parents };
       } else {
         slotResults[index] = { ...prev, status: 'error', error: errorMessage(res) };
       }
     });
 
-    for (const r of slotResults) emit(r!);
+    for (const r of slotResults) emit(required(r));
   }
 
   const ok = results.filter((r) => r.status === 'ok').length;

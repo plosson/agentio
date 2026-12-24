@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { join, resolve } from 'path';
+import { join, resolve } from 'node:path';
 import { resolveInside } from '../../src/utils/safe-path';
 
 const base = '/tmp/agentio-out';

@@ -3,7 +3,7 @@ import {
   checkRange, checkTypes, countMessages, inRange, pickConversations, placeMessages, resolveNames, sortConversation,
 } from '../../../src/plugins/slack/messages';
 import type { SlackConversation, SlackConversationMessages, SlackMessage, SlackUser } from '../../../src/plugins/slack/types';
-import { CliError } from '../../../src/utils/errors';
+import type { CliError } from '../../../src/utils/errors';
 
 const NOW = new Date('2026-10-27T12:00:00Z');
 const msg = (ts: string, extra: Partial<SlackMessage> = {}): SlackMessage => ({
@@ -69,7 +69,7 @@ describe('inRange', () => {
   test('both ends are inclusive', () => {
     expect(inRange('1792454400.000000', r)).toBe(true);
     expect(inRange('1792454399.999000', r)).toBe(false);
-    expect(inRange(String(Date.parse('2026-10-27T00:00:00Z') / 1000) + '.000000', r)).toBe(true);
+    expect(inRange(`${String(Date.parse('2026-10-27T00:00:00Z') / 1000)}.000000`, r)).toBe(true);
   });
 });
 

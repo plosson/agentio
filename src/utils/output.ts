@@ -1,11 +1,11 @@
 import type { Command } from 'commander';
-import { homedir } from 'os';
-import { format } from 'util';
+import { homedir } from 'node:os';
+import { format } from 'node:util';
 
 /** Replace $HOME prefix with `~` for display. */
 export function abbrHome(p: string, home: string = homedir()): string {
   if (p === home) return '~';
-  if (p.startsWith(home + '/')) return '~' + p.slice(home.length);
+  if (p.startsWith(`${home}/`)) return `~${p.slice(home.length)}`;
   return p;
 }
 
@@ -22,7 +22,7 @@ export function boldStderr(
   const bold = stream.isTTY === true && !env.NO_COLOR;
   const write = (...args: unknown[]): void => {
     const text = format(...args);
-    stream.write((bold && text !== '' ? `\x1b[1m${text}\x1b[22m` : text) + '\n');
+    stream.write(`${bold && text !== '' ? `\x1b[1m${text}\x1b[22m` : text}\n`);
   };
   console.error = write;
   console.warn = write;
@@ -36,7 +36,7 @@ export function boldStderr(
  */
 export function logThroughStdout(stream: { write(text: string): unknown } = process.stdout): void {
   const write = (...args: unknown[]): void => {
-    stream.write(format(...args) + '\n');
+    stream.write(`${format(...args)}\n`);
   };
   console.log = write;
   console.info = write;
@@ -96,7 +96,7 @@ export function isJsonMode(): boolean {
 
 /** Write JSON text to stdout, bypassing console.log, which JSON mode sends to stderr. */
 export function writeJson(value: unknown, space?: number): void {
-  process.stdout.write(JSON.stringify(value, null, space) + '\n');
+  process.stdout.write(`${JSON.stringify(value, null, space)}\n`);
 }
 
 /** Print one JSON object on its own line of stdout, tagged with the output version. */

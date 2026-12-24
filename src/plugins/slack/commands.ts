@@ -1,5 +1,6 @@
+import { required } from '../../utils/required';
 import type { Command } from 'commander';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { addProfileWithSetup } from '../profile-host';
 import { addExamples } from '../../utils/command-tree';
 import { createClientGetter } from '../../utils/client-factory';
@@ -575,7 +576,7 @@ in the channel are skipped.`,
         const client = await getWritableClient(options.profile, 'create a canvas');
         const id = await client.createCanvas(markdown, options.channel
           ? { channelId: (await client.getChannel(options.channel)).id }
-          : { title: title!.trim() });
+          : { title: required(title).trim() });
         await reportCanvasChange(client, id, 'Created', options.json);
       })),
     `Examples:

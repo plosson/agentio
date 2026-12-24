@@ -1,10 +1,15 @@
-import { createHash, createHmac, randomBytes } from 'crypto';
+import { required } from '../../src/utils/required';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type {
   AuthenticationResponseJSON,
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
+
+/** WebAuthn JSON carries base64url strings in place of the browser's binary salts. */
+export type WireExtensions = { prf?: { eval?: { first: string }; evalByCredential?: Record<string, { first: string }> } };
+export type WireResults = { prf: { enabled?: boolean; results: { first: unknown } } };
 
 /** Minimal CBOR encoder: maps, byte strings, text, ints and negative ints. */
 export type Cbor = number | string | Uint8Array | Map<Cbor, Cbor>;
@@ -106,18 +111,18 @@ export class SoftAuthenticator {
       [1, 2],
       [3, -7],
       [-1, 1],
-      [-2, Buffer.from(jwk.x!, 'base64url')],
-      [-3, Buffer.from(jwk.y!, 'base64url')],
+      [-2, Buffer.from(required(jwk.x), 'base64url')],
+      [-3, Buffer.from(required(jwk.y), 'base64url')],
     ]);
     const credId = Buffer.from(this.id, 'base64url');
     const len = Buffer.alloc(2);
     len.writeUInt16BE(credId.length);
     const attested = Buffer.concat([Buffer.alloc(16), len, credId, cbor(cose)]);
     const flags = 0x01 | 0x40 | (breaks.uv === false ? 0 : 0x04);
-    const authData = this.authData(breaks.rpId ?? options.rp.id!, flags, this.nextCounter(breaks), attested);
+    const authData = this.authData(breaks.rpId ?? required(options.rp.id), flags, this.nextCounter(breaks), attested);
     const attestationObject = cbor(new Map<Cbor, Cbor>([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
     const prf: { enabled: boolean; results?: { first: string } } = { enabled: breaks.prf !== false };
-    const salt = (options.extensions as any)?.prf?.eval?.first;
+    const salt = (options.extensions as unknown as WireExtensions)?.prf?.eval?.first;
     if (this.opts.prfAtCreate && salt && breaks.prf !== false) {
       prf.results = { first: this.prfOutput(Buffer.from(salt, 'base64url')).toString('base64url') };
     }
@@ -126,7 +131,7 @@ export class SoftAuthenticator {
       rawId: this.id,
       type: 'public-key',
       authenticatorAttachment: 'platform',
-      clientExtensionResults: { prf: prf as any },
+      clientExtensionResults: { prf: prf as unknown as AuthenticationExtensionsPRFOutputs },
       response: {
         clientDataJSON: this.clientData('webauthn.create', options.challenge, breaks.origin ?? origin).toString('base64url'),
         attestationObject: attestationObject.toString('base64url'),
@@ -141,14 +146,14 @@ export class SoftAuthenticator {
     breaks: CeremonyBreaks = {},
   ): Promise<AuthenticationResponseJSON> {
     const flags = 0x01 | (breaks.uv === false ? 0 : 0x04);
-    const authData = this.authData(breaks.rpId ?? options.rpId!, flags, this.nextCounter(breaks));
+    const authData = this.authData(breaks.rpId ?? required(options.rpId), flags, this.nextCounter(breaks));
     const clientData = this.clientData('webauthn.get', options.challenge, breaks.origin ?? origin);
     const raw = new Uint8Array(
       await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, (await this.keys).privateKey, Buffer.concat([authData, sha256(clientData)])),
     );
-    const prf: any = (options.extensions as any)?.prf;
+    const prf = (options.extensions as unknown as WireExtensions)?.prf;
     const first: string | undefined = prf?.evalByCredential?.[this.id]?.first ?? prf?.eval?.first;
-    const clientExtensionResults: any = {};
+    const clientExtensionResults: Partial<WireResults> = {};
     if (first && breaks.prf !== false) {
       clientExtensionResults.prf = { results: { first: this.prfOutput(Buffer.from(first, 'base64url')).toString('base64url') } };
     }
@@ -157,7 +162,7 @@ export class SoftAuthenticator {
       rawId: this.id,
       type: 'public-key',
       authenticatorAttachment: 'platform',
-      clientExtensionResults,
+      clientExtensionResults: clientExtensionResults as AuthenticationResponseJSON['clientExtensionResults'],
       response: {
         clientDataJSON: clientData.toString('base64url'),
         authenticatorData: authData.toString('base64url'),

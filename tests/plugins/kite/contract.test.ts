@@ -1,9 +1,9 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
 import { KiteClient } from '../../../src/plugins/kite/client';
 import { KiteCanvas } from '../../../src/plugins/kite/canvas';
 import { kiteDeviceLogin } from '../../../src/plugins/kite/device-auth';
-import { CliError } from '../../../src/utils/errors';
 import { caught } from './fake-kite';
 
 /**
@@ -36,7 +36,7 @@ const run = BASE && LOG ? describe : describe.skip;
 /** The last sign-in code the server printed for `email`. */
 async function codeFor(email: string): Promise<string> {
   for (let i = 0; i < 50; i++) {
-    const log = readFileSync(LOG!, 'utf8');
+    const log = readFileSync(required(LOG), 'utf8');
     const matches = [...log.matchAll(/Email to: (\S+)\nSubject: +([0-9A-Z ]+?) is your/g)].filter((m) => m[1] === email);
     if (matches.length) return matches[matches.length - 1][2].replace(/\s/g, '');
     await Bun.sleep(100);
@@ -55,9 +55,9 @@ async function post(path: string, body: unknown, cookie?: string): Promise<Respo
 
 /** A browser session for `email`, as the approval page would have. */
 async function browserSession(email: string): Promise<string> {
-  const before = readFileSync(LOG!, 'utf8').length;
+  const before = readFileSync(required(LOG), 'utf8').length;
   expect((await post('/api/auth/code', { email })).status).toBe(200);
-  while (readFileSync(LOG!, 'utf8').length === before) await Bun.sleep(50);
+  while (readFileSync(required(LOG), 'utf8').length === before) await Bun.sleep(50);
   const res = await post('/api/auth/verify-code', { email, code: await codeFor(email) });
   expect(res.status).toBe(200);
   const cookie = res.headers.get('set-cookie');
@@ -69,10 +69,10 @@ async function browserSession(email: string): Promise<string> {
 async function deviceToken(email: string): Promise<string> {
   let approval: Promise<void> = Promise.resolve();
   const { token } = await kiteDeviceLogin({
-    baseUrl: BASE!,
+    baseUrl: required(BASE),
     label: 'agentio contract test',
     onCode: ({ userCode, verificationUrl }) => {
-      expect(new URL(verificationUrl).origin).toBe(new URL(BASE!).origin);
+      expect(new URL(verificationUrl).origin).toBe(new URL(required(BASE)).origin);
       approval = (async () => {
         const cookie = await browserSession(email);
         const res = await post('/api/auth/device/approve', { userCode }, cookie);
@@ -90,8 +90,8 @@ run('contract with a real Kite', () => {
   const OTHER = `agentio-contract-other-${stamp}@example.com`;
 
   test('one pass of every operation', async () => {
-    const client = new KiteClient({ baseUrl: BASE!, token: await deviceToken(ME) });
-    const other = new KiteClient({ baseUrl: BASE!, token: await deviceToken(OTHER) });
+    const client = new KiteClient({ baseUrl: required(BASE), token: await deviceToken(ME) });
+    const other = new KiteClient({ baseUrl: required(BASE), token: await deviceToken(OTHER) });
 
     expect(await client.validate()).toEqual({ valid: true, info: ME });
 
@@ -190,13 +190,13 @@ run('contract with a real Kite', () => {
     // Delete, and a dead token.
     await client.delete(doc.id);
     expect((await caught(client.get(doc.id))).code).toBe('NOT_FOUND');
-    const dead = new KiteClient({ baseUrl: BASE!, token: 'not-a-token' });
+    const dead = new KiteClient({ baseUrl: required(BASE), token: 'not-a-token' });
     expect((await caught(dead.list())).code).toBe('AUTH_EXPIRED');
   }, 120_000);
 
   test('canvases (Kite 1.4.0+), over HTTP', async () => {
-    const client = new KiteClient({ baseUrl: BASE!, token: await deviceToken(`canvas-${ME}`) });
-    const other = new KiteClient({ baseUrl: BASE!, token: await deviceToken(`canvas-${OTHER}`) });
+    const client = new KiteClient({ baseUrl: required(BASE), token: await deviceToken(`canvas-${ME}`) });
+    const other = new KiteClient({ baseUrl: required(BASE), token: await deviceToken(`canvas-${OTHER}`) });
     const canvas = new KiteCanvas(client);
     const board = JSON.stringify({
       nodes: [
@@ -248,7 +248,7 @@ run('contract with a real Kite', () => {
   }, 120_000);
 
   test('how a canvas looks: styles, icons, assets and the theme (Kite with canvas styles)', async () => {
-    const client = new KiteClient({ baseUrl: BASE!, token: await deviceToken(`look-${ME}`) });
+    const client = new KiteClient({ baseUrl: required(BASE), token: await deviceToken(`look-${ME}`) });
     const canvas = new KiteCanvas(client);
     const board = JSON.stringify({
       nodes: [
@@ -266,12 +266,12 @@ run('contract with a real Kite', () => {
       { op: 'update', id: 'e1', set: { color: '5', toEnd: 'arrow', kite: { style: { line: 'dashed', curve: 'step', width: 3 } } } },
       { op: 'theme', set: { background: '#f7f5ef', grid: 'dots', node: { radius: 12 }, edge: { color: '4' } } },
     ], { baseVersion: 1 });
-    const asset = done.ids.icon!;
+    const asset = done.ids.icon;
     const got = await canvas.get(doc.id);
     expect(got.kite?.theme).toEqual({ background: '#f7f5ef', grid: 'dots', node: { radius: 12 }, edge: { color: '4' } });
     expect(got.kite?.assets?.[asset]).toMatchObject({ type: 'svg', name: 'logo' });
-    expect(got.nodes.find((n) => n.id === done.ids.new)!.kite).toMatchObject({ icon: { name: `asset:${asset}` } });
-    expect(got.nodes.find((n) => n.id === 'n1')!.kite).toMatchObject({ style: { fill: '#eef4ff', font: 'grotesk' }, icon: { name: 'lucide:server', position: 'top', size: 40 } });
+    expect(required(got.nodes.find((n) => n.id === done.ids.new)).kite).toMatchObject({ icon: { name: `asset:${asset}` } });
+    expect(required(got.nodes.find((n) => n.id === 'n1')).kite).toMatchObject({ style: { fill: '#eef4ff', font: 'grotesk' }, icon: { name: 'lucide:server', position: 'top', size: 40 } });
     expect(got.edges[0]).toMatchObject({ color: '5', toEnd: 'arrow', kite: { style: { line: 'dashed', curve: 'step', width: 3 } } });
 
     // Merged key by key, null going back to the default; the theme removed.
@@ -280,8 +280,8 @@ run('contract with a real Kite', () => {
       { op: 'theme', set: null },
     ], { baseVersion: done.version });
     const after = await canvas.get(doc.id);
-    expect(after.nodes.find((n) => n.id === 'n1')!.kite).toMatchObject({ style: { font: 'grotesk', textColor: '#111111' } });
-    expect((after.nodes.find((n) => n.id === 'n1')!.kite as Record<string, unknown>).icon).toBeUndefined();
+    expect(required(after.nodes.find((n) => n.id === 'n1')).kite).toMatchObject({ style: { font: 'grotesk', textColor: '#111111' } });
+    expect((required(after.nodes.find((n) => n.id === 'n1')).kite as Record<string, unknown>).icon).toBeUndefined();
     expect(after.kite?.theme).toBeUndefined();
 
     // What Kite refuses, the fake does not need to know: the message comes back.
@@ -299,8 +299,8 @@ run('contract with a real Kite', () => {
   }, 120_000);
 
   test('a canvas as an image (Kite 1.6.0+)', async () => {
-    const client = new KiteClient({ baseUrl: BASE!, token: await deviceToken(`image-${ME}`) });
-    const other = new KiteClient({ baseUrl: BASE!, token: await deviceToken(`image-${OTHER}`) });
+    const client = new KiteClient({ baseUrl: required(BASE), token: await deviceToken(`image-${ME}`) });
+    const other = new KiteClient({ baseUrl: required(BASE), token: await deviceToken(`image-${OTHER}`) });
     const canvas = new KiteCanvas(client);
     const board = JSON.stringify({
       nodes: [

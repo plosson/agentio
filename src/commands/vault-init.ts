@@ -1,7 +1,7 @@
-import { Command } from 'commander';
-import { mkdir, unlink } from 'fs/promises';
-import { existsSync } from 'fs';
-import { dirname, isAbsolute, join } from 'path';
+import type { Command } from 'commander';
+import { mkdir, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
 import { password, input, confirm } from '@inquirer/prompts';
 import { CliError, handleError } from '../utils/errors';
 import { writePointer, readPointer, deletePointer, assertTestWritable, configDir } from '../vault/pointer';
@@ -180,7 +180,7 @@ async function doMigrate(inputs: VaultInputs): Promise<void> {
   const { configPath, tokensPath } = legacyPaths();
   console.log(`Vault created at ${vaultPath}`);
   console.log(
-    `Legacy files preserved at ${configPath}.bak${existsSync(tokensPath + '.bak') ? ` and ${tokensPath}.bak` : ''}`
+    `Legacy files preserved at ${configPath}.bak${existsSync(`${tokensPath}.bak`) ? ` and ${tokensPath}.bak` : ''}`
   );
   console.log('Delete them once you have confirmed the vault works.');
   if (!result.tokensRecovered) {

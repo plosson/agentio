@@ -1,7 +1,8 @@
+import { required } from '../../src/utils/required';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Command } from 'commander';
 import type { AgentioPlugin, CommandInput } from '../../src/plugin-sdk';
 import { loadVault } from '../../src/vault/vault';
@@ -56,9 +57,9 @@ describe('declarative plugins', () => {
     const program = new Command();
     registerDeclarativePlugin(program, testPlugin());
 
-    const root = program.commands.find((command) => command.name() === 'acme-tasks')!;
-    const tasks = root.commands.find((command) => command.name() === 'tasks')!;
-    const get = tasks.commands.find((command) => command.name() === 'get')!;
+    const root = required(program.commands.find((command) => command.name() === 'acme-tasks'));
+    const tasks = required(root.commands.find((command) => command.name() === 'tasks'));
+    const get = required(tasks.commands.find((command) => command.name() === 'get'));
     expect(get.description()).toBe('Get a task');
     expect(get.options.map((option) => option.long)).toContain('--profile');
     expect(get.options.map((option) => option.long)).toContain('--json');
@@ -69,8 +70,8 @@ describe('declarative plugins', () => {
     const registry = new PluginRegistry([testPlugin()]);
     const program = new Command();
     registerProfileCommands(program, registry);
-    const profile = program.commands.find((command) => command.name() === 'profile')!;
-    const add = profile.commands.find((command) => command.name() === 'add')!;
+    const profile = required(program.commands.find((command) => command.name() === 'profile'));
+    const add = required(profile.commands.find((command) => command.name() === 'add'));
     expect(add.registeredArguments[0].description).toContain('acme-tasks');
   });
 

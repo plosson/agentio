@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { checkChannelName, isChannelId, SlackClient } from '../../../src/plugins/slack/client';
 import { caught, FakeSlack, fakeChannel, rawUser, TOKEN } from './fake-slack';
@@ -157,7 +158,7 @@ describe('inviteToChannel', () => {
   test('ids and emails are resolved and invited in one call', async () => {
     const result = await client.inviteToChannel('general', ['U0001', 'u0002@example.com']);
     expect(result.changed.map((u) => u.id)).toEqual(['U0001', 'U0002']);
-    expect(fake.log.find((c) => c.url.endsWith('conversations.invite'))!.params.users).toBe('U0001,U0002');
+    expect(required(fake.log.find((c) => c.url.endsWith('conversations.invite'))).params.users).toBe('U0001,U0002');
   });
 
   test('one unknown email invites nobody', async () => {
@@ -185,7 +186,7 @@ describe('inviteToChannel', () => {
   test('the same person by id and by email is invited once', async () => {
     const result = await client.inviteToChannel('general', ['U0001', 'u0001@example.com', 'U0001']);
     expect(result.changed.map((u) => u.id)).toEqual(['U0001']);
-    expect(fake.log.find((c) => c.url.endsWith('conversations.invite'))!.params.users).toBe('U0001');
+    expect(required(fake.log.find((c) => c.url.endsWith('conversations.invite'))).params.users).toBe('U0001');
   });
 
   test('an empty list or a blank user is refused before any request', async () => {
@@ -430,15 +431,15 @@ describe('leaveChannels', () => {
   test('leaves a public and a private channel, by name and by id', async () => {
     const results = await client.leaveChannels(['#random', 'G0HR']);
     expect(results.map((r) => [r.channel.name, r.changed])).toEqual([['random', true], ['hr', true]]);
-    expect(fake.channels.find((c) => c.id === 'C0RANDOM')!.members).not.toContain('U0ADMIN');
-    expect(fake.channels.find((c) => c.id === 'G0HR')!.members).toEqual(['U0001']);
+    expect(required(fake.channels.find((c) => c.id === 'C0RANDOM')).members).not.toContain('U0ADMIN');
+    expect(required(fake.channels.find((c) => c.id === 'G0HR')).members).toEqual(['U0001']);
   });
 
   test('one wrong name leaves no channel at all', async () => {
     const err = await caught(client.leaveChannels(['random', 'hr', 'no-such-channel']));
     expect(err.code).toBe('NOT_FOUND');
     expect(leaves()).toEqual([]);
-    expect(fake.channels.find((c) => c.id === 'G0HR')!.members).toContain('U0ADMIN');
+    expect(required(fake.channels.find((c) => c.id === 'G0HR')).members).toContain('U0ADMIN');
   });
 
   test('a channel you are not in is skipped without a call', async () => {
@@ -456,7 +457,7 @@ describe('leaveChannels', () => {
   test('the last member of a private channel is refused with a clear message', async () => {
     const err = await caught(client.leaveChannels(['solo']));
     expect(err.message).toContain('last member');
-    expect(fake.channels.find((c) => c.id === 'G0SOLO')!.members).toEqual(['U0ADMIN']);
+    expect(required(fake.channels.find((c) => c.id === 'G0SOLO')).members).toEqual(['U0ADMIN']);
   });
 
   test('a failure part-way names the channels already left', async () => {

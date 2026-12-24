@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import { CliError, httpStatusToErrorCode, redact } from '../../utils/errors';
 import type { ClaudeCredentials } from './types';
 
@@ -139,7 +140,7 @@ function documentPart(result: ToolResult, summary: Record<string, unknown>): str
   const close = `</${tag}>`;
   const blocks = result.content.filter((c) => c.type === 'text' && c.text?.startsWith(open) && c.text.endsWith(close));
   if (blocks.length !== 1) throw new CliError('API_ERROR', 'The artifact document envelope is incomplete or ambiguous');
-  return blocks[0].text!.slice(open.length, -close.length);
+  return required(blocks[0].text).slice(open.length, -close.length);
 }
 
 export class ClaudeArtifactsClient {
@@ -256,7 +257,7 @@ export class ClaudeArtifactsClient {
       if (cursor && seen.has(cursor)) throw new CliError('API_ERROR', 'Claude artifacts repeated a list cursor');
       if (cursor) seen.add(cursor);
     } while (cursor);
-    return combined!;
+    return combined;
   }
 
   async info(artifact: string): Promise<ArtifactInfo> {
@@ -358,7 +359,7 @@ export class ClaudeArtifactsClient {
     const file = Array.isArray(files) ? files.find((f) => record(f) && f.path === 'index.html') : undefined;
     const resources = result.content.filter((c) => c.type === 'resource' && c.resource?.uri === file?.uri);
     if (!file || resources.length !== 1) throw new CliError('API_ERROR', 'Claude artifacts did not return the complete index.html resource');
-    const resource = resources[0].resource!;
+    const resource = required(resources[0].resource);
     let data: Buffer;
     if (typeof resource.blob === 'string') {
       if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(resource.blob)) throw new CliError('API_ERROR', 'Claude artifacts returned invalid base64 data');

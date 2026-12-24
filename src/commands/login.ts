@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { CliError, exitCodeForError, handleError } from '../utils/errors';
 import { addExamples } from '../utils/command-tree';
 import { addJsonOption, printJson } from '../utils/output';

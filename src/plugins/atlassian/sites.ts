@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import type { SetupContext } from '../../plugin-sdk';
 import { CliError } from '../../utils/errors';
 
@@ -53,5 +54,5 @@ export async function selectAtlassianSite(
     kind: 'choice',
     choices: sites.map((site) => ({ value: site.id, label: `${site.name} (${site.url})` })),
   });
-  return sites.find((site) => site.id === id)!;
+  return required(sites.find((site) => site.id === id));
 }

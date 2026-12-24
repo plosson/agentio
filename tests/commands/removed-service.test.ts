@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { clearVaultCache, loadVault } from '../../src/vault/vault';
@@ -88,7 +89,7 @@ describe('a vault that still holds profiles of a removed service', () => {
     const after = await reload();
     expect(after.config.profiles.telegram).toEqual([{ name: 'bare', readOnly: true }]);
     expect(after.credentials.telegram?.alerts).toBeUndefined();
-    expect(after.config.apiKeys![0].allowedProfiles).toEqual(['gdrive/docs']);
+    expect(required(after.config.apiKeys)[0].allowedProfiles).toEqual(['gdrive/docs']);
     expect(after.config.profiles.gdrive).toEqual([{ name: 'docs' }]);
     expect(after.credentials.gdrive?.docs).toEqual({ accessToken: 'at' });
   });

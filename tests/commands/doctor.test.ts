@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { checkCli, cliChecks, renderChecks, type Check } from '../../src/commands/doctor';
 import { CLAUDE_CLI } from '../../src/utils/external-cli';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runCli } from '../helpers/cli';
 import { installFakeCli, type FakeCli } from '../helpers/fake-cli';
 

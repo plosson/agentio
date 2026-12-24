@@ -1,6 +1,6 @@
-import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'http';
-import { createInterface } from 'readline';
-import { URL } from 'url';
+import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createInterface } from 'node:readline';
+import { URL } from 'node:url';
 import { CliError } from '../utils/errors';
 import { whichOnPath } from '../utils/external-cli';
 
@@ -31,7 +31,6 @@ export async function findAvailablePort(host?: string): Promise<number> {
       });
       return port;
     } catch {
-      continue;
     }
   }
   throw new Error(`No available port found in range ${PORT_RANGE_START}-${PORT_RANGE_END}`);

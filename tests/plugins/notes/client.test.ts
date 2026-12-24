@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { bodyToHtml, NotesClient, normaliseNotesUrl, parseLimit } from '../../../src/plugins/notes/client';
 import { CliError } from '../../../src/utils/errors';
@@ -17,7 +18,7 @@ describe('note ids', () => {
   test('an x-coredata id with slashes reaches the note, encoded as one path segment', async () => {
     const note = fake.seed('Groceries', '<div>milk</div>');
     expect((await client.get(note.id)).name).toBe('Groceries');
-    const req = fake.log.at(-1)!;
+    const req = required(fake.log.at(-1));
     expect(req.rawPath).toBe(`/v1/notes/${encodeURIComponent(note.id)}`);
     expect(req.rawPath.split('/').length).toBe(4);
   });
@@ -25,7 +26,7 @@ describe('note ids', () => {
   test('characters that would end the path or start a query stay inside the id', async () => {
     const note = fake.seed('Odd', '<div>x</div>', 'Notes', { id: 'x-coredata://A/ICNote/p1?q=1#frag%2F' });
     expect((await client.get(note.id)).id).toBe(note.id);
-    expect(fake.log.at(-1)!.query).toEqual({});
+    expect(required(fake.log.at(-1)).query).toEqual({});
   });
 
   test('an empty or blank id is refused before any request', async () => {
@@ -129,9 +130,9 @@ describe('errors from the server', () => {
 describe('list and search', () => {
   test('folder, query and limit reach the server as its parameters; absent ones are not sent', async () => {
     await client.list();
-    expect(fake.log.at(-1)!.query).toEqual({});
+    expect(required(fake.log.at(-1)).query).toEqual({});
     await client.list({ folder: 'Work & Play', query: 'a+b c', limit: 5 });
-    expect(fake.log.at(-1)!.query).toEqual({ folder: 'Work & Play', q: 'a+b c', limit: '5' });
+    expect(required(fake.log.at(-1)).query).toEqual({ folder: 'Work & Play', q: 'a+b c', limit: '5' });
   });
 
   test('search matches title or body text', async () => {
@@ -160,7 +161,7 @@ describe('write requests', () => {
   test('update sends only the fields given', async () => {
     const note = fake.seed('A', '<div>keep me</div>');
     await client.update(note.id, { folder: 'Work' });
-    expect(fake.log.at(-1)!.body).toEqual({ folder: 'Work' });
+    expect(required(fake.log.at(-1)).body).toEqual({ folder: 'Work' });
     expect(fake.notes[0].bodyHtml).toBe('<div>keep me</div>');
   });
 

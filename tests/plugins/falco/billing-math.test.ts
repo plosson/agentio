@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import {
   computeDocument,
@@ -50,7 +51,7 @@ describe('computeDocument, against invoices Falco produced', () => {
   test('100.00 excluding VAT at 21 % (invoice 2026101)', () => {
     const doc = computeDocument([line('100')], false);
     expect(money(doc)).toEqual({ excl: '100.00', tax: '21.00', incl: '121.00' });
-    expect(format(doc.lines[0]!.unitPriceWithVat, 4)).toBe('121.0000');
+    expect(format(doc.lines[0].unitPriceWithVat, 4)).toBe('121.0000');
   });
 
   test('200.00 including VAT at 21 %: one line, so no rounding difference to absorb', () => {
@@ -58,8 +59,8 @@ describe('computeDocument, against invoices Falco produced', () => {
     // Invoice 2026100 shows 165.2900 because an earlier app version wrote it.
     const doc = computeDocument([line('200')], true);
     expect(money(doc)).toEqual({ excl: '165.29', tax: '34.71', incl: '200.00' });
-    expect(format(doc.lines[0]!.unitPriceWithoutVat, 4)).toBe('165.2893');
-    expect(format(doc.lines[0]!.amountWithoutVat, 2)).toBe('165.29');
+    expect(format(doc.lines[0].unitPriceWithoutVat, 4)).toBe('165.2893');
+    expect(format(doc.lines[0].amountWithoutVat, 2)).toBe('165.29');
   });
 
   test('850.00 including VAT gives 702.48 (invoice 2026097)', () => {
@@ -71,11 +72,11 @@ describe('computeDocument, edge cases', () => {
   test('VAT-included lines whose rounded bases miss the total: the largest line absorbs the cent', () => {
     // Three lines of 0.10 incl. 21 %: each base rounds to 0.08 (0.24 total), but 0.30 / 1.21 = 0.25.
     const doc = computeDocument([line('0.10'), line('0.10'), line('0.10')], true);
-    expect(format(doc.vatEntries[0]!.base, 2)).toBe('0.25');
+    expect(format(doc.vatEntries[0].base, 2)).toBe('0.25');
     const bases = doc.lines.map((l) => format(l.amountWithoutVat, 2));
     expect(bases).toEqual(['0.09', '0.08', '0.08']);
     const sum = doc.lines.reduce((s, l) => s + l.amountWithoutVat, 0n);
-    expect(sum).toBe(doc.vatEntries[0]!.base);
+    expect(sum).toBe(doc.vatEntries[0].base);
   });
 
   test('VAT is computed once per rate on the summed amounts, not per line', () => {
@@ -101,8 +102,8 @@ describe('computeDocument, edge cases', () => {
   test('discounts are taken before rounding the line', () => {
     const doc = computeDocument([line('33.33', '21', '3', { discountPercent: f('10') })], false);
     // 99.99 - 9.999 = 89.991 → 89.99
-    expect(format(doc.lines[0]!.amountWithoutVat, 2)).toBe('89.99');
-    expect(format(doc.lines[0]!.discountAmount!, 2)).toBe('10.00');
+    expect(format(doc.lines[0].amountWithoutVat, 2)).toBe('89.99');
+    expect(format(required(doc.lines[0].discountAmount), 2)).toBe('10.00');
   });
 
   test('fractional quantities are kept to four decimals', () => {
@@ -158,15 +159,15 @@ describe('due dates', () => {
   });
 
   test('days, months, and the two end-of-month rules', () => {
-    expect(iso(computeDueDate(day('2026-12-10'), parseDueDateFormat('30J')!))).toBe('2027-01-09');
-    expect(iso(computeDueDate(day('2026-12-10'), parseDueDateFormat('30JF')!))).toBe('2027-01-31');
-    expect(iso(computeDueDate(day('2026-12-10'), parseDueDateFormat('30Jf')!))).toBe('2027-01-30');
-    expect(iso(computeDueDate(day('2026-12-10'), parseDueDateFormat('0J')!))).toBe('2026-12-10');
+    expect(iso(computeDueDate(day('2026-12-10'), required(parseDueDateFormat('30J'))))).toBe('2027-01-09');
+    expect(iso(computeDueDate(day('2026-12-10'), required(parseDueDateFormat('30JF'))))).toBe('2027-01-31');
+    expect(iso(computeDueDate(day('2026-12-10'), required(parseDueDateFormat('30Jf'))))).toBe('2027-01-30');
+    expect(iso(computeDueDate(day('2026-12-10'), required(parseDueDateFormat('0J'))))).toBe('2026-12-10');
   });
 
   test('adding a month clamps to the end of a shorter month, leap years included', () => {
-    expect(iso(computeDueDate(day('2027-01-31'), parseDueDateFormat('1M')!))).toBe('2027-02-28');
-    expect(iso(computeDueDate(day('2028-01-31'), parseDueDateFormat('1M')!))).toBe('2028-02-29');
-    expect(iso(computeDueDate(day('2026-11-30'), parseDueDateFormat('3M')!))).toBe('2027-02-28');
+    expect(iso(computeDueDate(day('2027-01-31'), required(parseDueDateFormat('1M'))))).toBe('2027-02-28');
+    expect(iso(computeDueDate(day('2028-01-31'), required(parseDueDateFormat('1M'))))).toBe('2028-02-29');
+    expect(iso(computeDueDate(day('2026-11-30'), required(parseDueDateFormat('3M'))))).toBe('2027-02-28');
   });
 });

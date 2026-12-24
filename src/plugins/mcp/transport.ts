@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import { CliError } from '../../utils/errors';
 import { agentioVersion } from '../../utils/version';
 import type { McpEra } from './types';
@@ -57,7 +58,7 @@ async function readRpc(response: Response, id: number): Promise<RpcResponse> {
   try {
     return JSON.parse(text) as RpcResponse;
   } catch {
-    throw new CliError('API_ERROR', 'MCP server answered with something that is not JSON-RPC (HTTP ' + response.status + ')');
+    throw new CliError('API_ERROR', `MCP server answered with something that is not JSON-RPC (HTTP ${response.status})`);
   }
 }
 
@@ -90,7 +91,7 @@ export class HttpMcpTransport implements McpTransport {
       ...extra,
     };
     const token = this.options.token?.();
-    if (token) headers.Authorization = 'Bearer ' + token;
+    if (token) headers.Authorization = `Bearer ${token}`;
     if (this.sessionId) headers['Mcp-Session-Id'] = this.sessionId;
     let response: Response;
     try {
@@ -102,7 +103,7 @@ export class HttpMcpTransport implements McpTransport {
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 60_000),
       });
     } catch (err) {
-      throw new CliError('NETWORK_ERROR', 'Could not reach the MCP server: ' + (err instanceof Error ? err.message : String(err)));
+      throw new CliError('NETWORK_ERROR', `Could not reach the MCP server: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (response.status === 401 || response.status === 403) {
       const challenge = response.headers.get('www-authenticate');
@@ -138,7 +139,7 @@ export class HttpMcpTransport implements McpTransport {
       await this.initializeLegacy();
       response = await this.post({ jsonrpc: '2.0', id, method, params }, { 'MCP-Protocol-Version': this.protocolVersion ?? LEGACY_PROTOCOL_VERSION });
     }
-    if (!response.ok) throw new CliError('API_ERROR', 'MCP server answered HTTP ' + response.status + ' to ' + method);
+    if (!response.ok) throw new CliError('API_ERROR', `MCP server answered HTTP ${response.status} to ${method}`);
     const message = await readRpc(response, id);
     if (message.error) throw rpcError(message.error);
     return message.result as T;
@@ -151,7 +152,7 @@ export class HttpMcpTransport implements McpTransport {
       params: { protocolVersion: LEGACY_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'agentio', version: agentioVersion() } },
     }, {});
     if (!response.ok) {
-      throw new CliError('CONFIG_ERROR', 'MCP server rejected initialize (HTTP ' + response.status + ')', 'agentio supports Streamable HTTP servers only; the deprecated HTTP+SSE transport is not supported');
+      throw new CliError('CONFIG_ERROR', `MCP server rejected initialize (HTTP ${response.status})`, 'agentio supports Streamable HTTP servers only; the deprecated HTTP+SSE transport is not supported');
     }
     const session = response.headers.get('mcp-session-id');
     if (session) this.sessionId = session;
@@ -168,7 +169,7 @@ export class HttpMcpTransport implements McpTransport {
   async connect(): Promise<{ era: McpEra; protocolVersion: string; serverInfo?: { name?: string; title?: string }; instructions?: string }> {
     if (this.era === 'legacy') {
       const init = await this.initializeLegacy();
-      return { era: 'legacy', protocolVersion: this.protocolVersion!, serverInfo: init.serverInfo, instructions: init.instructions };
+      return { era: 'legacy', protocolVersion: required(this.protocolVersion), serverInfo: init.serverInfo, instructions: init.instructions };
     }
     let attempt = await this.modern<{ supportedVersions?: string[]; serverInfo?: { name?: string; title?: string }; instructions?: string }>('server/discover', {});
     if (!attempt.ok && attempt.error && MODERN_ERROR_CODES.has(attempt.error.code)) {
@@ -188,7 +189,7 @@ export class HttpMcpTransport implements McpTransport {
     }
     // Anything else is a legacy server.
     const init = await this.initializeLegacy();
-    return { era: 'legacy', protocolVersion: this.protocolVersion!, serverInfo: init.serverInfo, instructions: init.instructions };
+    return { era: 'legacy', protocolVersion: required(this.protocolVersion), serverInfo: init.serverInfo, instructions: init.instructions };
   }
 
   async request<T = unknown>(method: string, params: Record<string, unknown> = {}, name?: string): Promise<T> {
@@ -200,14 +201,14 @@ export class HttpMcpTransport implements McpTransport {
     const result = await this.modern<T>(method, params, name);
     if (result.ok) return result.value;
     if (result.error) throw rpcError(result.error);
-    throw new CliError('API_ERROR', 'MCP server answered HTTP ' + result.status + ' to ' + method);
+    throw new CliError('API_ERROR', `MCP server answered HTTP ${result.status} to ${method}`);
   }
 
   async close(): Promise<void> {
     if (!this.sessionId) return;
     const headers: Record<string, string> = { 'Mcp-Session-Id': this.sessionId, ...(this.options.headers ?? {}) };
     const token = this.options.token?.();
-    if (token) headers.Authorization = 'Bearer ' + token;
+    if (token) headers.Authorization = `Bearer ${token}`;
     try {
       const response = await this.fetchImpl(this.options.url, { method: 'DELETE', headers, signal: AbortSignal.timeout(5_000) });
       await response.body?.cancel();
@@ -217,9 +218,9 @@ export class HttpMcpTransport implements McpTransport {
 }
 
 export function rpcError(error: { code: number; message: string }): CliError {
-  if (error.code === -32602) return new CliError('INVALID_PARAMS', 'MCP server: ' + error.message);
-  if (error.code === -32601) return new CliError('NOT_FOUND', 'MCP server: ' + error.message, 'If the server changed its tools, run: agentio mcp profile refresh <cmd>');
-  return new CliError('API_ERROR', 'MCP server error ' + error.code + ': ' + error.message);
+  if (error.code === -32602) return new CliError('INVALID_PARAMS', `MCP server: ${error.message}`);
+  if (error.code === -32601) return new CliError('NOT_FOUND', `MCP server: ${error.message}`, 'If the server changed its tools, run: agentio mcp profile refresh <cmd>');
+  return new CliError('API_ERROR', `MCP server error ${error.code}: ${error.message}`);
 }
 
 /** List every tool, following nextCursor. */

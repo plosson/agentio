@@ -1,5 +1,6 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { CLAUDE_CLI, findCli, runExternalCli, withTempDir } from '../../src/utils/external-cli';
 import { CliError } from '../../src/utils/errors';
 import { installFakeCli, type FakeCli } from '../helpers/fake-cli';
@@ -13,7 +14,7 @@ const run = (env: Record<string, string> = {}, extra: Partial<Parameters<typeof 
 
 test('a missing CLI gives an error a model can act on', async () => {
   process.env.PATH = '/nonexistent';
-  const err = (() => { try { findCli(CLAUDE_CLI); } catch (e) { return e as CliError; } })()!;
+  const err = required((() => { try { findCli(CLAUDE_CLI); } catch (e) { return e as CliError; } })());
   expect(err.code).toBe('CONFIG_ERROR');
   expect(err.message).toContain('claude CLI');
   expect(err.suggestion).toContain('curl -fsSL https://claude.ai/install.sh | bash');

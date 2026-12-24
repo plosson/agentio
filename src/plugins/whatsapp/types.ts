@@ -88,17 +88,26 @@ export interface WhatsAppCredentials {
   storeKey: string;
 }
 
+export interface WaMessage {
+  key: { id?: string; remoteJid?: string; remoteJidAlt?: string; participant?: string; participantAlt?: string; fromMe?: boolean };
+  message?: unknown;
+  messageTimestamp?: unknown;
+  pushName?: string;
+}
+
+export type WaCredentials = Record<string, unknown> & { me?: { id?: string } };
+
 /**
  * The slice of a Baileys socket the session uses. Tests implement it, so
  * nothing but the default loader imports Baileys.
  */
 export interface WaSocket {
   ev: {
-    on(event: string, listener: (payload: any) => void): void;
+    on(event: string, listener: (payload: unknown) => void): void;
     removeAllListeners(event: string): void;
   };
   user?: { id: string; lid?: string; name?: string };
-  sendMessage(jid: string, content: { text: string }): Promise<any>;
+  sendMessage(jid: string, content: { text: string }): Promise<WaMessage>;
   onWhatsApp(...numbers: string[]): Promise<Array<{ jid: string; exists: boolean }> | undefined>;
   readMessages(keys: Array<{ remoteJid: string; id: string; participant?: string; fromMe: boolean }>): Promise<void>;
   /**
@@ -123,10 +132,10 @@ export type WaVersion = [number, number, number];
 
 /** The auth state a socket is opened with, in Baileys' shape. */
 export interface WaAuthState {
-  creds: Record<string, any>;
+  creds: WaCredentials;
   keys: {
-    get(type: string, ids: string[]): Promise<Record<string, any>>;
-    set(data: Record<string, Record<string, any>>): Promise<void>;
+    get(type: string, ids: string[]): Promise<Record<string, unknown>>;
+    set(data: Record<string, Record<string, unknown>>): Promise<void>;
     listIds?(type: string): Promise<string[]>;
   };
 }
@@ -135,15 +144,15 @@ export interface WaAuthState {
 export interface BaileysApi {
   makeSocket(options: {
     auth: WaAuthState;
-    getMessage: (key: { id?: string | null; fromMe?: boolean | null }) => Promise<any>;
+    getMessage: (key: { id?: string | null; fromMe?: boolean | null }) => Promise<unknown>;
     version?: WaVersion;
   }): WaSocket;
   /** Fetch the current WhatsApp Web version so outdated defaults do not fail with 405. */
   fetchVersion?(): Promise<WaVersion | undefined>;
-  initAuthCreds(): Record<string, any>;
+  initAuthCreds(): WaCredentials;
   /** Encode a value, Buffers included, as plain JSON; and back. */
   toJson(value: unknown): unknown;
-  fromJson(value: unknown): any;
+  fromJson(value: unknown): unknown;
   /** Baileys wants app-state keys back as protobuf objects. */
   appStateSyncKey(value: unknown): unknown;
   /** Fetch a media file from WhatsApp's servers and decrypt it. An HTTP failure keeps its status code. */

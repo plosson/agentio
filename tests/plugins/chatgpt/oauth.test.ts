@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { buildAuthorizeUrl, credentialsFromTokens, exchangeCode, refreshTokens, CODEX_CLIENT_ID } from '../../../src/plugins/chatgpt/oauth';
 import { caught, FakeFetch } from '../../helpers/fake-fetch';
@@ -46,8 +47,8 @@ describe('credentialsFromTokens', () => {
   test('an access token without a readable expiry expires in an hour', () => {
     const now = Date.now();
     const c = credentialsFromTokens({ id_token: ID, access_token: 'opaque', refresh_token: 'r' });
-    expect(c.expiresAt! - now).toBeGreaterThan(59 * 60_000);
-    expect(c.expiresAt! - now).toBeLessThan(61 * 60_000);
+    expect(required(c.expiresAt) - now).toBeGreaterThan(59 * 60_000);
+    expect(required(c.expiresAt) - now).toBeLessThan(61 * 60_000);
   });
 });
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { chmod, writeFile } from 'fs/promises';
+import { chmod, writeFile } from 'node:fs/promises';
 import { withTempVault } from '../helpers/vault';
 import { startStubPager, type StubPager } from '../helpers/stub-pager';
 import { pageIfLocked } from '../../src/daemon/boot-page';
@@ -178,7 +178,7 @@ describe('daemon boot', () => {
     });
   }
 
-  async function listening(proc: ReturnType<typeof boot>): Promise<any> {
+  async function listening(proc: ReturnType<typeof boot>): Promise<Record<string, unknown>> {
     const reader = proc.stdout.getReader();
     let text = '';
     while (!text.includes('\n')) {

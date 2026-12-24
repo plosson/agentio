@@ -1,7 +1,8 @@
+import { required } from '../../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, readdir, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   attachmentKind,
   buildAttachmentFilename,
@@ -25,7 +26,7 @@ import { printGChatMessage, printGChatMessageList } from '../../../../src/plugin
 import { parseDateOption } from '../../../../src/utils/options';
 import { GChatClient } from '../../../../src/plugins/google/gchat/client';
 import { SCOPES } from '../../../../src/plugins/google/oauth';
-import { CliError } from '../../../../src/utils/errors';
+import type { CliError } from '../../../../src/utils/errors';
 import type { GChatAttachment, GChatMessage } from '../../../../src/plugins/google/gchat/types';
 
 const UPLOAD: GChatAttachment = {
@@ -207,7 +208,7 @@ describe('file names', () => {
   });
 
   test('sanitize bounds the length but keeps the extension', () => {
-    const long = sanitizeFilenamePart('x'.repeat(300) + '.pdf', 50);
+    const long = sanitizeFilenamePart(`${'x'.repeat(300)}.pdf`, 50);
     expect(long.length).toBe(50);
     expect(long.endsWith('.pdf')).toBe(true);
   });
@@ -255,7 +256,7 @@ describe('download routing', () => {
     const { calls, deps } = fakeFetch([['https://chat.googleapis.com/v1/media/', () => new Response('JPEG')]]);
     const { response } = await openAttachment(UPLOAD, deps);
     expect(await response.text()).toBe('JPEG');
-    expect(calls).toEqual([{ url: mediaDownloadUrl(UPLOAD.attachmentDataRef!.resourceName!), auth: 'Bearer tok' }]);
+    expect(calls).toEqual([{ url: mediaDownloadUrl(required(required(UPLOAD.attachmentDataRef).resourceName)), auth: 'Bearer tok' }]);
   });
 
   test('a Google Doc in Drive is exported without a metadata lookup', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { readFile } from 'fs/promises';
-import { relative } from 'path';
+import { readFile } from 'node:fs/promises';
+import { relative } from 'node:path';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 

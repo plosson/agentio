@@ -1,7 +1,8 @@
+import { required } from '../../../src/utils/required';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { argValue, buildBody, parseArgs, uploadLocalFiles } from '../../../src/plugins/higgsfield/body';
 import { HiggsfieldApiError, HiggsfieldClient, parseKey, parseModelId } from '../../../src/plugins/higgsfield/client';
 import { describeKey, higgsfieldProfileAdd } from '../../../src/plugins/higgsfield/commands';
@@ -70,7 +71,7 @@ test('upload goes through the presigned URL with its headers and never sends the
   server = new FakeHiggsfield();
   const url = await client().upload(new Blob(['bytes']), 'image/png');
   expect(url).toStartWith(`${server.url}/cdn/input/`);
-  const put = server.log.find((r) => r.method === 'PUT')!;
+  const put = required(server.log.find((r) => r.method === 'PUT'));
   expect(put.headers.authorization).toBeUndefined();
   expect(put.headers['content-type']).toBe('image/png');
   expect(new TextDecoder().decode([...server.stored.values()][0])).toBe('bytes');
@@ -87,7 +88,7 @@ test('run end to end: submit with an Idempotency-Key, wait, save every output', 
   const paths = await saveOutputs(c, status, `${dir}/`);
   expect(paths).toEqual([join(dir, `${accepted.request_id}-1.png`), join(dir, `${accepted.request_id}-2.png`)]);
   expect(readFileSync(paths[0], 'utf8')).toBe('output /cdn/out/a.png');
-  const submitted = server.log.find((r) => r.path === '/higgsfield-ai/soul/v2/standard')!;
+  const submitted = required(server.log.find((r) => r.path === '/higgsfield-ai/soul/v2/standard'));
   expect(submitted.headers['idempotency-key']).toBe('idem-1');
   expect(submitted.headers.authorization).toBe('Key kid:ksecret');
   expect(server.log.filter((r) => r.path.startsWith('/cdn/')).every((r) => !r.headers.authorization)).toBe(true);
@@ -125,7 +126,7 @@ test('failed, nsfw and canceled requests are errors with what Higgsfield said', 
     const { request_id } = await submit(client(), 'm/x', {}, 'k', quiet);
     const final = await waitFor(client(), request_id, quiet);
     expect(final.status).toBe(status);
-    expect(failureOf(final)!.message).toContain(text);
+    expect(required(failureOf(final)).message).toContain(text);
     server.stop();
   }
 });

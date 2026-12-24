@@ -1,6 +1,7 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ICON_SVG, INDEX_HTML, PAGE_SCRIPT } from '../../../src/daemon/ui/assets';
 import { isIpHost } from '../../../src/daemon/passkeys';
 import { IP_HOSTS, NAMED_HOSTS } from '../../helpers/ip-hosts';
@@ -193,7 +194,7 @@ describe('the assembled admin page', () => {
   test('an empty vault welcomes the owner with service cards, not a command', () => {
     const first = script.slice(script.indexOf('function firstRun('), script.indexOf('// ---------- Add one service'));
     expect(first).toContain('Welcome to your vault');
-    expect(first).toContain('<img class="welcome-icon" src="/ui/icon.svg?v=${state.version}" alt="">');
+    expect(first).toContain(`<img class="welcome-icon" src="/ui/icon.svg?v=\${state.version}" alt="">`);
     expect(first).toContain('welcomeServices(addableServices(), FEATURED, Boolean(state.ui.allServices), displayName)');
     // Each card is a button that opens the sheet for its service, with the service's tile and name.
     expect(first).toMatch(/<button type="button" class="svc-card" data-action="add-service" data-service="\$\{id\}">\$\{tile\(id\)\}/);
@@ -245,7 +246,7 @@ describe('the assembled admin page', () => {
     expect(fn).toContain('window.agentioCompanion.reauth(service, profile, displayName(service))');
     const view = script.slice(script.indexOf('VIEWS.profile ='), script.indexOf('VIEWS.add ='));
     expect(view).toContain('canReauthInApp(r.service)');
-    expect(view).toContain('<button class="button primary" data-action="reauth-in-app" data-ref="${ref}">Sign in again</button>');
+    expect(view).toContain(`<button class="button primary" data-action="reauth-in-app" data-ref="\${ref}">Sign in again</button>`);
     // Both failing states offer it; the command block remains the fallback.
     expect(view.match(/\$\{signInAgain\}/g)).toHaveLength(2);
     expect(view).toContain('command(fix)');
@@ -253,7 +254,7 @@ describe('the assembled admin page', () => {
     const listener = script.match(/window\.addEventListener\('agentio:profiles-changed', [\s\S]*?\n\}\);/)?.[0] ?? '';
     expect(listener.match(/testProfiles\(\[/g)).toHaveLength(1);
     expect(listener.indexOf('testProfiles(')).toBeGreaterThan(listener.indexOf('await loadAll()'));
-    expect(listener).toContain('`${service}/${profile}`');
+    expect(listener).toContain(`\`\${service}/\${profile}\``);
   });
 
   test('"Signed in as" never shows the service address', () => {
@@ -265,14 +266,14 @@ describe('the assembled admin page', () => {
   test('after the app adds a profile, the page reloads and opens it', () => {
     const listener = script.match(/window\.addEventListener\('agentio:profiles-changed', [\s\S]*?\n\}\);/)?.[0] ?? '';
     expect(listener).toContain('await loadAll()');
-    expect(listener).toContain("routeHash({ view: 'profile', ref: `${service}/${profile}` })");
+    expect(listener).toContain(`routeHash({ view: 'profile', ref: \`\${service}/\${profile}\` })`);
     // A detail that is not two strings opens the list instead of a broken route.
     expect(listener).toContain("typeof service === 'string' && typeof profile === 'string'");
   });
 
   test('the browser title follows the H1: "<H1> · agentio"', () => {
     expect(script).toContain('function setTitle(');
-    expect(script).toContain("`${h1.textContent.trim()} · agentio`");
+    expect(script).toContain(`\`\${h1.textContent.trim()} · agentio\``);
   });
 
   test('layout: sidebar, list and details from 900 px; one pane at a time below', () => {
@@ -408,7 +409,7 @@ describe('the assembled admin page', () => {
     expect(script).toContain('state.ui.renameDraft ?? title');
     expect(script).toMatch(/SUBMITS\['rename-profile'\][\s\S]*?state\.ui\.renameDraft = name;/);
     expect(script).toMatch(/SUBMITS\['rename-machine'\][\s\S]*?state\.ui\.renameDraft = name;/);
-    expect(script.match(/state\.ui\.renameDraft = undefined;/g)!.length).toBeGreaterThanOrEqual(5);
+    expect(required(script.match(/state\.ui\.renameDraft = undefined;/g)).length).toBeGreaterThanOrEqual(5);
   });
 
   test('approval: one screen — the code, who asks with a live countdown, the presets, Approve or Deny', () => {
@@ -417,8 +418,8 @@ describe('the assembled admin page', () => {
     expect(script).toContain('Approve this sign-in?');
     expect(script).toContain("displayPanel('Code', req.userCode)");
     expect(script).toContain('Is this the code on the machine signing in? If not, deny it.');
-    expect(script).toContain('Requested ${relativeTime(req.createdAt, now)} from <b>${req.from}</b>');
-    expect(script).toContain('data-countdown="${req.expiresAt}"');
+    expect(script).toContain(`Requested \${relativeTime(req.createdAt, now)} from <b>\${req.from}</b>`);
+    expect(script).toContain(`data-countdown="\${req.expiresAt}"`);
     expect(script).toMatch(/name="\$\{prefix\}-preset" value="read-all" checked/);
     expect(script).toContain('This sign-in request has ended or was already answered. Run agentio login again on the machine.');
     expect(script).not.toContain('<span class="steps"');
@@ -496,14 +497,14 @@ describe('the assembled admin page', () => {
     // The install command comes from the server's install guide, defined once ahead of the screens.
     expect(script).toContain('const INSTALL_COMMAND = "curl -LsSf https://houlahop.com/agentio/install | sh";');
     expect(script.indexOf('const INSTALL_COMMAND')).toBeLessThan(script.indexOf('function connectCard('));
-    expect(card).toContain('data-action="copy" data-text="${prompt}"');
+    expect(card).toContain(`data-action="copy" data-text="\${prompt}"`);
     // A waiting machine is denied in place but approved on the approval page, where its access is chosen.
-    expect(card).toContain('data-action="deny-sign-in" data-code="${req.userCode}"');
+    expect(card).toContain(`data-action="deny-sign-in" data-code="\${req.userCode}"`);
     expect(card).toContain("routeHash({ view: 'authorize', code: req.userCode })");
     expect(card).not.toContain('approve: true');
     // The Connect page is the same card, plus the key made by hand.
     const connect = script.slice(script.indexOf('VIEWS.connect ='), script.indexOf("SUBMITS['create-key']"));
-    expect(connect).toContain('${connectCard()}');
+    expect(connect).toContain(`\${connectCard()}`);
     expect(connect).toContain('data-submit="create-key"');
   });
 
@@ -555,8 +556,8 @@ describe('the assembled admin page', () => {
     expect(list).toContain('groupProfiles(visible, displayName)');
     expect(list).toContain('problemsFirst(g.rows, state.results)');
     // Plain: the name, and for a stored MCP server a text badge, never an icon.
-    expect(list).toContain('<h2 class="group-name">${g.name}${mcpOf(g.service) ? html` <span class="badge"');
-    expect(list).toContain('<ul class="rows" aria-label="${g.name}">');
+    expect(list).toContain(`<h2 class="group-name">\${g.name}\${mcpOf(g.service) ? html\` <span class="badge"`);
+    expect(list).toContain(`<ul class="rows" aria-label="\${g.name}">`);
     expect(list).not.toMatch(/group-name">\$\{icon\(/);
     expect(list).toContain('lead: tile(r.service)');
     expect(list).toContain('current: ref === current');
@@ -573,7 +574,7 @@ describe('the assembled admin page', () => {
 
   test("a row's status dot carries its word, for screen readers and as a tooltip", () => {
     const item = script.slice(script.indexOf('function listItem('), script.indexOf('function banner('));
-    expect(item).toContain('<span class="dot ${dot.tone}" title="${dot.word}" aria-hidden="true"></span><span class="sr-only">${dot.word}</span>');
+    expect(item).toContain(`<span class="dot \${dot.tone}" title="\${dot.word}" aria-hidden="true"></span><span class="sr-only">\${dot.word}</span>`);
     expect(item).toContain('aria-current="page"');
     expect(item).not.toContain('dense');
     const list = script.slice(script.indexOf('LISTS.profiles ='), script.indexOf('VIEWS.profile ='));
@@ -582,7 +583,7 @@ describe('the assembled admin page', () => {
 
   test('tile() escapes the colour and the letter, and never uses a style attribute', () => {
     const t = script.slice(script.indexOf('function tile('), script.indexOf('const GLYPHS'));
-    expect(t).toContain('fill="${escapeHtml(colour)}"');
+    expect(t).toContain(`fill="\${escapeHtml(colour)}"`);
     expect(t).toContain('escapeHtml((displayName(service)[0] || ');
     expect(t).toContain('<g fill="white" transform="translate(5 5) scale(0.5833)">');
     expect(t).not.toMatch(/style=/);
@@ -592,14 +593,14 @@ describe('the assembled admin page', () => {
 
   test('a multi-colour icon keeps its own colours, full size, outside the white group; corners clipped in CSS', () => {
     const t = script.slice(script.indexOf('function tile('), script.indexOf('const GLYPHS'));
-    expect(t).toContain('fill="${escapeHtml(fill)}"');
+    expect(t).toContain(`fill="\${escapeHtml(fill)}"`);
     expect(t).not.toContain('clipPath');
     const ICONS = {
       multi: ['Multi', null, [['#123456', 'M0 0h24v24H0z'], ['"><script>', 'M1 1h2']]],
       single: ['Single', '#abcdef', 'M2 2h4'],
     };
     const tile = new Function('escapeHtml', 'raw', 'ICONS', 'PLUGIN_METADATA', 'displayName', 'serviceColour', `${t}; return tile;`)(
-      escapeHtml, raw, ICONS, {}, (s: string) => (ICONS as any)[s]?.[0] || s, (s: string) => (ICONS as any)[s]?.[1] || '');
+      escapeHtml, raw, ICONS, {}, (s: string) => (ICONS as Record<string, readonly string[]>)[s]?.[0] || s, (s: string) => (ICONS as Record<string, readonly string[]>)[s]?.[1] || '');
     const multi: string = tile('multi').__html;
     expect(multi).toContain('<rect width="24" height="24" rx="5.5"/>');
     expect(multi).not.toContain('<g fill="white"');
@@ -622,9 +623,9 @@ describe('the assembled admin page', () => {
       // An app icon whose plugin sets brand.color, as Apple Notes does.
       app: ['App', null, [['#123456', 'M0 0h24v24H0z']]],
     };
-    const serviceColour = (s: string) => ({ app: '#FFCC00' } as Record<string, string>)[s] || (ICONS as any)[s]?.[1] || '';
+    const serviceColour = (s: string) => ({ app: '#FFCC00' } as Record<string, string>)[s] || (ICONS as Record<string, readonly string[]>)[s]?.[1] || '';
     const tile = new Function('escapeHtml', 'raw', 'ICONS', 'PLUGIN_METADATA', 'displayName', 'serviceColour', `${t}; return tile;`)(
-      escapeHtml, raw, ICONS, {}, (s: string) => (ICONS as any)[s]?.[0] || s, serviceColour);
+      escapeHtml, raw, ICONS, {}, (s: string) => (ICONS as Record<string, readonly string[]>)[s]?.[0] || s, serviceColour);
     const logo: string = tile('logo').__html;
     expect(logo).toContain('<rect x=".25" y=".25" width="23.5" height="23.5" rx="5.25" fill="white" stroke="#D1D1D6" stroke-width=".5"/>');
     // The brand colour is for the charts, never the tile behind a full-colour logo.
@@ -675,7 +676,7 @@ describe('the assembled admin page', () => {
       { id: 'delete', title: 'Delete Profile…' },
     ]);
     // Sign In Again only where the app can do it.
-    expect(menuFor(app, rows, false)('kite/a b').map((e: any) => e.id ?? e)).toEqual(['test', 'rename', 'copy-name', '-', 'delete']);
+    expect(menuFor(app, rows, false)('kite/a b').map((e: { id?: string }) => e.id ?? e)).toEqual(['test', 'rename', 'copy-name', '-', 'delete']);
     // In a browser, an older app without the call, or for a profile that is gone: no menu, the usual one shows.
     expect(menuFor(undefined, rows)('kite/a b')).toBeNull();
     expect(menuFor({ present: true }, rows)('kite/a b')).toBeNull();
@@ -686,7 +687,7 @@ describe('the assembled admin page', () => {
     for (const id of ["test:", "'sign-in-again':", 'rename:', "'copy-name':", 'delete:']) expect(actions).toContain(id);
     expect(actions).toContain('testProfiles([ref])');
     expect(actions).toContain("ACTIONS['reauth-in-app']({ dataset: { ref } })");
-    expect(actions).toContain("ACTIONS['start-rename']({ dataset: { key: `profile:${ref}` } })");
+    expect(actions).toContain(`ACTIONS['start-rename']({ dataset: { key: \`profile:\${ref}\` } })`);
     expect(actions).toContain('copyText(ref)');
     expect(actions).toContain("ACTIONS['delete-profile']({ dataset: { ref } })");
     // Rows carry their ref for the menu; the right-click asks the app, and only a known id acts.
@@ -711,7 +712,7 @@ describe('the assembled admin page', () => {
 
   test("a profile's page leads with its service tile", () => {
     const view = script.slice(script.indexOf('VIEWS.profile ='), script.indexOf('VIEWS.add ='));
-    expect(view).toContain("<div class=\"lead-panel\">${tile(r.service, 'lg')}${displayPanel('Signed in as'");
+    expect(view).toContain(`<div class="lead-panel">\${tile(r.service, 'lg')}\${displayPanel('Signed in as'`);
   });
 
   test('the status in a selected row takes the row\'s text colour, not its tone', () => {
@@ -740,7 +741,7 @@ describe('the assembled admin page', () => {
 
   test('"/" does nothing when the filter box is hidden', () => {
     const keys = script.slice(script.indexOf("document.addEventListener('keydown'"), script.indexOf("document.addEventListener('submit'"));
-    expect(keys).toContain('if (!box || !box.offsetParent) return;');
+    expect(keys).toContain('if (!box?.offsetParent) return;');
     expect(keys.indexOf('!box.offsetParent')).toBeLessThan(keys.indexOf('ev.preventDefault();\n  box.focus()'));
   });
 
@@ -872,7 +873,7 @@ describe('the assembled admin page', () => {
 
   test('a waiting sign-in shows on every screen with a live countdown', () => {
     expect(script).toContain('function signInBanner(');
-    expect(script).toContain('data-countdown="${req.expiresAt}"');
+    expect(script).toContain(`data-countdown="\${req.expiresAt}"`);
     expect(script).toContain("ACTIONS['deny-sign-in']");
   });
 
@@ -910,7 +911,7 @@ describe('final review fixes', () => {
   test('the rename draft is kept on every input and used by every redraw', () => {
     expect(script).toMatch(/INPUTS\.rename = \(input\) => \{ state\.ui\.renameDraft = input\.value; \};/);
     expect(script).toContain('data-input="rename"');
-    expect(script).toContain('value="${state.ui.renameDraft ?? title}"');
+    expect(script).toContain(`value="\${state.ui.renameDraft ?? title}"`);
     expect(script).not.toContain('state.ui.renameError ? (state.ui.renameDraft ?? title) : title');
   });
 

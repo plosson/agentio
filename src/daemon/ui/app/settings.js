@@ -56,7 +56,7 @@ VIEWS.settings = () => html`
     <h2>About</h2>
     <ul class="list">
       ${listItem({ title: 'Address', message: html`<span class="mono">${location.origin}</span>` })}
-      ${listItem({ title: 'Version', message: html`<span class="mono">${state.version ? 'v' + state.version : 'unknown'}</span>` })}
+      ${listItem({ title: 'Version', message: html`<span class="mono">${state.version ? `v${state.version}` : 'unknown'}</span>` })}
     </ul>
     <h2>Browser session</h2>
     <p>Ends after 30 idle minutes. Signing out leaves the vault unlocked.</p>

@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { createProfileCommands } from '../../utils/profile-commands';
 import { addProfileWithSetup } from '../profile-host';
 import { createClientGetter } from '../../utils/client-factory';
@@ -67,7 +67,7 @@ export function registerDiscourseCommands(program: Command): void {
       .action(async (topicId: string, options) => {
         try {
           const id = parseInt(topicId, 10);
-          if (isNaN(id)) {
+          if (Number.isNaN(id)) {
             throw new CliError('INVALID_PARAMS', 'Topic ID must be a number');
           }
 
@@ -133,7 +133,7 @@ export function registerDiscourseCommands(program: Command): void {
 }
 
 export async function discourseProfileAdd(
-  options: { profile?: string; readOnly?: boolean },
+  _options: { profile?: string; readOnly?: boolean },
   context: SetupContext,
 ): Promise<SetupResult<DiscourseCredentials>> {
   const baseUrl = await context.ask(DISCOURSE_URL_INPUT);

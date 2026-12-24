@@ -1,7 +1,7 @@
-import { Command } from 'commander';
-import { readFile, writeFile, readdir, mkdir, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join, extname, basename, resolve } from 'path';
+import type { Command } from 'commander';
+import { readFile, writeFile, readdir, mkdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, extname, basename, resolve } from 'node:path';
 import { createProfileCommands } from '../../../utils/profile-commands';
 import { addProfileWithSetup } from '../../profile-host';
 import { createClientGetter } from '../../../utils/client-factory';
@@ -210,7 +210,7 @@ The --parent ID is the container's Drive file ID (Sheet/Doc/Form/Slides).`,
             await writeFile(resolveInside(targetDir, localName), file.source, 'utf8');
             written.push({ localPath, type: file.type });
           }
-          await writeFile(claspPath, JSON.stringify({ scriptId: id, rootDir: '.' }, null, 2) + '\n', 'utf8');
+          await writeFile(claspPath, `${JSON.stringify({ scriptId: id, rootDir: '.' }, null, 2)}\n`, 'utf8');
 
           printGScriptPullResult({ rootDir: targetDir, scriptId: id, files: written });
         } catch (error) {

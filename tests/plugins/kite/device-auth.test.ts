@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { deviceLabel, kiteDeviceLogin, type KiteDeviceCode } from '../../../src/plugins/kite/device-auth';
-import { CliError } from '../../../src/utils/errors';
 import { FakeKite, caught } from './fake-kite';
 
 const EMAIL = 'me@example.com';

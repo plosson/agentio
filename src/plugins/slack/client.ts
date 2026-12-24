@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import type { ServiceClient, ValidationResult } from '../../types/service';
 import { chunk } from '../../utils/batch';
 import { CliError, httpStatusToErrorCode, type ErrorCode } from '../../utils/errors';
@@ -360,7 +361,8 @@ function toMessage(raw: Partial<RawMessage> & { ts: string }, source: SlackMessa
 }
 
 function toFile(raw: RawFile): SlackFile {
-  const file: SlackFile = { id: raw.id!, name: raw.name || raw.title || raw.id! };
+  const id = required(raw.id, 'Slack file ID');
+  const file: SlackFile = { id, name: raw.name || raw.title || id };
   if (raw.mimetype) file.mimetype = raw.mimetype;
   if (typeof raw.size === 'number') file.size = raw.size;
   if (raw.url_private_download) file.urlPrivateDownload = raw.url_private_download;

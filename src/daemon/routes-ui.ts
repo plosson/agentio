@@ -1,4 +1,5 @@
-import { randomBytes } from 'crypto';
+import { required } from '../utils/required';
+import { randomBytes } from 'node:crypto';
 import { CliError, profileNotFoundError } from '../utils/errors';
 import { isVaultUnlocked, lockVault, unlockVault, verifyPassphrase } from '../vault/vault';
 import { residentPassphrase } from '../vault/passphrase';
@@ -279,7 +280,7 @@ async function handleRegisterOptions(request: Request, ip: string): Promise<Resp
     throw new CliError('INVALID_PARAMS', 'passphrase is required');
   }
   await guessing(() => verifyPassphrase(passphrase));
-  return json(await registrationOptions(rp, sessionIdFrom(request)!, trimmed));
+  return json(await registrationOptions(rp, required(sessionIdFrom(request)), trimmed));
 }
 
 /**
@@ -289,13 +290,13 @@ async function handleRegisterOptions(request: Request, ip: string): Promise<Resp
 async function handleRegisterVerify(request: Request): Promise<Response> {
   const { response } = await ceremonyBody(request);
   // The vault is unlocked here, so the resident passphrase is the one enrolment verified.
-  const step = await verifyRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response, residentPassphrase()!);
+  const step = await verifyRegistration(relyingPartyOf(request), required(sessionIdFrom(request)), response, required(residentPassphrase()));
   return json('passkey' in step ? { passkey: publicPasskey(step.passkey) } : step);
 }
 
 async function handleRegisterFinish(request: Request): Promise<Response> {
   const { response } = await ceremonyBody(request);
-  const passkey = await finishRegistration(relyingPartyOf(request), sessionIdFrom(request)!, response, residentPassphrase()!);
+  const passkey = await finishRegistration(relyingPartyOf(request), required(sessionIdFrom(request)), response, required(residentPassphrase()));
   return json({ passkey: publicPasskey(passkey) });
 }
 
@@ -468,7 +469,8 @@ async function handleStatus(request: Request, ctx: UiContext): Promise<Response>
   for (const { service, ...rest } of statuses) {
     // Public facts only, read from the vault: no call to the service, no secret.
     const details = profileDetails(findServicePlugin(service), await getCredentials(service, rest.profile));
-    (services[service] ??= []).push({ ...rest, ...details });
+    services[service] ??= [];
+    services[service].push({ ...rest, ...details });
   }
   return json({ version: ctx.version, services });
 }

@@ -1,5 +1,6 @@
-import { readFile, stat } from 'fs/promises';
-import { extname } from 'path';
+import type { Stats } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { extname } from 'node:path';
 import type { ServiceClient, ValidationResult } from '../../types/service';
 import { normaliseServerUrl } from '../../utils/base-url';
 import { CliError } from '../../utils/errors';
@@ -72,7 +73,7 @@ export function formatFromPath(path: string): KiteDocumentType {
 /** Read a document to publish, refusing anything that is not a readable Markdown or HTML file. */
 export async function readDocumentFile(path: string): Promise<{ type: KiteDocumentType; content: string }> {
   const type = formatFromPath(path);
-  let info;
+  let info: Stats;
   try {
     info = await stat(path);
   } catch {
@@ -153,14 +154,14 @@ function parseStatus(input: string): 'open' | 'resolved' {
 }
 
 function parseSince(input: string): string {
-  if (!input.trim() || isNaN(Date.parse(input))) {
+  if (!input.trim() || Number.isNaN(Date.parse(input))) {
     throw new CliError('INVALID_PARAMS', `--since is not a timestamp: "${input}"`, 'Use ISO 8601, like 2026-01-31T09:00:00Z');
   }
   return input.trim();
 }
 
 function requireBody(body: string | undefined): string {
-  if (!body || !body.trim()) throw new CliError('INVALID_PARAMS', 'The comment text is empty', 'Pass it with --body');
+  if (!body?.trim()) throw new CliError('INVALID_PARAMS', 'The comment text is empty', 'Pass it with --body');
   return body;
 }
 

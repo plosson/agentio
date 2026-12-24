@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto';
+import { randomBytes } from 'node:crypto';
 
 /** A browser session expires after this much idle time. The vault does not. */
 export const SESSION_IDLE_MS = 30 * 60 * 1000;

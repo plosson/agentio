@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { parseUbl } from '../../../src/plugins/falco/ubl-parse';
 import { extractEmbeddedPdf } from '../../../src/plugins/falco/ubl';
@@ -85,9 +86,9 @@ describe('UBL parsing', () => {
   test('reads the invoice lines', () => {
     const invoice = parseUbl(INVOICE);
     expect(invoice.lines).toHaveLength(1);
-    expect(invoice.lines[0]!.description).toBe('Consulting');
-    expect(invoice.lines[0]!.quantity).toBe('10');
-    expect(invoice.lines[0]!.unit_price).toBe('100.00');
+    expect(invoice.lines[0].description).toBe('Consulting');
+    expect(invoice.lines[0].quantity).toBe('10');
+    expect(invoice.lines[0].unit_price).toBe('100.00');
   });
 });
 
@@ -109,8 +110,8 @@ describe('embedded PDF extraction', () => {
     const found = extractEmbeddedPdf(embed('mimeCode="application/pdf" filename="invoice.pdf"', payload));
 
     expect(found).not.toBeNull();
-    expect(found!.filename).toBe('invoice.pdf');
-    expect(Buffer.from(found!.bytes).toString()).toBe('%PDF-1.4 fake');
+    expect(required(found).filename).toBe('invoice.pdf');
+    expect(Buffer.from(required(found).bytes).toString()).toBe('%PDF-1.4 fake');
   });
 
   test('tolerates whitespace inside the base64 body', () => {
@@ -118,7 +119,7 @@ describe('embedded PDF extraction', () => {
     const wrapped = `${payload.slice(0, 4)}\n  ${payload.slice(4)}`;
     const found = extractEmbeddedPdf(embed('mimeCode="application/pdf"', wrapped));
 
-    expect(Buffer.from(found!.bytes).toString()).toBe('%PDF-1.4 fake');
+    expect(Buffer.from(required(found).bytes).toString()).toBe('%PDF-1.4 fake');
   });
 
   test('skips attachments that are not PDFs', () => {

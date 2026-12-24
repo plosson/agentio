@@ -1,5 +1,5 @@
-import { mkdir, stat, unlink } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, stat, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { buildAttachmentFilename, csvCell, dedupeFilename } from '../google/gchat/attachments';
 import { safeAttachmentName } from '../google/gmail/attachment-path';
 import { resolveInside } from '../../utils/safe-path';

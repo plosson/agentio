@@ -1,6 +1,7 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { SlackClient } from '../../../src/plugins/slack/client';
 import {
   canvasIdFrom, checkAccessLevel, findCanvases, readCanvas, resolveCanvasId, resolveTargets,
@@ -21,7 +22,7 @@ beforeEach(() => {
 afterEach(() => fake.stop());
 
 const methods = () => fake.log.map((c) => c.url.replace('https://slack.com/api/', ''));
-const channel = (id: string) => fake.channels.find((c) => c.id === id)!;
+const channel = (id: string) => required(fake.channels.find((c) => c.id === id));
 
 describe('canvasIdFrom', () => {
   test('an id, a docs link and a files link give the id; extra query strings and slashes do not matter', () => {
@@ -178,9 +179,9 @@ describe('round trip', () => {
 
   test('createCanvas without content sends no document_content; with it, the Markdown as is', async () => {
     const empty = await client.createCanvas('', { title: 'Empty' });
-    expect(fake.log.at(-1)!.params).toEqual({ title: 'Empty' });
+    expect(required(fake.log.at(-1)).params).toEqual({ title: 'Empty' });
     const full = await client.createCanvas('# Hi\n- [ ] a', { title: 'Full' });
-    expect(JSON.parse(fake.log.at(-1)!.params.document_content)).toEqual({ type: 'markdown', markdown: '# Hi\n- [ ] a' });
+    expect(JSON.parse(required(fake.log.at(-1)).params.document_content)).toEqual({ type: 'markdown', markdown: '# Hi\n- [ ] a' });
     expect(empty).not.toBe(full);
   });
 

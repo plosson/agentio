@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { withTempVault } from '../../helpers/vault';
 import { exitCodeForError } from '../../../src/utils/errors';
 import type { NotesCredentials } from '../../../src/plugins/notes/types';

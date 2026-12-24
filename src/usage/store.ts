@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
-import { existsSync, renameSync, writeFileSync } from 'fs';
-import { dirname, join } from 'path';
+import { existsSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { assertTestWritable, readPointer } from '../vault/pointer';
 import { CliError } from '../utils/errors';
 import { normalizeEvent, type UsageInput } from './event';

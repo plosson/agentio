@@ -23,7 +23,7 @@ export function parseFixed(input: string | number, what: string): Fixed {
     throw new CliError('INVALID_PARAMS', `${what} must be a number such as 12.50, not "${input}"`);
   }
   const [, sign, whole, fraction = ''] = match;
-  const value = BigInt(whole!) * ONE + BigInt(fraction.padEnd(DECIMALS, '0') || '0');
+  const value = BigInt(whole) * ONE + BigInt(fraction.padEnd(DECIMALS, '0') || '0');
   return sign ? -value : value;
 }
 
@@ -113,7 +113,9 @@ export function computeDocument(inputs: LineInput[], vatIncluded: boolean): Comp
 
   // One VAT entry per rate, in first-seen order, computed on the summed line amounts.
   const byRate = new Map<Fixed, Fixed>();
-  lines.forEach((line, i) => byRate.set(line.vatRate, (byRate.get(line.vatRate) ?? 0n) + amounts[i]!));
+  lines.forEach((line, i) => {
+    byRate.set(line.vatRate, (byRate.get(line.vatRate) ?? 0n) + amounts[i]);
+  });
   const vatEntries: VatEntry[] = [...byRate].map(([vatRate, sum]) => {
     const total = vatIncluded ? sum : round(mul(sum, ONE + vatRate), 2);
     const base = vatIncluded ? div(sum, ONE + vatRate, 2) : sum;
@@ -230,7 +232,7 @@ export interface DueDateFormat {
 export function parseDueDateFormat(text: string): DueDateFormat | null {
   const match = /^(\d{1,3})([DJM]?)([EF]?)$/i.exec(text.trim());
   if (!match) return null;
-  const unit = (match[2]!.toUpperCase() || 'J') === 'M' ? 'M' : 'J';
+  const unit = (match[2].toUpperCase() || 'J') === 'M' ? 'M' : 'J';
   const rule = match[3] === 'E' ? 'F' : match[3] === 'e' ? 'f' : match[3];
   return { count: Number(match[1]), unit, endOfMonth: (rule ?? '') as DueDateFormat['endOfMonth'] };
 }

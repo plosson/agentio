@@ -1,7 +1,8 @@
-import { Command } from 'commander';
-import { existsSync } from 'fs';
-import { readFile } from 'fs/promises';
-import { resolve } from 'path';
+import { required } from '../utils/required';
+import type { Command } from 'commander';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { password } from '@inquirer/prompts';
 import { CliError, handleError } from '../utils/errors';
 import { addExamples } from '../utils/command-tree';
@@ -49,7 +50,7 @@ async function canManageProfilesIfKnown(): Promise<boolean | undefined> {
 export async function getVaultStatus(): Promise<VaultStatus> {
   if (isRemoteMode()) {
     const canManageProfiles = await canManageProfilesIfKnown();
-    return { mode: 'remote', hub: hub().url, tokenSource: tokenSource()!, ...(canManageProfiles === undefined ? {} : { canManageProfiles }) };
+    return { mode: 'remote', hub: hub().url, tokenSource: required(tokenSource()), ...(canManageProfiles === undefined ? {} : { canManageProfiles }) };
   }
 
   const path = await readPointer();

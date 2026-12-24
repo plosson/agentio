@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { listProfileRefs as listConfiguredProfiles, CONFIG_DIR } from '../config/config-manager';
 import { getCredentials } from '../auth/token-store';
 import { getFreshCredentials } from '../auth/refresh';
@@ -23,7 +23,7 @@ function createServiceClient(service: ServiceName, credentials: unknown): Servic
   const plugin = findServicePlugin(service);
   const pluginClient = plugin && !isDeclarativePlugin(plugin) ? plugin.profile?.createClient : undefined;
   if (!pluginClient) throw new Error(`${service} profile plugin is not registered`);
-  return pluginClient(credentials);
+  return pluginClient(credentials as Record<string, unknown>);
 }
 
 async function validateProfileCredentials(service: ServiceName, profile: string, credentials: unknown): Promise<ValidationResult> {

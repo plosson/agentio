@@ -9,7 +9,7 @@ const site: InputSpec = { label: 'Jira site', kind: 'choice', choices: [{ value:
 const channel: InputSpec = { label: 'Channel', kind: 'text', required: false };
 
 function code(f: () => unknown): string {
-  try { f(); } catch (e) { expect(e).toBeInstanceOf(CliError); return (e as CliError).code + ': ' + (e as CliError).message; }
+  try { f(); } catch (e) { expect(e).toBeInstanceOf(CliError); return `${(e as CliError).code}: ${(e as CliError).message}`; }
   throw new Error('expected a CliError');
 }
 

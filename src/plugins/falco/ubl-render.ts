@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import type { UblInvoice, UblParty, UblLine } from './ubl-parse';
+import type { UblInvoice, UblParty, } from './ubl-parse';
 
 // A4 page dimensions in PDF points.
 const A4_WIDTH = 595.28;
@@ -39,10 +39,10 @@ function drawText(
   const size = opts.size ?? 10;
   const font = opts.bold ? ctx.bold : ctx.regular;
   const color = opts.color ?? INK;
-  let out = text.replace(/[\u0000-\u0008\u000B-\u001F]/g, '');
+  let out = text.replace(/[^\t\n\u0020-\uFFFF]/g, '');
   if (opts.maxWidth) {
     while (out.length > 0 && font.widthOfTextAtSize(out, size) > opts.maxWidth) {
-      out = out.slice(0, -2) + '…';
+      out = `${out.slice(0, -2)}…`;
     }
   }
   ctx.page.drawText(out, { x, y, size, font, color });
@@ -182,9 +182,9 @@ function drawLinesTable(ctx: Ctx, inv: UblInvoice): void {
   // Data rows
   const rowBaseHeight = 12;
   for (let i = 0; i < inv.lines.length; i++) {
-    const line = inv.lines[i]!;
+    const line = inv.lines[i];
     const description = line.description || line.note || '';
-    const wrapped = wrap(ctx.regular, 9, description, cols[1]!.width - 12);
+    const wrapped = wrap(ctx.regular, 9, description, cols[1].width - 12);
     const rowHeight = Math.max(rowBaseHeight, wrapped.length * 11 + 4);
     ensureSpace(ctx, rowHeight + 4);
     y = ctx.cursorY;
@@ -193,17 +193,17 @@ function drawLinesTable(ctx: Ctx, inv: UblInvoice): void {
     const values: Array<{ text: string; align: 'left' | 'right'; lines?: string[] }> = [
       { text: String(i + 1), align: 'left' },
       { text: wrapped[0] ?? '', align: 'left', lines: wrapped },
-      { text: `${Number(line.quantity || 0)}${line.unit_code ? " " + line.unit_code : ""}`, align: "right" },
+      { text: `${Number(line.quantity || 0)}${line.unit_code ? ` ${line.unit_code}` : ""}`, align: "right" },
       { text: formatMoney(line.unit_price, inv.currency), align: 'right' },
       { text: line.tax_percent ? `${Number(line.tax_percent)}%` : "—", align: "right" },
       { text: formatMoney(line.line_extension_amount, inv.currency), align: 'right' },
     ];
     for (let j = 0; j < cols.length; j++) {
-      const col = cols[j]!;
-      const v = values[j]!;
+      const col = cols[j];
+      const v = values[j];
       if (v.lines && v.lines.length > 1) {
         for (let k = 0; k < v.lines.length; k++) {
-          drawText(ctx, v.lines[k]!, x + 6, y - 10 - k * 11, { size: 9 });
+          drawText(ctx, v.lines[k], x + 6, y - 10 - k * 11, { size: 9 });
         }
       } else {
         const textX = v.align === 'right'

@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { addExamples } from '../../utils/command-tree';
 import { CliError, handleError } from '../../utils/errors';
 import { addJsonOption, writeJson } from '../../utils/output';
@@ -14,8 +14,31 @@ function leaf(parent: Command, name: string, description: string): Command {
   return addJsonOption(parent.command(name).description(description).option('--profile <name>', PROFILE_OPTION));
 }
 
+interface CommandOptions {
+  name2?: string;
+  address2?: string;
+  address?: string;
+  cc?: string;
+  city?: string;
+  contact?: string;
+  country?: string;
+  email?: string;
+  filter?: string;
+  fromVat?: string;
+  json?: boolean;
+  language?: string;
+  memo?: string;
+  name?: string;
+  peppolId?: string;
+  phone?: string;
+  profile?: string;
+  vat?: string;
+  vatLiable?: string;
+  zip?: string;
+}
+
 /** Run an action with its positional arguments and options; errors go through handleError. */
-function run(action: (args: string[], options: Record<string, any>) => Promise<void>) {
+function run(action: (args: string[], options: CommandOptions) => Promise<void>) {
   return async (...received: unknown[]) => {
     const command = received[received.length - 1] as Command;
     try {
@@ -28,7 +51,7 @@ function run(action: (args: string[], options: Record<string, any>) => Promise<v
 
 /** BE 0123.456.789 → BE0123456789, the form the billing host stores. */
 export function normalizeVat(vat: string): string {
-  return vat.replace(/[\s.\-]/g, '').toUpperCase();
+  return vat.replace(/[\s.-]/g, '').toUpperCase();
 }
 
 function parseYesNo(value: string, flag: string): boolean {
@@ -60,9 +83,9 @@ function addFieldOptions(command: Command): Command {
 }
 
 /** Only the fields the user passed, so an update leaves the others alone. */
-export function fieldsFromOptions(options: Record<string, any>): Partial<CustomerFields> {
+export function fieldsFromOptions(options: CommandOptions): Partial<CustomerFields> {
   const fields: Partial<CustomerFields> = {};
-  const text: Array<[string, keyof CustomerFields]> = [
+  const text: Array<[keyof CommandOptions, keyof CustomerFields]> = [
     ['name', 'Name'],
     ['name2', 'Name2'],
     ['contact', 'ContactName'],

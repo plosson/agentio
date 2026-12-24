@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { resolveImportPeppolDocument } from '../../../src/plugins/falco/commands';
 import type { PeppolDocument } from '../../../src/plugins/falco/types';
@@ -54,8 +55,8 @@ describe('resolveImportPeppolDocument', () => {
       }
     })();
     expect(error).toBeInstanceOf(CliError);
-    expect(error!.code).toBe('INVALID_PARAMS');
-    expect(error!.message).toContain('matches 2');
+    expect(required(error).code).toBe('INVALID_PARAMS');
+    expect(required(error).message).toContain('matches 2');
   });
 
   test('throws NOT_FOUND when nothing matches', () => {
@@ -68,6 +69,6 @@ describe('resolveImportPeppolDocument', () => {
       }
     })();
     expect(error).toBeInstanceOf(CliError);
-    expect(error!.code).toBe('NOT_FOUND');
+    expect(required(error).code).toBe('NOT_FOUND');
   });
 });

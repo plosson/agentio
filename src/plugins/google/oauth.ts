@@ -1,3 +1,4 @@
+import { required } from '../../utils/required';
 import { OAuth2Client } from 'google-auth-library';
 import { GOOGLE_OAUTH_CONFIG } from '../../config/credentials';
 import { createSetupContext } from '../host-context';
@@ -76,7 +77,7 @@ export async function performOAuthFlow(service: OAuthService, context: SetupCont
   const { tokens } = await client(redirectUri).getToken(code);
 
   return {
-    access_token: tokens.access_token!,
+    access_token: required(tokens.access_token, 'access token in Google response'),
     refresh_token: tokens.refresh_token || undefined,
     expiry_date: tokens.expiry_date || undefined,
     token_type: tokens.token_type || 'Bearer',

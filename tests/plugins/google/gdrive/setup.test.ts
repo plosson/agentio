@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { dirname } from 'path';
+import { dirname } from 'node:path';
 import { fakeSetupContext } from '../../../helpers/setup-context';
 import { withTempVault } from '../../../helpers/vault';
 import { spawnCli } from '../../../helpers/cli';
 import { GDRIVE_ACCESS_INPUT, gdriveProfileAdd, gdriveReauthenticate } from '../../../../src/plugins/google/gdrive/commands';
 import { SCOPES } from '../../../../src/plugins/google/oauth';
-import { CliError } from '../../../../src/utils/errors';
+import type { CliError } from '../../../../src/utils/errors';
 import type { OAuthTokens } from '../../../../src/plugins/google/tokens';
 
 const vault = withTempVault('agentio-gdrive-setup-', () => ({ config: { profiles: {} } as never }));

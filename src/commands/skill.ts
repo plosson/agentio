@@ -1,6 +1,6 @@
-import { Command } from 'commander';
-import * as fs from 'fs';
-import * as path from 'path';
+import type { Command } from 'commander';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { collectCommands, type CommandInfo } from '../utils/command-tree';
 import { CliError, handleError } from '../utils/errors';
 import { optionNotes } from './docs';
@@ -89,7 +89,7 @@ export function generateSkill(program: Command, service: string): string {
     out.push(renderCommand(cmd));
   }
 
-  return out.join('\n').trimEnd() + '\n';
+  return `${out.join('\n').trimEnd()}\n`;
 }
 
 export function listServices(program: Command): string[] {

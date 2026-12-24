@@ -31,7 +31,7 @@ export function printPeppolDocuments(documents: PeppolDocument[]): void {
   }
 
   const header =
-    pad('DATE', 11) + pad('NUMBER', 18) + pad('SUPPLIER', 40) + padLeft('AMOUNT', 14) + '  ' + pad('STATE', 14) + 'ID';
+    `${pad('DATE', 11) + pad('NUMBER', 18) + pad('SUPPLIER', 40) + padLeft('AMOUNT', 14)}  ${pad('STATE', 14)}ID`;
   console.log(header);
   console.log('-'.repeat(header.length));
 
@@ -77,7 +77,7 @@ export function printCustomers(customers: BillingCustomer[]): void {
     console.log('No customers match.');
     return;
   }
-  const header = pad('NAME', 36) + pad('VAT', 16) + pad('CITY', 20) + pad('EMAIL', 30) + 'ID';
+  const header = `${pad('NAME', 36) + pad('VAT', 16) + pad('CITY', 20) + pad('EMAIL', 30)}ID`;
   console.log(header);
   console.log('-'.repeat(header.length));
   for (const customer of customers) {

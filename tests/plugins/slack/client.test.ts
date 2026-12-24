@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { checkUserToken, isUserId, SlackClient } from '../../../src/plugins/slack/client';
 import { caught, FakeSlack, rawUser, TOKEN } from './fake-slack';
@@ -61,7 +62,7 @@ describe('requests', () => {
     fake.users.push(rawUser('U0009', { profile: { email: 'jane+slack&x=1@example.com' } }));
     const user = await client.getUser('jane+slack&x=1@example.com');
     expect(user.id).toBe('U0009');
-    expect(fake.log.at(-1)!.params).toEqual({ email: 'jane+slack&x=1@example.com' });
+    expect(required(fake.log.at(-1)).params).toEqual({ email: 'jane+slack&x=1@example.com' });
   });
 
   test('a webhook profile never calls the Web API', async () => {

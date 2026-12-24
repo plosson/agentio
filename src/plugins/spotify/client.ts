@@ -37,13 +37,77 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function asTrack(raw: any): SpotifyTrack {
+interface CatalogItem {
+  id: string;
+  name: string;
+  uri: string;
+  type: string;
+  duration_ms: number;
+  artists?: CatalogItem[];
+  album?: CatalogItem;
+  explicit?: boolean;
+  track_number?: number;
+  disc_number?: number;
+  is_local?: boolean;
+  genres?: string[];
+  images?: SpotifyAlbum['images'];
+  release_date?: string;
+  total_tracks?: number;
+  album_type?: string;
+  description?: string;
+  public?: boolean;
+  collaborative?: boolean;
+  owner?: { id: string; display_name?: string };
+  snapshot_id?: string;
+  tracks?: { total: number };
+  items?: { total: number };
+  publisher?: string;
+  total_episodes?: number;
+  show?: CatalogItem;
+  resume_point?: { fully_played: boolean; resume_position_ms: number };
+  authors?: SpotifyAudiobook['authors'];
+  narrators?: SpotifyAudiobook['narrators'];
+  total_chapters?: number;
+  chapter_number?: number;
+}
+
+interface DeviceResponse {
+  id: string | null;
+  name: string;
+  type: string;
+  is_active: boolean;
+  is_restricted: boolean;
+  volume_percent: number | null;
+}
+
+interface PlaybackResponse {
+  is_playing: boolean;
+  progress_ms: number | null;
+  shuffle_state: boolean;
+  repeat_state: 'context' | 'track' | 'off';
+  device?: DeviceResponse;
+  context?: { type: string; uri: string };
+  item: CatalogItem | null;
+  currently_playing_type: string;
+}
+
+interface LibraryEntry extends CatalogItem {
+  added_at: string;
+  added_by?: { id: string };
+  track: CatalogItem;
+  album: CatalogItem;
+  show: CatalogItem;
+  episode: CatalogItem;
+  audiobook?: CatalogItem;
+}
+
+function asTrack(raw: CatalogItem): SpotifyTrack {
   return {
     id: raw.id,
     name: raw.name,
     uri: raw.uri,
     durationMs: raw.duration_ms ?? 0,
-    artists: (raw.artists ?? []).map((a: any) => ({ id: a.id, name: a.name, uri: a.uri })),
+    artists: (raw.artists ?? []).map((a) => ({ id: a.id, name: a.name, uri: a.uri })),
     album: raw.album
       ? { id: raw.album.id, name: raw.album.name, uri: raw.album.uri }
       : undefined,
@@ -54,7 +118,7 @@ function asTrack(raw: any): SpotifyTrack {
   };
 }
 
-function asArtist(raw: any): SpotifyArtist {
+function asArtist(raw: CatalogItem): SpotifyArtist {
   return {
     id: raw.id,
     name: raw.name,
@@ -64,12 +128,12 @@ function asArtist(raw: any): SpotifyArtist {
   };
 }
 
-function asAlbum(raw: any): SpotifyAlbum {
+function asAlbum(raw: CatalogItem): SpotifyAlbum {
   return {
     id: raw.id,
     name: raw.name,
     uri: raw.uri,
-    artists: (raw.artists ?? []).map((a: any) => ({ id: a.id, name: a.name, uri: a.uri })),
+    artists: (raw.artists ?? []).map((a) => ({ id: a.id, name: a.name, uri: a.uri })),
     releaseDate: raw.release_date,
     totalTracks: raw.total_tracks,
     images: raw.images,
@@ -77,7 +141,7 @@ function asAlbum(raw: any): SpotifyAlbum {
   };
 }
 
-function asPlaylist(raw: any): SpotifyPlaylist {
+function asPlaylist(raw: CatalogItem): SpotifyPlaylist {
   return {
     id: raw.id,
     name: raw.name,
@@ -93,7 +157,7 @@ function asPlaylist(raw: any): SpotifyPlaylist {
   };
 }
 
-function asShow(raw: any): SpotifyShow {
+function asShow(raw: CatalogItem): SpotifyShow {
   return {
     id: raw.id,
     name: raw.name,
@@ -105,7 +169,7 @@ function asShow(raw: any): SpotifyShow {
   };
 }
 
-function asEpisode(raw: any): SpotifyEpisode {
+function asEpisode(raw: CatalogItem): SpotifyEpisode {
   return {
     id: raw.id,
     name: raw.name,
@@ -123,7 +187,7 @@ function asEpisode(raw: any): SpotifyEpisode {
   };
 }
 
-function asAudiobook(raw: any): SpotifyAudiobook {
+function asAudiobook(raw: CatalogItem): SpotifyAudiobook {
   return {
     id: raw.id,
     name: raw.name,
@@ -136,7 +200,7 @@ function asAudiobook(raw: any): SpotifyAudiobook {
   };
 }
 
-function asChapter(raw: any): SpotifyChapter {
+function asChapter(raw: CatalogItem): SpotifyChapter {
   return {
     id: raw.id,
     name: raw.name,
@@ -147,7 +211,7 @@ function asChapter(raw: any): SpotifyChapter {
   };
 }
 
-function asDevice(raw: any): SpotifyDevice {
+function asDevice(raw: DeviceResponse): SpotifyDevice {
   return {
     id: raw.id ?? null,
     name: raw.name,
@@ -158,7 +222,7 @@ function asDevice(raw: any): SpotifyDevice {
   };
 }
 
-function asPlayable(raw: any): SpotifyTrack | SpotifyEpisode | null {
+function asPlayable(raw: CatalogItem | null): SpotifyTrack | SpotifyEpisode | null {
   if (!raw) return null;
   if (raw.type === 'episode') return asEpisode(raw);
   return asTrack(raw);
@@ -196,7 +260,7 @@ export class SpotifyClient implements ServiceClient {
   }
 
   async me(): Promise<SpotifyUser> {
-    const raw = await this.request<any>('GET', '/me');
+    const raw = await this.request<{ id: string; display_name?: string; uri: string; external_urls?: { spotify: string } }>('GET', '/me');
     return {
       id: raw.id,
       displayName: raw.display_name || raw.id,
@@ -239,12 +303,12 @@ export class SpotifyClient implements ServiceClient {
       });
       if (options.market) params.set('market', options.market);
 
-      const raw = await this.request<any>('GET', `/search?${params}`);
+      const raw = await this.request<Record<string, { items: CatalogItem[] }>>('GET', `/search?${params}`);
       let got = 0;
       for (const t of options.types) {
         const key = `${t}s`;
         const page = raw[key]?.items ?? [];
-        collected[t].push(...page.map((item: any) => this.mapSearchItem(t, item)));
+        collected[t].push(...page.map((item) => this.mapSearchItem(t, item)));
         got = Math.max(got, page.length);
       }
       remaining -= pageSize;
@@ -255,7 +319,7 @@ export class SpotifyClient implements ServiceClient {
     return options.types.map((t) => ({ type: t, items: collected[t] }));
   }
 
-  private mapSearchItem(type: string, raw: any): unknown {
+  private mapSearchItem(type: string, raw: CatalogItem): unknown {
     switch (type) {
       case 'track': return asTrack(raw);
       case 'album': return asAlbum(raw);
@@ -273,7 +337,7 @@ export class SpotifyClient implements ServiceClient {
       : type.endsWith('s') ? type : `${type}s`;
     // chapters live under /chapters/{id}
     const path = `/${plural}/${id}`;
-    const raw = await this.request<any>('GET', path);
+    const raw = await this.request<CatalogItem>('GET', path);
     return this.mapSearchItem(type, raw);
   }
 
@@ -321,7 +385,7 @@ export class SpotifyClient implements ServiceClient {
   }
 
   async getPlaylist(id: string): Promise<SpotifyPlaylist> {
-    const raw = await this.request<any>('GET', `/playlists/${id}`);
+    const raw = await this.request<CatalogItem>('GET', `/playlists/${id}`);
     return asPlaylist(raw);
   }
 
@@ -367,7 +431,7 @@ export class SpotifyClient implements ServiceClient {
       public: options.collaborative ? false : (options.isPublic ?? false),
       collaborative: options.collaborative ?? false,
     };
-    const raw = await this.request<any>('POST', '/me/playlists', body);
+    const raw = await this.request<CatalogItem>('POST', '/me/playlists', body);
     return asPlaylist(raw);
   }
 
@@ -510,7 +574,7 @@ export class SpotifyClient implements ServiceClient {
       const pageSize = Math.min(LIBRARY_PAGE_SIZE, limit - items.length);
       const params = new URLSearchParams({ type: 'artist', limit: String(pageSize) });
       if (after) params.set('after', after);
-      const raw = await this.request<any>('GET', `/me/following?${params}`);
+      const raw = await this.request<{ artists: { items: CatalogItem[]; cursors?: { after?: string } } }>('GET', `/me/following?${params}`);
       const page = (raw.artists?.items ?? []).map(asArtist);
       items.push(...page);
       after = raw.artists?.cursors?.after;
@@ -564,8 +628,8 @@ export class SpotifyClient implements ServiceClient {
     const params = new URLSearchParams({ limit: String(limit) });
     if (options.after !== undefined) params.set('after', String(options.after));
     if (options.before !== undefined) params.set('before', String(options.before));
-    const raw = await this.request<any>('GET', `/me/player/recently-played?${params}`);
-    return (raw.items ?? []).map((item: any) => ({
+    const raw = await this.request<{ items: { played_at: string; track: CatalogItem; context?: { uri: string } }[] }>('GET', `/me/player/recently-played?${params}`);
+    return (raw.items ?? []).map((item) => ({
       playedAt: item.played_at,
       track: asTrack(item.track),
       contextUri: item.context?.uri,
@@ -601,7 +665,7 @@ export class SpotifyClient implements ServiceClient {
   // ---- Player ----
 
   async playerState(): Promise<SpotifyPlaybackState | null> {
-    const raw = await this.requestAllowEmpty<any>('GET', '/me/player');
+    const raw = await this.requestAllowEmpty<PlaybackResponse>('GET', '/me/player');
     if (!raw) return null;
     return {
       isPlaying: !!raw.is_playing,
@@ -616,7 +680,7 @@ export class SpotifyClient implements ServiceClient {
   }
 
   async devices(): Promise<SpotifyDevice[]> {
-    const raw = await this.request<{ devices: any[] }>('GET', '/me/player/devices');
+    const raw = await this.request<{ devices: DeviceResponse[] }>('GET', '/me/player/devices');
     return (raw.devices ?? []).map(asDevice);
   }
 
@@ -678,10 +742,10 @@ export class SpotifyClient implements ServiceClient {
   }
 
   async queue(): Promise<SpotifyQueue> {
-    const raw = await this.request<any>('GET', '/me/player/queue');
+    const raw = await this.request<{ currently_playing: CatalogItem | null; queue: CatalogItem[] }>('GET', '/me/player/queue');
     return {
       currentlyPlaying: asPlayable(raw.currently_playing),
-      queue: (raw.queue ?? []).map(asPlayable).filter(Boolean),
+      queue: (raw.queue ?? []).map(asPlayable).filter((item) => item !== null),
     };
   }
 
@@ -704,7 +768,7 @@ export class SpotifyClient implements ServiceClient {
     path: string,
     page: PageOptions,
     spotifyPageSize: number,
-    map: (raw: any) => T,
+    map: (raw: LibraryEntry) => T,
     extraParams?: URLSearchParams,
   ): Promise<{ items: T[]; total: number }> {
     const wantAll = !!page.all;
@@ -721,7 +785,7 @@ export class SpotifyClient implements ServiceClient {
       params.set('limit', String(pageSize));
       params.set('offset', String(offset));
       const sep = path.includes('?') ? '&' : '?';
-      const raw = await this.request<any>('GET', `${path}${sep}${params}`);
+      const raw = await this.request<{ total: number; items: LibraryEntry[] }>('GET', `${path}${sep}${params}`);
       total = raw.total ?? total;
       const pageItems = (raw.items ?? []).map(map);
       items.push(...pageItems);

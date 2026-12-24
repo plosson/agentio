@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 
 const script = Bun.which('script');
@@ -21,7 +22,7 @@ async function runPrompt(typed: string): Promise<{ exited: boolean; code: number
   const program = `import { promptHidden } from ${JSON.stringify(SRC)}; const v = await promptHidden('ASK> '); console.log('GOT[' + v + ']');`;
   const proc = Bun.spawn(
     ['sh', '-c', `(sleep 1; printf "$TYPED") | ${IN_TERMINAL}`],
-    { stdout: 'pipe', stderr: 'pipe', env: { ...process.env, TYPED: typed, SCRIPT: script!, BUN: process.execPath, PROGRAM: program } },
+    { stdout: 'pipe', stderr: 'pipe', env: { ...process.env, TYPED: typed, SCRIPT: required(script), BUN: process.execPath, PROGRAM: program } },
   );
   let out = '';
   const reader = (async () => {

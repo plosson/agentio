@@ -1,5 +1,5 @@
-import { Command } from 'commander';
-import { readFile, writeFile } from 'fs/promises';
+import type { Command } from 'commander';
+import { readFile, writeFile } from 'node:fs/promises';
 import { addProfileWithSetup } from '../profile-host';
 import { createProfileCommands } from '../../utils/profile-commands';
 import { createClientGetter } from '../../utils/client-factory';
@@ -34,7 +34,7 @@ import {
   printTrackList,
   type OutputMode,
 } from './output';
-import type { PageOptions, SpotifyCredentials, SpotifyItemType, SpotifyPlaylist, SpotifyTrack } from './types';
+import type { PageOptions, SpotifyAlbum, SpotifyArtist, SpotifyAudiobook, SpotifyCredentials, SpotifyEpisode, SpotifyItemType, SpotifyPlaylist, SpotifyShow, SpotifyTrack } from './types';
 
 const getSpotifyClient = createClientGetter<SpotifyCredentials, SpotifyClient>({
   service: 'spotify',
@@ -55,13 +55,13 @@ function pageOf(options: { limit?: string; offset?: string; all?: boolean }): Pa
 
 function parsePositiveInt(value: string, flag: string): number {
   const n = parseInt(value, 10);
-  if (isNaN(n) || n < 1) throw new CliError('INVALID_PARAMS', `${flag} must be a positive number`);
+  if (Number.isNaN(n) || n < 1) throw new CliError('INVALID_PARAMS', `${flag} must be a positive number`);
   return n;
 }
 
 function parseNonNegInt(value: string, flag: string): number {
   const n = parseInt(value, 10);
-  if (isNaN(n) || n < 0) throw new CliError('INVALID_PARAMS', `${flag} must be a non-negative number`);
+  if (Number.isNaN(n) || n < 0) throw new CliError('INVALID_PARAMS', `${flag} must be a non-negative number`);
   return n;
 }
 
@@ -144,7 +144,7 @@ function parseRelativeOrIsoTime(input: string): number {
     return Date.now() - n * mult[rel[2].toLowerCase()];
   }
   const ms = Date.parse(trimmed);
-  if (isNaN(ms)) {
+  if (Number.isNaN(ms)) {
     throw new CliError(
       'INVALID_PARAMS',
       `Invalid time: ${input}`,
@@ -364,12 +364,12 @@ export function registerSpotifyCommands(program: Command): void {
             }
             for (const group of results) {
               if (group.type === 'track') printTrackList(group.items as SpotifyTrack[], `Tracks`, mode);
-              else if (group.type === 'album') printAlbumList(group.items as any, 'Albums', mode);
-              else if (group.type === 'artist') printArtistList(group.items as any, 'Artists', mode);
-              else if (group.type === 'playlist') printPlaylistList(group.items as any, 'Playlists', mode);
-              else if (group.type === 'show') printShowList(group.items as any, 'Shows', mode);
-              else if (group.type === 'episode') printEpisodeList(group.items as any, 'Episodes', mode);
-              else if (group.type === 'audiobook') printAudiobookList(group.items as any, 'Audiobooks', mode);
+              else if (group.type === 'album') printAlbumList(group.items as SpotifyAlbum[], 'Albums', mode);
+              else if (group.type === 'artist') printArtistList(group.items as SpotifyArtist[], 'Artists', mode);
+              else if (group.type === 'playlist') printPlaylistList(group.items as SpotifyPlaylist[], 'Playlists', mode);
+              else if (group.type === 'show') printShowList(group.items as SpotifyShow[], 'Shows', mode);
+              else if (group.type === 'episode') printEpisodeList(group.items as SpotifyEpisode[], 'Episodes', mode);
+              else if (group.type === 'audiobook') printAudiobookList(group.items as SpotifyAudiobook[], 'Audiobooks', mode);
             }
           } catch (error) {
             handleError(error);
@@ -1121,7 +1121,9 @@ function registerLibraryCommands(spotify: Command): void {
         const { client } = await getSpotifyClient(options.profile);
         const uris = await resolveItemArgs(items);
         const flags = await client.libraryContains(uris);
-        uris.forEach((uri, i) => console.log(`${flags[i] ? 'yes' : 'no'}  ${uri}`));
+        uris.forEach((uri, i) => {
+          console.log(`${flags[i] ? 'yes' : 'no'}  ${uri}`);
+        });
       } catch (error) {
         handleError(error);
       }
@@ -1317,7 +1319,7 @@ function registerPlayerCommands(spotify: Command): void {
         await enforceWritable(client, 'control playback');
         const devices = await client.devices();
         const device = resolveDevice(options.device, devices);
-        await withPlayerError(client, () => (client as any)[method](device?.id ?? undefined));
+        await withPlayerError(client, () => client[method](device?.id ?? undefined));
         console.error('OK');
       } catch (error) {
         handleError(error);
@@ -1466,8 +1468,9 @@ function registerPlayerCommands(spotify: Command): void {
         await enforceWritable(client, 'control playback');
         const devices = await client.devices();
         const device = resolveDevice(deviceArg, devices);
-        if (!device?.id) throw new CliError('INVALID_PARAMS', 'Device has no ID');
-        await withPlayerError(client, () => client.transfer(device.id!, !!options.play));
+        const deviceId = device?.id;
+        if (!deviceId) throw new CliError('INVALID_PARAMS', 'Device has no ID');
+        await withPlayerError(client, () => client.transfer(deviceId, !!options.play));
         console.error(`Transferred to ${device.name}`);
       } catch (error) {
         handleError(error);

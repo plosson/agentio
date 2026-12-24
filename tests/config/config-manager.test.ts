@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { listProfileRefs, listProfiles, putProfileEntry, resolveProfile, updateConfig } from '../../src/config/config-manager';
 import { clearVaultCache, saveVault, CURRENT_VAULT_VERSION } from '../../src/vault/vault';
 import {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { fakeSetupContext } from '../../helpers/setup-context';
 import { slackProfileAdd } from '../../../src/plugins/slack/commands';
-import { CliError } from '../../../src/utils/errors';
+import type { CliError } from '../../../src/utils/errors';
 import { FakeSlack, TOKEN } from './fake-slack';
 
 const HOOK = 'https://hooks.slack.com/services/T000/B000/SECRET-HOOK-TOKEN';

@@ -1,3 +1,4 @@
+import { required } from '../utils/required';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -9,9 +10,11 @@ import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
+  VerifiedAuthenticationResponse,
+  VerifiedRegistrationResponse,
   WebAuthnCredential,
 } from '@simplewebauthn/server';
-import { createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { CliError } from '../utils/errors';
 import { requestOrigin } from './install-guide';
 import { daemonLog, logReason } from './http';
@@ -85,7 +88,7 @@ function insert<T extends { expires: number }>(map: Map<string, T>, key: string,
   for (const [k, v] of map) if (v.expires <= t) map.delete(k);
   map.delete(key);
   map.set(key, entry);
-  while (map.size > MAX_CHALLENGES) map.delete(map.keys().next().value!);
+  while (map.size > MAX_CHALLENGES) map.delete(required(map.keys().next().value));
 }
 
 /** Tests: forget every challenge and pending registration. */
@@ -142,7 +145,9 @@ function take<T extends { expires: number }>(map: Map<string, T>, key: string, m
   return entry;
 }
 
-function parseChallenge(response: any): string {
+type CeremonyResponse = RegistrationResponseJSON | AuthenticationResponseJSON;
+
+function parseChallenge(response: CeremonyResponse): string {
   try {
     const raw = Buffer.from(String(response.response.clientDataJSON), 'base64url').toString('utf-8');
     const challenge = JSON.parse(raw).challenge;
@@ -152,7 +157,7 @@ function parseChallenge(response: any): string {
 }
 
 /** The 32-byte PRF output, from unpadded base64url only (Buffer alone would also take '+', '/', '=' and junk). */
-function prfFirst(response: any): Buffer {
+function prfFirst(response: CeremonyResponse): Buffer {
   const first = response?.clientExtensionResults?.prf?.results?.first;
   if (typeof first !== 'string' || !BASE64URL_32.test(first)) throw new CliError('INVALID_PARAMS', NO_PRF);
   const bytes = Buffer.from(first, 'base64url');
@@ -164,7 +169,7 @@ function prfFirst(response: any): Buffer {
  * The PRF output a create response carries, or null when it carries none: no `results`, or a plain
  * object without `first`. Anything else (null, an array, a string, a bad `first`) must pass prfFirst.
  */
-function prfAtCreate(response: any): Buffer | null {
+function prfAtCreate(response: CeremonyResponse): Buffer | null {
   const results = response?.clientExtensionResults?.prf?.results;
   const plainObject = typeof results === 'object' && results !== null && !Array.isArray(results);
   if (results === undefined || (plainObject && results.first === undefined)) return null;
@@ -217,7 +222,7 @@ export async function registrationOptions(
     attestationType: 'none',
     excludeCredentials: file.passkeys.map((p) => ({ id: p.id, transports: p.transports })),
     authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
-    extensions: { prf: { eval: { first: salt } } } as any,
+    extensions: { prf: { eval: { first: salt } } } as unknown as AuthenticationExtensionsClientInputs,
   });
   insert(registrations, sessionId, {
     challenge: options.challenge,
@@ -242,8 +247,8 @@ export async function verifyRegistration(
 ): Promise<RegistrationStep> {
   const entry = take(registrations, sessionId, 'Passkey registration expired or unknown');
   const res = response as RegistrationResponseJSON;
-  if ((res as any)?.clientExtensionResults?.prf?.enabled === false) throw new CliError('INVALID_PARAMS', NO_PRF);
-  let verified;
+  if (res?.clientExtensionResults?.prf?.enabled === false) throw new CliError('INVALID_PARAMS', NO_PRF);
+  let verified: VerifiedRegistrationResponse;
   try {
     verified = await verifyRegistrationResponse({
       response: res,
@@ -264,7 +269,7 @@ export async function verifyRegistration(
     rpID: rp.rpId,
     allowCredentials: [{ id: credential.id, transports: credential.transports }],
     userVerification: 'required',
-    extensions: { prf: { eval: { first: entry.salt } } } as any,
+    extensions: { prf: { eval: { first: entry.salt } } } as unknown as AuthenticationExtensionsClientInputs,
   });
   insert(pending, sessionId, {
     ...enrolment,
@@ -290,7 +295,7 @@ export async function finishRegistration(
     throw authFailed('Passkey registration could not be verified');
   }
   const res = response as AuthenticationResponseJSON;
-  let verified;
+  let verified: VerifiedAuthenticationResponse;
   try {
     verified = await verifyAuthenticationResponse({
       response: res,
@@ -317,7 +322,7 @@ export async function authenticationOptions(rp: RelyingParty): Promise<PublicKey
     rpID: rp.rpId,
     allowCredentials: passkeys.map((p) => ({ id: p.id, transports: p.transports })),
     userVerification: 'required',
-    extensions: { prf: { evalByCredential } } as any,
+    extensions: { prf: { evalByCredential } } as unknown as AuthenticationExtensionsClientInputs,
   });
   insert(authentications, options.challenge, { expires: now() + AUTHENTICATION_TTL_MS });
   return options;
@@ -334,7 +339,7 @@ export async function verifyAuthentication(
   const file = await loadPasskeys();
   const passkey = file.passkeys.find((p) => p.id === res.id);
   if (!passkey) throw authFailed('Passkey is not registered');
-  let verified;
+  let verified: VerifiedAuthenticationResponse;
   try {
     verified = await verifyAuthenticationResponse({
       response: res,
@@ -345,7 +350,7 @@ export async function verifyAuthentication(
         id: passkey.id,
         publicKey: Buffer.from(passkey.publicKey, 'base64url'),
         counter: passkey.counter,
-        transports: passkey.transports as any,
+        transports: passkey.transports as WebAuthnCredential['transports'],
       },
       requireUserVerification: true,
     });

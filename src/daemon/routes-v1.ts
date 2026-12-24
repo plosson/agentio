@@ -1,6 +1,7 @@
+import { required } from '../utils/required';
 import { cannotManageProfilesError, CliError, profileNotFoundError } from '../utils/errors';
 import { isVaultUnlocked } from '../vault/vault';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { getProfileName, isProfileReadOnly, listProfileRefs, loadConfig, resolveProfile, updateConfig, type ProfileRef } from '../config/config-manager';
 import { getAllCredentials, getCredentials, hasStored } from '../auth/token-store';
 import { HUB_REFRESH_BUFFER_MS, getFreshCredentials, redactForRemote } from '../auth/refresh';
@@ -193,7 +194,8 @@ async function handleDefine(request: Request, key: ApiKeyView, id: string): Prom
     if (inUse ? ifHash !== definitionHash(current) : ifHash !== null) {
       throw new CliError('INVALID_PARAMS', `${id} changed on the hub since it was read`, 'Run the command again');
     }
-    (config.mcp ??= {})[id] = definition;
+    config.mcp ??= {};
+    config.mcp[id] = definition;
     return { hash: definitionHash(definition), created: !inUse };
   }));
   return json({ id, kind: 'mcp', hash }, created ? 201 : 200);
@@ -207,7 +209,7 @@ async function handleUndefine(key: ApiKeyView, id: string): Promise<Response> {
     if (!config.mcp?.[id] || (profiles.length > 0 && !profiles.some((name) => keyAllows(key, id, name)))) {
       throw new CliError('NOT_FOUND', `No service definition "${id}"`);
     }
-    if (profiles.length > 0) throw new CliError('INVALID_PARAMS', id + ' still has profiles', 'Remove them first: agentio ' + id + ' profile remove --profile <name>');
+    if (profiles.length > 0) throw new CliError('INVALID_PARAMS', `${id} still has profiles`, `Remove them first: agentio ${id} profile remove --profile <name>`);
     delete config.mcp[id];
   }));
   return new Response(null, { status: 204 });
@@ -266,7 +268,7 @@ async function handleCredentials(request: Request, key: ApiKeyView, service: Ser
     }
     const read = refresh
       ? () => hubCredentials(service, name)
-      : async () => ({ credentials: (await getCredentials<Record<string, unknown>>(service, name))!, refreshed: false });
+      : async () => ({ credentials: required(await getCredentials<Record<string, unknown>>(service, name), 'profile credentials'), refreshed: false });
     const { credentials, refreshed } = await audited(key, 'credentials', service, name, read, (r) => r.refreshed);
     await recordRemoteUse(request, key, service, name, 'ok', refreshed);
     return json({ service, name, readOnly, refreshed, credentials: redactForRemote(service, credentials) });
@@ -439,10 +441,10 @@ export async function handleV1Request(request: Request, ip: string): Promise<Res
     if (method === 'GET' && pathname === '/v1/profiles') return await handleList(key);
     // Stored service ids are plain lowercase names, so the segment needs no decoding.
     const service = /^\/v1\/services\/([^/]+)$/.exec(pathname);
-    if (service && !isServiceId(service[1]!)) throw new CliError('NOT_FOUND', 'Not found');
-    if (service && method === 'GET') return await handleServiceDefinition(key, service[1]!);
-    if (service && method === 'PUT') return await handleDefine(request, key, service[1]!);
-    if (service && method === 'DELETE') return await handleUndefine(key, service[1]!);
+    if (service && !isServiceId(service[1])) throw new CliError('NOT_FOUND', 'Not found');
+    if (service && method === 'GET') return await handleServiceDefinition(key, service[1]);
+    if (service && method === 'PUT') return await handleDefine(request, key, service[1]);
+    if (service && method === 'DELETE') return await handleUndefine(key, service[1]);
 
     const ref = profilePath(pathname, '/v1/profiles');
     if (ref && ref.action === null && method === 'GET') return await handleStatus(key, ref.service, ref.name);
@@ -458,7 +460,7 @@ export async function handleV1Request(request: Request, ip: string): Promise<Res
     if (session && session.action === 'pair' && method === 'POST') return await handlePairStart(request, key, session.service, session.name);
     if (session && session.action === 'pair' && method === 'GET') return await handlePairPoll(key, session.service, session.name);
     if (session && session.action === 'pair' && method === 'DELETE') return await handlePairCancel(key, session.service, session.name);
-    if (session && session.action && session.action !== 'pair' && method === 'POST') {
+    if (session?.action && session.action !== 'pair' && method === 'POST') {
       return await handleSessionOperation(request, key, session.service, session.name, session.action);
     }
 

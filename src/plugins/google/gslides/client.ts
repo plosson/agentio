@@ -1,3 +1,4 @@
+import { required } from '../../../utils/required';
 import { slides, type slides_v1 } from '@googleapis/slides';
 import { drive, type drive_v3 } from '@googleapis/drive';
 import { OAuth2Client } from 'google-auth-library';
@@ -24,8 +25,8 @@ export class GSlidesClient implements ServiceClient {
   constructor(credentials: GSlidesCredentials) {
     this.credentials = credentials;
     const auth = this.createOAuthClient();
-    this.slides = slides({ version: 'v1', auth: auth as any });
-    this.drive = drive({ version: 'v3', auth: auth as any });
+    this.slides = slides({ version: 'v1', auth: auth });
+    this.drive = drive({ version: 'v3', auth: auth });
   }
 
   async validate(): Promise<ValidationResult> {
@@ -59,7 +60,7 @@ export class GSlidesClient implements ServiceClient {
       });
 
       return (response.data.files || []).map((file) => ({
-        id: file.id!,
+        id: required(file.id, 'ID in Google response'),
         title: file.name || 'Untitled',
         owner: file.owners?.[0]?.displayName || file.owners?.[0]?.emailAddress || undefined,
         createdTime: file.createdTime || undefined,
@@ -86,7 +87,7 @@ export class GSlidesClient implements ServiceClient {
       }));
 
       return {
-        id: data.presentationId!,
+        id: required(data.presentationId, 'presentation ID in Google response'),
         title: data.title || 'Untitled',
         url: `https://docs.google.com/presentation/d/${data.presentationId}`,
         slideCount: slideInfos.length,
@@ -130,7 +131,7 @@ export class GSlidesClient implements ServiceClient {
         requestBody: { title },
       });
       return {
-        id: response.data.presentationId!,
+        id: required(response.data.presentationId, 'presentation ID in Google response'),
         title: response.data.title || title,
         url: `https://docs.google.com/presentation/d/${response.data.presentationId}`,
       };
@@ -152,7 +153,7 @@ export class GSlidesClient implements ServiceClient {
         fields: 'id,name,webViewLink',
       });
       return {
-        id: response.data.id!,
+        id: required(response.data.id, 'ID in Google response'),
         title: response.data.name || newTitle,
         url: response.data.webViewLink || `https://docs.google.com/presentation/d/${response.data.id}`,
       };

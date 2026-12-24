@@ -1,7 +1,8 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, mkdir, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   KiteClient,
   commentPosition,
@@ -211,7 +212,7 @@ describe('publish and update', () => {
     await client.publish({ type: 'markdown', content: 'x', ...DESCRIBED });
     expect(fake.log[0].body).not.toHaveProperty('title');
     await client.publish({ type: 'markdown', content: 'x', title: 'T', ...DESCRIBED });
-    expect((fake.log[1].body as any).title).toBe('T');
+    expect((fake.log[1].body as Record<string, unknown>).title).toBe('T');
     expect((await caught(client.publish({ type: 'markdown', content: 'x', title: '  ', ...DESCRIBED }))).code).toBe('INVALID_PARAMS');
     expect(fake.log.length).toBe(2);
   });
@@ -220,7 +221,7 @@ describe('publish and update', () => {
     const doc = fake.seedDoc(ME, { version: 4 });
     const updated = await client.update(doc.id, { type: 'markdown', content: 'new' });
     expect(fake.log.map((r) => r.method)).toEqual(['GET', 'PUT']);
-    expect((fake.log[1].body as any).baseVersion).toBe(4);
+    expect((fake.log[1].body as Record<string, unknown>).baseVersion).toBe(4);
     expect(updated.version).toBe(5);
   });
 
@@ -244,8 +245,8 @@ describe('publish and update', () => {
   test('switching from Markdown to HTML sends the new type', async () => {
     const doc = fake.seedDoc(ME, { type: 'markdown' });
     await client.update(doc.id, { type: 'html', content: '<p>x</p>' });
-    expect((fake.requests('PUT')[0].body as any).type).toBe('html');
-    expect(fake.docs.get(doc.id)!.type).toBe('html');
+    expect((fake.requests('PUT')[0].body as Record<string, unknown>).type).toBe('html');
+    expect(required(fake.docs.get(doc.id)).type).toBe('html');
   });
 
   test('update refuses a link instead of an id, with no request', async () => {
@@ -331,7 +332,7 @@ describe('sharing', () => {
     await client.unshare(doc.id, 'a+b/c@x.com');
     const del = fake.requests('DELETE')[0];
     expect(del.path).toBe(`/api/artifacts/${doc.id}/sharing/people/a%2Bb%2Fc%40x.com`);
-    expect(fake.docs.get(doc.id)!.people).toEqual([]);
+    expect(required(fake.docs.get(doc.id)).people).toEqual([]);
   });
 
   test('201 means notified, 200 means already shared', async () => {
@@ -353,7 +354,7 @@ describe('sharing', () => {
     const doc = fake.seedDoc(ME);
     const e = await caught(client.share(doc.id, 'gmail.com'));
     expect(e.code).toBe('INVALID_PARAMS');
-    expect(fake.docs.get(doc.id)!.domains).toEqual([]);
+    expect(required(fake.docs.get(doc.id)).domains).toEqual([]);
   });
 
   test('removing someone not shared with is NOT_FOUND', async () => {
@@ -444,7 +445,7 @@ describe('comments', () => {
     expect(commentPosition({ body: 'b', elementId: 'fig-1' })).toEqual({ elementId: 'fig-1' });
     const doc = fake.seedDoc(ME, { type: 'html' });
     await client.comment(doc.id, { body: 'b', elementId: 'fig-1' });
-    expect((fake.log[0].body as any).position).toEqual({ elementId: 'fig-1' });
+    expect((fake.log[0].body as Record<string, unknown>).position).toEqual({ elementId: 'fig-1' });
   });
 
   test('an empty body is refused locally', async () => {
@@ -481,7 +482,7 @@ describe('comments', () => {
     const t = await ownerClient.comment(doc.id, { body: 'owner thread' });
     const e = await caught(client.setThreadStatus(t.id, 'resolved'));
     expectCode(e, 'PERMISSION_DENIED', 2);
-    expect(fake.threads.get(t.id)!.status).toBe('open');
+    expect(required(fake.threads.get(t.id)).status).toBe('open');
   });
 
   test('threads carry anchorDrifted and author emails', async () => {
@@ -572,7 +573,7 @@ describe('describe', () => {
     expect(fake.log.map((r) => r.method)).toEqual(['PATCH']);
     expect(fake.log[0].body).toEqual({ title: 'Q3 plan' });
     expect(described).toMatchObject({ title: 'Q3 plan', version: 3 });
-    expect(fake.docs.get(doc.id)!.content).toBe('# Hello');
+    expect(required(fake.docs.get(doc.id)).content).toBe('# Hello');
   });
 
   test('a summary written here catches up with the version', async () => {
@@ -600,14 +601,14 @@ describe('describe', () => {
   test("someone else's document is NOT_FOUND and unchanged", async () => {
     const theirs = fake.seedDoc('other@example.com', { title: 'Theirs' });
     expect((await caught(client.describe(theirs.id, { title: 'Mine now' }))).code).toBe('NOT_FOUND');
-    expect(fake.docs.get(theirs.id)!.title).toBe('Theirs');
+    expect(required(fake.docs.get(theirs.id)).title).toBe('Theirs');
   });
 
   test('a description over one line is refused by the server, changing nothing', async () => {
     const doc = fake.seedDoc(ME, { title: 'Before' });
     const e = await caught(client.describe(doc.id, { title: 'After', description: 'one\ntwo' }));
     expect(e.code).toBe('INVALID_PARAMS');
-    expect(fake.docs.get(doc.id)!.title).toBe('Before');
+    expect(required(fake.docs.get(doc.id)).title).toBe('Before');
   });
 });
 
@@ -625,8 +626,8 @@ describe('workspaces and move', () => {
     const doc = fake.seedDoc(ME);
     await client.move(doc.id, research.id);
     await client.move(doc.id, 'INBOX');
-    expect(fake.requests('PUT').at(-1)!.body).toEqual({ workspaceId: 'inbox' });
-    expect(fake.docs.get(doc.id)!.placements.has(ME)).toBe(false);
+    expect(required(fake.requests('PUT').at(-1)).body).toEqual({ workspaceId: 'inbox' });
+    expect(required(fake.docs.get(doc.id)).placements.has(ME)).toBe(false);
   });
 
   test('an exact id wins over a workspace whose name looks like it', async () => {

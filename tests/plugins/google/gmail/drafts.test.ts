@@ -17,26 +17,31 @@ function decodeRaw(raw: string): string {
   return Buffer.from(raw, 'base64url').toString('utf-8');
 }
 
+interface DraftCall {
+  id?: string;
+  requestBody: { message: { threadId?: string; raw: string }; id?: string };
+}
+
 interface Calls {
-  create: any[];
-  update: any[];
-  get: any[];
+  create: DraftCall[];
+  update: DraftCall[];
+  get: DraftCall[];
 }
 
 function makeClient(opts: { draft?: FakeMessage & { threadId: string }; thread?: FakeMessage[]; getError?: Error } = {}) {
   const client = new GmailClient({} as OAuth2Client);
   const calls: Calls = { create: [], update: [], get: [] };
   let counter = 0;
-  const respond = (body: any) => ({
+  const respond = (body: DraftCall) => ({
     data: { id: 'r-1', message: { id: `msg-${++counter}`, threadId: body.requestBody.message.threadId ?? `new-thread-${counter}` } },
   });
-  (client as any).gmail = {
+  (client as unknown as { gmail: unknown }).gmail = {
     users: {
       getProfile: async () => ({ data: { emailAddress: ME } }),
       drafts: {
-        create: async (body: any) => { calls.create.push(body); return respond(body); },
-        update: async (body: any) => { calls.update.push(body); return respond(body); },
-        get: async (body: any) => {
+        create: async (body: DraftCall) => { calls.create.push(body); return respond(body); },
+        update: async (body: DraftCall) => { calls.update.push(body); return respond(body); },
+        get: async (body: DraftCall) => {
           calls.get.push(body);
           if (opts.getError) throw opts.getError;
           return { data: { id: body.id, message: opts.draft } };
@@ -159,7 +164,7 @@ describe('draft output', () => {
   let logSpy: ReturnType<typeof spyOn> | undefined;
   afterEach(() => logSpy?.mockRestore());
 
-  const lines = () => logSpy!.mock.calls.map((c: unknown[]) => String(c[0]));
+  const lines = () => logSpy.mock.calls.map((c: unknown[]) => String(c[0]));
 
   test('an update prints IDs, the Gmail link and the refresh note', () => {
     logSpy = spyOn(console, 'log').mockImplementation(() => {});

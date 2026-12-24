@@ -1,7 +1,8 @@
+import { required } from '../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { withTempVault } from '../helpers/vault';
 import { runCli, spawnCli } from '../helpers/cli';
 import { FakeKite } from '../plugins/kite/fake-kite';
@@ -93,10 +94,10 @@ describe('profile reauth, local vault', () => {
     expect(res.events).toEqual([]);
     const saved = await storedKite();
     expect(saved?.token).not.toBe(OLD_TOKEN);
-    expect(fake.tokens.get(saved!.token)).toBe(OLD_EMAIL);
+    expect(fake.tokens.get(required(saved).token)).toBe(OLD_EMAIL);
     expect(saved?.email).toBe(OLD_EMAIL);
     expect(saved?.baseUrl).toBe(fake.url);
-    for (const secret of [saved!.token, device.deviceCode]) {
+    for (const secret of [required(saved).token, device.deviceCode]) {
       expect(res.stdout).not.toContain(secret);
       expect(res.stderr).not.toContain(secret);
     }
@@ -109,7 +110,7 @@ describe('profile reauth, local vault', () => {
     expect(res.exitCode).toBe(0);
     const saved = await storedKite();
     expect(saved?.email).toBe('new@example.com');
-    expect(fake.tokens.get(saved!.token)).toBe('new@example.com');
+    expect(fake.tokens.get(required(saved).token)).toBe('new@example.com');
     expect((await loadVault()).config.profiles.kite).toEqual([{ name: OLD_EMAIL, readOnly: true }]);
     expect(await storedKite('new@example.com')).toBeNull();
   }, 30_000);
@@ -192,9 +193,9 @@ describe('profile reauth against a hub', () => {
     expect(res.stderr).toContain('To sign in to Kite, open:');
     const saved = await getCredentials<KiteCredentials>('kite', OLD_EMAIL);
     expect(saved?.email).toBe('new@example.com');
-    expect(fake.tokens.get(saved!.token)).toBe('new@example.com');
-    expect(res.stdout).not.toContain(saved!.token);
-    expect(res.stderr).not.toContain(saved!.token);
+    expect(fake.tokens.get(required(saved).token)).toBe('new@example.com');
+    expect(res.stdout).not.toContain(required(saved).token);
+    expect(res.stderr).not.toContain(required(saved).token);
     expect((await loadVault()).config.profiles.kite).toEqual([{ name: OLD_EMAIL, readOnly: true }]);
   }, 30_000);
 
@@ -311,7 +312,7 @@ Suggestion: Run on the hub: agentio profile reauth revolut biz`);
       const res = await remote(['profile', 'reauth', 'dropbox', 'box'], await manager());
       const address = res.stderr.match(/https:\/\/www\.dropbox\.com\/oauth2\/authorize\S+/)?.[0];
       expect(address).toBeDefined();
-      expect(new URL(address!).searchParams.get('client_id')).toBe('my-app-key');
+      expect(new URL(required(address)).searchParams.get('client_id')).toBe('my-app-key');
       expect(refreshCalls).toBe(0);
       expect((await loadVault()).credentials.dropbox?.box).toMatchObject({ refreshToken: 'r', accessToken: 'a' });
     }, 30_000);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setProfileReadOnly } from '../../../src/config/config-manager';
 import { encodeToken } from '../../../src/auth/token';
 import { runCli } from '../../helpers/cli';
@@ -167,7 +167,7 @@ test('create publishes a private HTML artifact through normal profile discovery 
 test('create accepts explicit stdin and preserves every supplied character', async () => {
   const created = await cli(['create', '--title', 'Piped', '--file', '-', '--json'], [ARTIFACT_HTML]);
   expect(created.exitCode).toBe(0);
-  expect(fake.html).toBe(ARTIFACT_HTML + '\n');
+  expect(fake.html).toBe(`${ARTIFACT_HTML}\n`);
   expect(fake.log).toHaveLength(1);
 });
 

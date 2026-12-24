@@ -1,4 +1,4 @@
-import { hostname } from 'os';
+import { hostname } from 'node:os';
 import { agentioVersion } from '../utils/version';
 import { COMMAND, HOST, LOCAL_KEY, USAGE_HEADERS } from './event';
 import { firstUse, usageCommand } from './context';

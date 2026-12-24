@@ -1,6 +1,7 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { withTempVault } from '../../helpers/vault';
 import { getCredentials } from '../../../src/auth/token-store';
 import { createProgram } from '../../../src/cli';
@@ -69,8 +70,14 @@ async function cliIn(cwd: string, ...args: string[]): Promise<{ code: number; st
   return { code, stdout: await new Response(proc.stdout).text(), stderr: await new Response(proc.stderr).text() };
 }
 
+type CanvasResult = {
+  nodes: { id: string; kite: { icon: unknown } }[];
+  kite: { assets: Record<string, unknown>; theme: Record<string, unknown> };
+};
+type AddedIds = { ids: Record<string, string> };
+
 /** Stdout parsed as one JSON document; a second document or any stray text makes it throw. */
-function onlyJson(stdout: string): any {
+function onlyJson<T extends object = Record<string, unknown>>(stdout: string): T & Record<string, unknown> {
   return JSON.parse(stdout);
 }
 
@@ -87,7 +94,7 @@ describe('one profile', () => {
     const path = file('doc.md', '# One');
     const published = await cli('kite', 'publish', path, '--title', 'First', '--description', 'D.', '--summary', 'S.', '--json');
     expect(published.code).toBe(0);
-    const doc = onlyJson(published.stdout);
+    const doc = onlyJson<{ id: string; url: string }>(published.stdout);
     expect(Object.keys(doc).sort()).toEqual(
       ['description', 'id', 'summary', 'summaryVersion', 'title', 'type', 'updated', 'url', 'version'],
     );
@@ -112,7 +119,7 @@ describe('one profile', () => {
     expect(saved).not.toHaveProperty('content');
     expect(readFileSync(out, 'utf8')).toBe('# Two');
 
-    const list = onlyJson(listRun.stdout);
+    const list = onlyJson<{ documents: object[] }>(listRun.stdout);
     expect(list).toEqual({ documents: [expect.objectContaining({ id: doc.id })] });
     expect(list.documents[0]).not.toHaveProperty('content');
 
@@ -139,14 +146,14 @@ describe('one profile', () => {
     };
 
     const comments = async () => {
-      const thread = onlyJson((await cli('kite', 'comments', 'add', doc.id, '--body', 'Why?', '--snippet', 'exact rendered text', '--json')).stdout);
+      const thread = onlyJson<{ id: string }>((await cli('kite', 'comments', 'add', doc.id, '--body', 'Why?', '--snippet', 'exact rendered text', '--json')).stdout);
       expect(thread.mentions).toEqual({ notified: [], shared: [], awaitingAccess: [] });
       expect(thread.anchor).toEqual({ snippet: 'exact rendered text' });
       const reply = onlyJson((await cli('kite', 'comments', 'reply', thread.id, '--body', 'Because', '--json')).stdout);
       expect(reply.body).toBe('Because');
       expect(onlyJson((await cli('kite', 'comments', 'resolve', thread.id, '--json')).stdout).status).toBe('resolved');
       expect(onlyJson((await cli('kite', 'comments', 'reopen', thread.id, '--json')).stdout).status).toBe('open');
-      const listed = onlyJson((await cli('kite', 'comments', 'list', doc.id, '--status', 'open', '--json')).stdout);
+      const listed = onlyJson<{ threads: { comments: { body: string }[] }[] }>((await cli('kite', 'comments', 'list', doc.id, '--status', 'open', '--json')).stdout);
       expect(listed.threads).toHaveLength(1);
       expect(Object.keys(listed.threads[0]).sort()).toEqual(['anchor', 'anchorDrifted', 'anchorLost', 'comments', 'id', 'status']);
       expect(listed.threads[0].comments.map((c: { body: string }) => c.body)).toEqual(['Why?', 'Because']);
@@ -273,7 +280,7 @@ describe('read-only profile', () => {
 
 describe('two profiles on two servers', () => {
   beforeEach(() => { other = new FakeKite(); });
-  withProfiles(() => ({ a: { server: fake }, b: { server: other! } }));
+  withProfiles(() => ({ a: { server: fake }, b: { server: required(other) } }));
 
   test('omitting --profile is a clear error, with no request', async () => {
     const r = await cli('kite', 'list', '--json');
@@ -281,21 +288,21 @@ describe('two profiles on two servers', () => {
     expect(event.event).toBe('error');
     expect(event.message).toContain('Multiple kite profiles');
     expect(event.suggestion).toContain('--profile');
-    expect(fake.log.length + other!.log.length).toBe(0);
+    expect(fake.log.length + required(other).log.length).toBe(0);
   }, 30_000);
 
   test('each profile talks only to its own server', async () => {
     const [a, b] = await Promise.all([getCredentials<KiteCredentials>('kite', 'a'), getCredentials<KiteCredentials>('kite', 'b')]);
     await Promise.all([cli('kite', 'list', '--profile', 'a', '--json'), cli('kite', 'list', '--profile', 'b', '--json')]);
-    expect(fake.log.map((r) => r.headers.authorization)).toEqual([`Bearer ${a!.token}`]);
-    expect(other!.log.map((r) => r.headers.authorization)).toEqual([`Bearer ${b!.token}`]);
+    expect(fake.log.map((r) => r.headers.authorization)).toEqual([`Bearer ${required(a).token}`]);
+    expect(required(other).log.map((r) => r.headers.authorization)).toEqual([`Bearer ${required(b).token}`]);
   }, 30_000);
 
   test('no command but profile add takes --url', async () => {
-    const r = await cli('kite', 'list', '--profile', 'a', '--url', other!.url);
+    const r = await cli('kite', 'list', '--profile', 'a', '--url', required(other).url);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toContain("unknown option '--url'");
-    expect(fake.log.length + other!.log.length).toBe(0);
+    expect(fake.log.length + required(other).log.length).toBe(0);
   }, 30_000);
 });
 
@@ -309,7 +316,7 @@ describe('name hygiene', () => {
       texts.push(cmd.helpInformation());
       for (const sub of cmd.commands) walk(sub);
     };
-    walk(program.commands.find((c) => c.name() === 'kite')!);
+    walk(required(program.commands.find((c) => c.name() === 'kite')));
     texts.push(generateSkill(program, 'kite'));
     for (const text of texts) expect(text.toLowerCase()).not.toContain('artifact');
     for (const c of kiteCommands) {
@@ -350,7 +357,7 @@ describe('describing and organizing from the command line', () => {
     const r = await cli('kite', 'describe', doc.id, '--summary-file', file('summary.txt', summary), '--json');
     expect(r.code).toBe(0);
     expect(fake.requests('PATCH')[0].body).toEqual({ summary });
-    expect(fake.docs.get(doc.id)!.summary).toBe('Line one.\nLine two.');
+    expect(required(fake.docs.get(doc.id)).summary).toBe('Line one.\nLine two.');
   }, 30_000);
 
   test('an update without the flags keeps what the document said', async () => {
@@ -362,7 +369,7 @@ describe('describing and organizing from the command line', () => {
   test('organize --json is one document an agent can read whole', async () => {
     fake.seedWorkspace(ME, 'Research');
     fake.seedDoc(ME, { title: 'A note' });
-    const library = onlyJson((await cli('kite', 'organize', '--json')).stdout);
+    const library = onlyJson<{ documents: object[] }>((await cli('kite', 'organize', '--json')).stdout);
     expect(Object.keys(library).sort()).toEqual(['documents', 'instructions', 'workspaces']);
     expect(library.documents[0]).toMatchObject({ title: 'A note', workspace: 'inbox' });
   }, 30_000);
@@ -406,7 +413,7 @@ describe('versions and views from the command line', () => {
       cli('kite', 'versions', 'get', doc.id, '1', '--out', out, '--json'),
     ]);
     expect(listed.code).toBe(0);
-    expect(onlyJson(listed.stdout).versions.map((v: any) => [v.version, v.current])).toEqual([[2, true], [1, false]]);
+    expect(onlyJson<{ versions: { version: number; current: boolean }[] }>(listed.stdout).versions.map((v) => [v.version, v.current])).toEqual([[2, true], [1, false]]);
     expect(onlyJson(explicit.stdout).id).toBe(doc.id);
     expect(text.stdout).toContain('v2 (current)  Plan');
     expect(text.stdout).toContain(`agentio kite versions get ${doc.id} <n>`);
@@ -447,13 +454,13 @@ describe('canvases from the command line', () => {
   withProfiles(() => ({ main: { server: fake } }));
 
   test('create, add, connect, outline, a stale version, versions get, restore', async () => {
-    const created = onlyJson((await cli('kite', 'canvas', 'create', '--title', 'Board', '--description', 'D.', '--summary', 'S.', '--json')).stdout);
+    const created = onlyJson<{ id: string }>((await cli('kite', 'canvas', 'create', '--title', 'Board', '--description', 'D.', '--summary', 'S.', '--json')).stdout);
     expect(created).toMatchObject({ type: 'canvas', version: 1 });
 
     const added = await cli('kite', 'canvas', 'add', created.id, '--text', 'Ship it', '--at', '0,-40', '--json');
     expect(added.code).toBe(0);
-    const n1 = onlyJson(added.stdout).ids.new;
-    const second = onlyJson((await cli('kite', 'canvas', 'add', created.id, '--link', 'https://jsoncanvas.org', '--near', n1, '--json')).stdout);
+    const n1 = onlyJson<AddedIds>(added.stdout).ids.new;
+    const second = onlyJson<AddedIds>((await cli('kite', 'canvas', 'add', created.id, '--link', 'https://jsoncanvas.org', '--near', n1, '--json')).stdout);
     expect(second.version).toBe(3);
     const n2 = second.ids.new;
     expect(fake.requests('POST', `/api/artifacts/${created.id}/canvas/ops`)[1].body).toEqual({
@@ -476,7 +483,7 @@ describe('canvases from the command line', () => {
     expect(stale.stderr).toContain('changed since version 3: it is at version 5 now');
     expect(stale.stderr).toContain('--base-version 5');
 
-    const old = onlyJson((await cli('kite', 'canvas', 'versions', 'get', created.id, '2')).stdout);
+    const old = onlyJson<CanvasResult>((await cli('kite', 'canvas', 'versions', 'get', created.id, '2')).stdout);
     expect(old).toMatchObject({ version: 2, currentVersion: 5 });
     expect(old.nodes.length).toBe(1);
     expect(fake.requests('GET', `/api/artifacts/${created.id}/versions/2`)[0].query).toEqual({ record: 'false' });
@@ -521,7 +528,7 @@ describe('how a canvas looks, from the command line', () => {
       edges: [{ id: 'e1', fromNode: 'n1', toNode: 'n2' }],
     }),
   });
-  const lastOps = (id: string) => (fake.requests('POST', `/api/artifacts/${id}/canvas/ops`).at(-1)!.body as { ops: unknown[] }).ops;
+  const lastOps = (id: string) => (required(fake.requests('POST', `/api/artifacts/${id}/canvas/ops`).at(-1)).body as { ops: unknown[] }).ops;
 
   test('add takes style and a Lucide icon, in the node\'s kite', async () => {
     const doc = seed();
@@ -544,16 +551,16 @@ describe('how a canvas looks, from the command line', () => {
     const doc = seed();
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>';
     const path = file('logo.svg', svg);
-    const added = onlyJson((await cli('kite', 'canvas', 'add', doc.id, '--text', 'Acme', '--icon-svg', path, '--json')).stdout);
+    const added = onlyJson<AddedIds>((await cli('kite', 'canvas', 'add', doc.id, '--text', 'Acme', '--icon-svg', path, '--json')).stdout);
     expect(lastOps(doc.id)).toEqual([
       { op: 'addAsset', tempId: 'icon', svg, name: 'logo' },
       { op: 'add', tempId: 'new', node: { type: 'text', text: 'Acme', kite: { icon: { name: 'asset:icon' } } } },
     ]);
     const asset = added.ids.icon;
     expect(asset).toMatch(/^a/);
-    const got = onlyJson((await cli('kite', 'canvas', 'get', doc.id)).stdout);
+    const got = onlyJson<CanvasResult>((await cli('kite', 'canvas', 'get', doc.id)).stdout);
     expect(got.kite.assets[asset]).toMatchObject({ type: 'svg', name: 'logo' });
-    expect(got.nodes.find((n: { id: string }) => n.id === added.ids.new).kite.icon).toEqual({ name: `asset:${asset}` });
+    expect(got.nodes.find((n: { id: string }) => n.id === added.ids.new)?.kite.icon).toEqual({ name: `asset:${asset}` });
     expect(got.kite).not.toHaveProperty('docId');
 
     const reused = await cli('kite', 'canvas', 'update', doc.id, 'n2', '--icon', `asset:${asset}`);
@@ -566,7 +573,7 @@ describe('how a canvas looks, from the command line', () => {
     expect((await cli('kite', 'canvas', 'update', doc.id, 'n1', '--text-color', '#111111', '--unset', 'style.fill', 'icon')).code).toBe(0);
     expect(lastOps(doc.id)).toEqual([{ op: 'update', id: 'n1', set: { kite: { style: { fill: null, textColor: '#111111' }, icon: null } } }]);
     const n1 = fake.canvasOf(doc).nodes[0];
-    expect(n1.kite.style).toEqual({ radius: 8, textColor: '#111111' });
+    expect(n1.kite?.style).toEqual({ radius: 8, textColor: '#111111' });
 
     expect((await cli('kite', 'canvas', 'update', doc.id, 'n1', '--unset', 'style')).code).toBe(0);
     expect(lastOps(doc.id)).toEqual([{ op: 'update', id: 'n1', set: { kite: { style: null } } }]);
@@ -603,11 +610,11 @@ describe('how a canvas looks, from the command line', () => {
         edge: { curve: 'step', color: '4' },
       },
     }]);
-    expect(onlyJson((await cli('kite', 'canvas', 'get', doc.id)).stdout).kite.theme.grid).toBe('dots');
+    expect(onlyJson<CanvasResult>((await cli('kite', 'canvas', 'get', doc.id)).stdout).kite.theme.grid).toBe('dots');
 
     expect((await cli('kite', 'canvas', 'theme', doc.id, '--reset')).code).toBe(0);
     expect(lastOps(doc.id)).toEqual([{ op: 'theme', set: null }]);
-    expect(onlyJson((await cli('kite', 'canvas', 'get', doc.id)).stdout)).not.toHaveProperty('kite');
+    expect(onlyJson<CanvasResult>((await cli('kite', 'canvas', 'get', doc.id)).stdout)).not.toHaveProperty('kite');
   });
 
   test('a bad value is refused before any request, and says what fits', async () => {

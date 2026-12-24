@@ -1,4 +1,4 @@
-import { createInterface } from 'readline';
+import { createInterface } from 'node:readline';
 
 /**
  * Ask one question on stderr. Ctrl-D closes the input with no answer and gives

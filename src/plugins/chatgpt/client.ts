@@ -1,5 +1,6 @@
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { required } from '../../utils/required';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { ServiceClient, ValidationResult } from '../../types/service';
 import { CliError, redact } from '../../utils/errors';
 import { CODEX_CLI, runExternalCli, withTempDir } from '../../utils/external-cli';
@@ -93,7 +94,7 @@ export class ChatGptClient implements ServiceClient {
         input: request.prompt,
         cwd,
         unset: CREDENTIAL_VARIABLES,
-        env: { CODEX_HOME: codexHome, ...(c.kind === 'apiKey' ? { CODEX_API_KEY: c.apiKey! } : {}) },
+        env: { CODEX_HOME: codexHome, ...(c.kind === 'apiKey' ? { CODEX_API_KEY: required(c.apiKey) } : {}) },
       });
       const { usage, error } = parseCodexEvents(run.stdout);
       if (run.exitCode !== 0 || error) {

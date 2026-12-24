@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fakeSetupContext } from '../../helpers/setup-context';
 import { sqlProfileAdd, SQL_URL_INPUT } from '../../../src/plugins/sql/commands';
 import { CliError } from '../../../src/utils/errors';

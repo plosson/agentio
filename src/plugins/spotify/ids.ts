@@ -88,7 +88,7 @@ export function parseSpotifyRef(
   }
 
   // Bare ID
-  if (!allowed || allowed.size !== 1) {
+  if (allowed?.size !== 1) {
     throw new CliError(
       'INVALID_PARAMS',
       `Bare Spotify ID requires a known type: ${trimmed}`,

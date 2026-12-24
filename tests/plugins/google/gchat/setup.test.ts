@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { fakeSetupContext } from '../../../helpers/setup-context';
 import { withTempVault } from '../../../helpers/vault';
 import { GCHAT_WEBHOOK_INPUT, gchatProfileAdd, gchatReauthenticate } from '../../../../src/plugins/google/gchat/commands';
-import { CliError } from '../../../../src/utils/errors';
+import type { CliError } from '../../../../src/utils/errors';
 import type { OAuthTokens } from '../../../../src/plugins/google/tokens';
 
 withTempVault('agentio-gchat-setup-', () => ({ config: { profiles: {} } as never }));

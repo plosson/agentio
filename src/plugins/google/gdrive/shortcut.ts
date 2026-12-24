@@ -1,5 +1,7 @@
+import { required } from '../../../utils/required';
 import {
   chunk,
+  driveBody,
   errorMessage,
   isSuccess,
   parseChunkSize,
@@ -125,42 +127,60 @@ export async function batchShortcut(
     const answers = await sendAllWithRetry(lookups, deps, size, options);
 
     const toCreate: number[] = [];
-    group.forEach((item, i) => {
+    for (const [i, item] of group.entries()) {
       const slot = slots[i];
       const fail = (error: string) => Object.assign(slot, { status: 'error', error });
       const [target, parent, existing] = answers.slice(i * perRow, i * perRow + perRow);
 
       const key = `${item.targetId}\u0000${item.parent}`;
-      if (seen.has(key)) return fail('Duplicate targetId,parentId in input; only the first entry is used');
+      if (seen.has(key)) {
+        fail('Duplicate targetId,parentId in input; only the first entry is used');
+        continue;
+      }
       seen.add(key);
 
-      if (!isSuccess(parent)) return fail(`Parent folder not accessible: ${errorMessage(parent)}`);
-      if (parent.body?.mimeType !== FOLDER_MIME) return fail(`Parent ${item.parent} is not a folder (${parent.body?.mimeType ?? 'unknown type'})`);
-      if (parent.body?.trashed) return fail(`Parent ${item.parent} is in the trash`);
-      if (parent.body?.capabilities?.canAddChildren === false) return fail(`No permission to add items to parent ${item.parent}`);
+      if (!isSuccess(parent)) {
+        fail(`Parent folder not accessible: ${errorMessage(parent)}`);
+        continue;
+      }
+      const parentFile = driveBody(parent.body);
+      if (parentFile?.mimeType !== FOLDER_MIME) {
+        fail(`Parent ${item.parent} is not a folder (${parentFile?.mimeType ?? 'unknown type'})`);
+        continue;
+      }
+      if (parentFile.trashed) {
+        fail(`Parent ${item.parent} is in the trash`);
+        continue;
+      }
+      if (parentFile.capabilities?.canAddChildren === false) {
+        fail(`No permission to add items to parent ${item.parent}`);
+        continue;
+      }
 
       if (isSuccess(target)) {
-        if (!slot.name) slot.name = target.body?.name || item.targetId;
-        if (target.body?.trashed) slot.note = 'Target is in the trash';
+        const targetFile = driveBody(target.body);
+        if (!slot.name) slot.name = targetFile?.name || item.targetId;
+        if (targetFile?.trashed) slot.note = 'Target is in the trash';
       } else if (options.dryRun || !item.name) {
-        return fail(
+        fail(
           `Target not accessible: ${errorMessage(target)}` +
             (item.name ? '' : ' (pass a name to try creating the shortcut anyway)')
         );
+        continue;
       } else {
         slot.note = `Target could not be read (${errorMessage(target)}); using the given name`;
       }
 
       if (existing && isSuccess(existing)) {
         // `parent` may be an alias such as "root": compare with the id the parent lookup returned.
-        const parentIds = [item.parent, parent.body?.id].filter(Boolean);
-        const files: { id?: string; name?: string; parents?: string[] }[] = existing.body?.files ?? [];
+        const parentIds = [item.parent, parentFile.id].filter(Boolean);
+        const files: { id?: string; name?: string; parents?: string[] }[] = driveBody(existing.body)?.files ?? [];
         const found = files.find((f) => f.parents?.some((p) => parentIds.includes(p)));
         if (found?.id) {
           Object.assign(slot, { shortcutId: found.id, existing: true, note: 'A shortcut to this target already exists in the parent; none created' });
           if (found.name) slot.name = found.name;
           if (options.dryRun) slot.dryRun = true;
-          return;
+          continue;
         }
       } else if (existing) {
         slot.note = [slot.note, `Could not check for an existing shortcut (${errorMessage(existing)})`].filter(Boolean).join('; ');
@@ -168,13 +188,13 @@ export async function batchShortcut(
 
       if (options.dryRun) {
         slot.dryRun = true;
-        return;
+        continue;
       }
       toCreate.push(i);
-    });
+    }
 
     const created = await sendAllWithRetry(
-      toCreate.map((i) => createShortcutRequest(group[i].targetId, group[i].parent, slots[i].name!)),
+      toCreate.map((i) => createShortcutRequest(group[i].targetId, group[i].parent, required(slots[i].name))),
       deps,
       size,
       options
@@ -182,8 +202,9 @@ export async function batchShortcut(
     toCreate.forEach((i, k) => {
       const res = created[k];
       if (isSuccess(res)) {
-        slots[i].shortcutId = res.body?.id;
-        if (res.body?.name) slots[i].name = res.body.name;
+        const createdFile = driveBody(res.body);
+        slots[i].shortcutId = createdFile?.id;
+        if (createdFile?.name) slots[i].name = createdFile.name;
       } else {
         Object.assign(slots[i], { status: 'error', error: errorMessage(res) });
       }

@@ -38,7 +38,7 @@ export class RssClient {
   async discoverFeed(url: string): Promise<string> {
     let baseUrl = url.trim();
     if (!baseUrl.startsWith('http://') && !baseUrl.startsWith('https://')) {
-      baseUrl = 'https://' + baseUrl;
+      baseUrl = `https://${baseUrl}`;
     }
     baseUrl = baseUrl.replace(/\/$/, '');
 
@@ -107,7 +107,7 @@ export class RssClient {
             const urlObj = new URL(baseUrl);
             href = urlObj.origin + href;
           } else if (!href.startsWith('http')) {
-            href = baseUrl + '/' + href;
+            href = `${baseUrl}/${href}`;
           }
           return href;
         }
@@ -145,10 +145,11 @@ export class RssClient {
     const feed = await this.getFeed(feedUrl);
     let articles = feed.items;
 
-    if (options?.since) {
+    const since = options?.since;
+    if (since) {
       articles = articles.filter((article) => {
         if (!article.pubDate) return true;
-        return new Date(article.pubDate) >= options.since!;
+        return new Date(article.pubDate) >= since;
       });
     }
 

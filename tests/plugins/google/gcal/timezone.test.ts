@@ -7,19 +7,20 @@ import { CliError } from '../../../../src/utils/errors';
 interface Fake {
   calendarZone?: string | null;
   settingZone?: string;
-  current?: Record<string, any>;
+  current?: Record<string, unknown>;
 }
 
 function makeClient(fake: Fake = {}) {
   const client = new GCalClient({} as OAuth2Client);
-  const calls = { insert: [] as any[], patch: [] as any[], get: 0, calendars: 0, settings: 0 };
-  const echo = (body: any) => ({ data: { id: 'ev1', status: 'confirmed', ...body.requestBody } });
-  (client as any).calendar = {
+  type EventCall = { requestBody: import('@googleapis/calendar').calendar_v3.Schema$Event };
+  const calls = { insert: [] as EventCall[], patch: [] as EventCall[], get: 0, calendars: 0, settings: 0 };
+  const echo = (body: EventCall) => ({ data: { id: 'ev1', status: 'confirmed', ...body.requestBody } });
+  (client as unknown as { calendar: unknown }).calendar = {
     calendars: { get: async () => { calls.calendars++; return { data: { timeZone: fake.calendarZone === undefined ? 'Europe/Brussels' : fake.calendarZone } }; } },
     settings: { get: async () => { calls.settings++; return { data: { value: fake.settingZone } }; } },
     events: {
-      insert: async (body: any) => { calls.insert.push(body); return echo(body); },
-      patch: async (body: any) => { calls.patch.push(body); return echo(body); },
+      insert: async (body: EventCall) => { calls.insert.push(body); return echo(body); },
+      patch: async (body: EventCall) => { calls.patch.push(body); return echo(body); },
       get: async () => { calls.get++; return { data: fake.current ?? {} }; },
     },
   };
@@ -63,7 +64,7 @@ describe('createEvent', () => {
   test('a calendar without a time zone falls back to the account setting', async () => {
     const { client, calls } = makeClient({ calendarZone: null, settingZone: 'Europe/Paris' });
     await client.createEvent({ summary: 'x', start: FROM, end: TO, recurrence: WEEKLY });
-    expect(calls.insert[0].requestBody.start.timeZone).toBe('Europe/Paris');
+    expect(calls.insert[0].requestBody.start?.timeZone).toBe('Europe/Paris');
   });
 
   test('a one-off event is sent as before, with no time zone and no extra call', async () => {

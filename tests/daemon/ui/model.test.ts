@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { installGuide, INSTALL_COMMAND } from '../../../src/daemon/install-guide';
 import { createRequestHandler } from '../../../src/daemon/api';
@@ -770,7 +771,7 @@ describe('usage', () => {
     expect(empty).toEqual({ stacks: [{ day: '2026-10-19', total: 0, parts: [] }], services: [], other: false, max: 0 });
     const none = usageStacks([{ day: '2026-10-19', service: 'gmail', count: 3 }], ['2026-10-19'], -1);
     expect(none.services).toEqual([]);
-    expect(none.stacks[0]!.parts).toEqual([{ service: OTHER_SERVICES, count: 3 }]);
+    expect(none.stacks[0].parts).toEqual([{ service: OTHER_SERVICES, count: 3 }]);
   });
 
   test('splitRef splits at the first slash only, and a ref with none is a bare profile', () => {
@@ -840,7 +841,7 @@ describe('passkey helpers', () => {
   });
 
   test('creationOptionsFromJSON decodes challenge, user.id and excluded ids only', () => {
-    const out: any = creationOptionsFromJSON({
+    const out = creationOptionsFromJSON({
       rp: { id: 'hub.example', name: 'agentio' },
       challenge: 'AQID',
       user: { id: 'BAUG', name: 'owner', displayName: 'agentio owner' },
@@ -848,60 +849,60 @@ describe('passkey helpers', () => {
       excludeCredentials: [{ id: 'Bw', type: 'public-key', transports: ['internal'] }],
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
       extensions: { prf: {} },
-    } as any);
+    });
     expect([...out.challenge]).toEqual([1, 2, 3]);
     expect([...out.user.id]).toEqual([4, 5, 6]);
     expect(out.user.name).toBe('owner');
-    expect([...out.excludeCredentials[0].id]).toEqual([7]);
-    expect(out.excludeCredentials[0].transports).toEqual(['internal']);
+    expect([...required(out.excludeCredentials)[0].id]).toEqual([7]);
+    expect(required(out.excludeCredentials)[0].transports).toEqual(['internal']);
     expect(out.rp).toEqual({ id: 'hub.example', name: 'agentio' });
     expect(out.extensions).toEqual({ prf: {} });
-    expect(creationOptionsFromJSON({ challenge: 'AQ', user: { id: 'AQ' } } as any).excludeCredentials).toBeUndefined();
+    expect(creationOptionsFromJSON({ challenge: 'AQ', user: { id: 'AQ' } }).excludeCredentials).toBeUndefined();
   });
 
   test('creationOptionsFromJSON decodes the PRF eval salt to bytes and keeps the other extensions', () => {
     const json = { challenge: 'AQ', user: { id: 'AQ' }, extensions: { credProps: true, prf: { eval: { first: 'AwQF' } } } };
-    const out: any = creationOptionsFromJSON(json as any);
-    expect(out.extensions.prf.eval.first).toBeInstanceOf(Uint8Array);
-    expect([...out.extensions.prf.eval.first]).toEqual([3, 4, 5]);
-    expect(out.extensions.credProps).toBe(true);
+    const out = creationOptionsFromJSON(json);
+    expect(required(out.extensions?.prf?.eval).first).toBeInstanceOf(Uint8Array);
+    expect([...required(out.extensions?.prf?.eval).first]).toEqual([3, 4, 5]);
+    expect(out.extensions?.credProps).toBe(true);
     // The hub's JSON is not changed under it.
     expect(json.extensions.prf.eval.first).toBe('AwQF');
   });
 
   test('creationOptionsFromJSON refuses a PRF salt that is not base64url', () => {
     for (const first of ['A+Q=', 'AQ==', 'a b', '***', 'a', 42, null]) {
-      expect(() => creationOptionsFromJSON({ challenge: 'AQ', user: { id: 'AQ' }, extensions: { prf: { eval: { first } } } } as any)).toThrow();
+      expect(() => creationOptionsFromJSON({ challenge: 'AQ', user: { id: 'AQ' }, extensions: { prf: { eval: { first: first as string } } } })).toThrow();
     }
   });
 
   test('requestOptionsFromJSON decodes challenge, ids and every PRF salt, including evalByCredential', () => {
-    const out: any = requestOptionsFromJSON({
+    const out = requestOptionsFromJSON({
       rpId: 'hub.example',
       challenge: 'AQID',
       userVerification: 'required',
       allowCredentials: [{ id: 'AQ', type: 'public-key' }, { id: 'Ag', type: 'public-key' }],
       extensions: { prf: { eval: { first: 'Aw' }, evalByCredential: { AQ: { first: 'BA' }, Ag: { first: 'BQ', second: 'Bg' } } } },
-    } as any);
+    });
     expect([...out.challenge]).toEqual([1, 2, 3]);
-    expect(out.allowCredentials.map((c: any) => [...c.id])).toEqual([[1], [2]]);
-    expect([...out.extensions.prf.eval.first]).toEqual([3]);
-    expect([...out.extensions.prf.evalByCredential.AQ.first]).toEqual([4]);
-    expect([...out.extensions.prf.evalByCredential.Ag.second]).toEqual([6]);
+    expect(required(out.allowCredentials).map((c) => [...c.id])).toEqual([[1], [2]]);
+    expect([...required(out.extensions?.prf?.eval).first]).toEqual([3]);
+    expect([...required(out.extensions?.prf?.evalByCredential).AQ.first]).toEqual([4]);
+    expect([...required(out.extensions?.prf?.evalByCredential).Ag.second]).toEqual([6]);
     expect(out.rpId).toBe('hub.example');
     expect(out.userVerification).toBe('required');
-    expect(requestOptionsFromJSON({ challenge: 'AQ' } as any).allowCredentials).toBeUndefined();
-    expect(() => requestOptionsFromJSON({ challenge: 'A+Q=' } as any)).toThrow();
+    expect(requestOptionsFromJSON({ challenge: 'AQ' }).allowCredentials).toBeUndefined();
+    expect(() => requestOptionsFromJSON({ challenge: 'A+Q=' })).toThrow();
   });
 
   test('credentialToJSON encodes buffers, keeps PRF results as base64url and never emits an ArrayBuffer', () => {
     const buf = (...n: number[]) => new Uint8Array(n).buffer;
-    const assertion: any = {
+    const assertion = {
       id: 'AQ', type: 'public-key', rawId: buf(1), authenticatorAttachment: 'platform',
       response: { clientDataJSON: buf(2), authenticatorData: buf(3), signature: buf(4), userHandle: buf(5) },
       getClientExtensionResults: () => ({ prf: { results: { first: buf(251, 255, 254) } }, other: buf(9) }),
     };
-    const json: any = credentialToJSON(assertion);
+    const json = credentialToJSON(assertion);
     expect(json).toEqual({
       id: 'AQ', rawId: 'AQ', type: 'public-key', authenticatorAttachment: 'platform',
       response: { clientDataJSON: 'Ag', authenticatorData: 'Aw', signature: 'BA', userHandle: 'BQ' },
@@ -909,7 +910,7 @@ describe('passkey helpers', () => {
     });
     expect(JSON.parse(JSON.stringify(json))).toEqual(json);
 
-    const attestation: any = {
+    const attestation = {
       id: 'AQ', type: 'public-key', rawId: buf(1),
       response: { clientDataJSON: buf(2), attestationObject: buf(6), getTransports: () => ['internal', 'hybrid'] },
       getClientExtensionResults: () => ({ prf: { enabled: true } }),
@@ -920,8 +921,8 @@ describe('passkey helpers', () => {
       clientExtensionResults: { prf: { enabled: true } },
     });
 
-    const bare: any = { id: 'AQ', type: 'public-key', rawId: buf(1), response: { clientDataJSON: buf(2), authenticatorData: buf(3), signature: buf(4), userHandle: null }, getClientExtensionResults: () => ({}) };
-    const out: any = credentialToJSON(bare);
+    const bare = { id: 'AQ', type: 'public-key', rawId: buf(1), response: { clientDataJSON: buf(2), authenticatorData: buf(3), signature: buf(4), userHandle: null }, getClientExtensionResults: () => ({}) };
+    const out = credentialToJSON(bare);
     expect(out.response.userHandle).toBeUndefined();
     expect(out.clientExtensionResults).toEqual({});
   });
@@ -930,7 +931,7 @@ describe('passkey helpers', () => {
     const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15';
     const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
     const win = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-    const edge = win + ' Edg/124.0.0.0';
+    const edge = `${win} Edg/124.0.0.0`;
     const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0';
     const macChrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
     expect(passkeyNameGuess(mac)).toBe('Mac · Safari');
@@ -945,10 +946,10 @@ describe('passkey helpers', () => {
 });
 
 describe('passkey sign-in for the AgentIO app', () => {
-  const CHALLENGE = 'A'.repeat(20) + '-_' + 'z9'.repeat(10) + 'Q';
+  const CHALLENGE = `${'A'.repeat(20)}-_${'z9'.repeat(10)}Q`;
   const STATE = 'abcdefghij_-0123456789';
-  const CODE = 'c'.repeat(42) + '_';
-  const VERIFIER = 'v'.repeat(41) + '-0';
+  const CODE = `${'c'.repeat(42)}_`;
+  const VERIFIER = `${'v'.repeat(41)}-0`;
   const hash = (c: string = CHALLENGE, s: string = STATE) => `#passkey-handoff?challenge=${c}&state=${s}`;
   const FAILED = { error: 'The AgentIO app could not sign in with a passkey.' };
 
@@ -964,10 +965,10 @@ describe('passkey sign-in for the AgentIO app', () => {
     const c = CHALLENGE;
     const s = STATE;
     const bad = [
-      hash(c.slice(1)), hash(c + 'A'), hash(c, s.slice(1)), hash(c, s + 'A'), hash('', s), hash(c, ''),
-      hash(c.slice(1) + '+'), hash(c.slice(1) + '/'), hash(c.slice(1) + '='), hash(c, s.slice(1) + '+'),
-      hash(c, s.slice(1) + '/'), hash(c, s.slice(1) + '='), hash(c.slice(3) + '%41'), hash(c, s.slice(3) + '%41'),
-      hash(c.slice(1) + ' '), hash(c, s.slice(1) + '.'), hash(c.slice(1) + 'é'),
+      hash(c.slice(1)), hash(`${c}A`), hash(c, s.slice(1)), hash(c, `${s}A`), hash('', s), hash(c, ''),
+      hash(`${c.slice(1)}+`), hash(`${c.slice(1)}/`), hash(`${c.slice(1)}=`), hash(c, `${s.slice(1)}+`),
+      hash(c, `${s.slice(1)}/`), hash(c, `${s.slice(1)}=`), hash(`${c.slice(3)}%41`), hash(c, `${s.slice(3)}%41`),
+      hash(`${c.slice(1)} `), hash(c, `${s.slice(1)}.`), hash(`${c.slice(1)}é`),
     ];
     for (const h of bad) expect([h, parseHandoffHash(h)]).toEqual([h, null]);
   });
@@ -1005,13 +1006,13 @@ describe('passkey sign-in for the AgentIO app', () => {
   test('handoffCallback builds exactly the two URLs the app accepts', () => {
     expect(handoffCallback({ code: CODE }, STATE)).toBe(`agentio-companion://passkey?code=${CODE}&state=${STATE}`);
     expect(handoffCallback({ error: 'cancelled' }, STATE)).toBe(`agentio-companion://passkey?error=cancelled&state=${STATE}`);
-    const url = new URL(handoffCallback({ code: CODE }, STATE)!);
+    const url = new URL(required(handoffCallback({ code: CODE }, STATE)));
     expect([url.protocol, url.host, url.hash, [...url.searchParams.keys()]]).toEqual(['agentio-companion:', 'passkey', '', ['code', 'state']]);
     expect(Object.fromEntries(url.searchParams)).toEqual({ code: CODE, state: STATE });
   });
 
   test('handoffCallback gives no URL for a state that is not 22 characters of base64url', () => {
-    const bad: unknown[] = [STATE.slice(1), STATE + 'A', '', STATE.slice(1) + '+', STATE.slice(1) + '=', STATE.slice(1) + '#',
+    const bad: unknown[] = [STATE.slice(1), `${STATE}A`, '', `${STATE.slice(1)}+`, `${STATE.slice(1)}=`, `${STATE.slice(1)}#`,
       `${STATE}&code=${CODE}`, `${STATE.slice(2)}%26`, null, undefined, 22, [STATE], { toString: () => STATE }];
     for (const state of bad) {
       expect([state, handoffCallback({ code: CODE }, state as string)]).toEqual([state, null]);
@@ -1020,9 +1021,9 @@ describe('passkey sign-in for the AgentIO app', () => {
   });
 
   test('handoffCallback gives no URL for a code that is not 43 characters of base64url', () => {
-    const bad: unknown[] = [CODE.slice(1), CODE + 'A', '', CODE.slice(1) + '+', CODE.slice(1) + '/', CODE.slice(1) + '=',
-      `${CODE.slice(13)}&state=${STATE.slice(0, 3)}`, CODE.slice(1) + '#', CODE.slice(1) + '\n', null, undefined, 43, [CODE]];
-    for (const code of bad) expect([code, handoffCallback({ code } as any, STATE)]).toEqual([code, null]);
+    const bad: unknown[] = [CODE.slice(1), `${CODE}A`, '', `${CODE.slice(1)}+`, `${CODE.slice(1)}/`, `${CODE.slice(1)}=`,
+      `${CODE.slice(13)}&state=${STATE.slice(0, 3)}`, `${CODE.slice(1)}#`, `${CODE.slice(1)}\n`, null, undefined, 43, [CODE]];
+    for (const code of bad) expect([code, handoffCallback({ code: code as string }, STATE)]).toEqual([code, null]);
   });
 
   test('handoffCallback gives no URL for any error but cancelled, a mix of both, or no result', () => {
@@ -1030,7 +1031,7 @@ describe('passkey sign-in for the AgentIO app', () => {
       { error: 'Cancelled' }, { error: 'cancelled&code=x' }, { error: '' }, { error: 'denied' }, { error: true },
       { code: CODE, error: 'cancelled' }, { code: CODE, extra: 1 }, { error: 'cancelled', state: STATE }, {}, null, undefined, CODE,
     ];
-    for (const result of bad) expect([result, handoffCallback(result as any, STATE)]).toEqual([result, null]);
+    for (const result of bad) expect([result, handoffCallback(result as Parameters<typeof handoffCallback>[0], STATE)]).toEqual([result, null]);
   });
 
   test('handoffCallback never emits anything but the two shapes, whatever it is given', () => {
@@ -1039,7 +1040,7 @@ describe('passkey sign-in for the AgentIO app', () => {
     let urls = 0;
     for (const a of pieces) for (const b of pieces) for (const c of pieces) {
       for (const result of [{ code: a + b }, { error: b + c }, { code: a, error: c }]) {
-        const out = handoffCallback(result as any, b + c);
+        const out = handoffCallback(result as Parameters<typeof handoffCallback>[0], b + c);
         if (out === null) continue;
         urls++;
         expect(shapes.some((shape) => shape.test(out))).toBe(true);
@@ -1062,8 +1063,8 @@ describe('passkey sign-in for the AgentIO app', () => {
 
   test('parseBridgeReply refuses a code or verifier of the wrong shape and any mixed or extra field', () => {
     const bad = [
-      {}, { code: CODE }, { verifier: VERIFIER }, { code: CODE.slice(1), verifier: VERIFIER }, { code: CODE, verifier: VERIFIER + 'A' },
-      { code: CODE.slice(1) + '+', verifier: VERIFIER }, { code: CODE, verifier: VERIFIER.slice(1) + '=' }, { code: 43, verifier: VERIFIER },
+      {}, { code: CODE }, { verifier: VERIFIER }, { code: CODE.slice(1), verifier: VERIFIER }, { code: CODE, verifier: `${VERIFIER}A` },
+      { code: `${CODE.slice(1)}+`, verifier: VERIFIER }, { code: CODE, verifier: `${VERIFIER.slice(1)}=` }, { code: 43, verifier: VERIFIER },
       { code: CODE, verifier: VERIFIER, cancelled: true }, { code: CODE, verifier: VERIFIER, extra: 1 }, { code: CODE, verifier: VERIFIER, error: 'x' },
       { cancelled: 'true' }, { cancelled: false }, { cancelled: 1 }, { cancelled: true, error: 'x' }, { cancelled: true, code: CODE },
       { error: '' }, { error: '   ' }, { error: 42 }, { error: null }, { error: 'x'.repeat(201) }, { error: 'x', code: CODE },

@@ -1,7 +1,8 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MetubeClient, parseServerUrl } from '../../../src/plugins/metube/client';
 import { addRequest, fetchDownloads, queueLinks, resolveId, timing, waitFor } from '../../../src/plugins/metube/commands';
 import { CliError } from '../../../src/utils/errors';
@@ -45,7 +46,7 @@ test('get end to end: queue, wait, save, then remove from the server', async () 
   expect(lines).toContain('Video abc: finished');
   const saved = await fetchDownloads(client, results.map((r) => r.d), dir, false);
   expect(saved[0].path).toBe(join(dir, 'Video abc.mp4'));
-  expect(readFileSync(saved[0].path!, 'utf8')).toBe('bytes of Video abc');
+  expect(readFileSync(required(saved[0].path), 'utf8')).toBe('bytes of Video abc');
   expect(server.done.size).toBe(0);
   expect(server.files.size).toBe(0);
   expect(server.requests.every((r) => r.authorization === `Basic ${btoa('me:s3cret')}`)).toBe(true);

@@ -27,7 +27,7 @@ function slugifyNumber(input: string): string {
 function firstTenChars(iso: string | null): string | null {
   if (!iso) return null;
   const m = /^(\d{4}-\d{2}-\d{2})/.exec(iso);
-  return m ? m[1]! : null;
+  return m ? m[1] : null;
 }
 
 /**

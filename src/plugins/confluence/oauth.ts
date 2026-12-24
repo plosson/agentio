@@ -1,5 +1,5 @@
-import { randomBytes } from 'crypto';
-import { URL } from 'url';
+import { randomBytes } from 'node:crypto';
+import { URL } from 'node:url';
 import { ATLASSIAN_OAUTH_CONFIG } from '../../config/credentials';
 import type { SetupContext } from '../../plugin-sdk';
 import { getAccessibleResources, selectAtlassianSite } from '../atlassian/sites';

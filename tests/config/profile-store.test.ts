@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { loadVault, updateVault } from '../../src/vault/vault';
@@ -135,8 +136,8 @@ describe('renameProfile', () => {
     expect(vault.credentials.gmail).toEqual({ work: { access_token: 'a' } });
 
     const keys = await listApiKeys();
-    expect(keys.find((k) => k.id === key.id)!.allowedProfiles).toEqual(['gmail/work', 'github/octocat']);
-    expect(keys.find((k) => k.id === star.id)!.allowedProfiles).toBe('*');
+    expect(required(keys.find((k) => k.id === key.id)).allowedProfiles).toEqual(['gmail/work', 'github/octocat']);
+    expect(required(keys.find((k) => k.id === star.id)).allowedProfiles).toBe('*');
   });
 
   test('an unknown source, a taken target, and an invalid name each leave the vault alone', async () => {

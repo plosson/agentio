@@ -1,11 +1,11 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { CliError, handleError } from '../utils/errors';
 import { prompt } from '../utils/stdin';
 import { addExamples } from '../utils/command-tree';
 import { addJsonOption, printJson } from '../utils/output';
-import * as fs from 'fs';
-import * as path from 'path';
-import * as os from 'os';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as os from 'node:os';
 // Import package.json - bun will bundle this at compile time
 import pkg from '../../package.json';
 
@@ -303,7 +303,7 @@ export async function updateBinary(downloadUrl: string, targetPath: string): Pro
 
   if (isWindows) {
     // Windows: cannot delete/overwrite running executable, but CAN rename it
-    const backupPath = targetPath + '.old';
+    const backupPath = `${targetPath}.old`;
     try {
       // Try to remove old backup (may fail if locked from previous update)
       try {
@@ -312,7 +312,7 @@ export async function updateBinary(downloadUrl: string, targetPath: string): Pro
         }
       } catch {
         // If we can't delete old backup, try renaming it instead
-        const oldBackup = targetPath + '.old2';
+        const oldBackup = `${targetPath}.old2`;
         try {
           if (fs.existsSync(oldBackup)) fs.unlinkSync(oldBackup);
           fs.renameSync(backupPath, oldBackup);

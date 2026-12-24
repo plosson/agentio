@@ -1,5 +1,5 @@
 import { CliError } from '../../utils/errors';
-import { MemoryClient, parseSource, toMemoryEpisode } from './client';
+import { type MemoryClient, parseSource, toMemoryEpisode } from './client';
 import type { GraphitiFact, MemoryEpisode, MemoryFact, MemorySource } from './types';
 
 /**

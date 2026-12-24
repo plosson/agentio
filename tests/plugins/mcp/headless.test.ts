@@ -1,8 +1,9 @@
+import { required } from '../../../src/utils/required';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { delimiter, join, resolve } from 'path';
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join, resolve } from 'node:path';
 import { startMock } from './mock-server';
 
 const ROOT = resolve(import.meta.dir, '../../..');
@@ -17,15 +18,15 @@ describe('mcp headless sign-in (--no-browser)', () => {
   beforeAll(async () => {
     mock = startMock();
     home = await mkdtemp(join(tmpdir(), 'agentio-mcp-headless-'));
-    const seed = Bun.spawnSync(['bun', '-e', "import { seedVault } from '" + join(ROOT, 'tests/helpers/vault') + "'; console.log((await seedVault({ config: { profiles: {} } })).passphrase)"], { env: { ...process.env, HOME: home }, cwd: ROOT });
+    const seed = Bun.spawnSync(['bun', '-e', `import { seedVault } from '${join(ROOT, 'tests/helpers/vault')}'; console.log((await seedVault({ config: { profiles: {} } })).passphrase)`], { env: { ...process.env, HOME: home }, cwd: ROOT });
     const passphrase = seed.stdout.toString().trim();
-    if (!passphrase) throw new Error('seed failed: ' + seed.stderr.toString());
+    if (!passphrase) throw new Error(`seed failed: ${seed.stderr.toString()}`);
     // A browser opener that records being called: --no-browser must never call it.
     const bin = join(home, 'bin');
     marker = join(home, 'browser-opened');
     mkdirSync(bin);
     for (const name of ['xdg-open', 'open']) {
-      writeFileSync(join(bin, name), '#!/bin/sh\necho "$1" > ' + marker + '\n');
+      writeFileSync(join(bin, name), `#!/bin/sh\necho "$1" > ${marker}\n`);
       chmodSync(join(bin, name), 0o755);
     }
     env = { ...process.env as Record<string, string>, HOME: home, AGENTIO_PASSPHRASE: passphrase, AGENTIO_NO_AUTO_UPDATE: '1', PATH: bin + delimiter + process.env.PATH };
@@ -62,12 +63,12 @@ describe('mcp headless sign-in (--no-browser)', () => {
   /** The browser's redirect, without following it: where it would have sent the user. */
   async function redirectOf(authorizeUrl: string): Promise<URL> {
     const res = await fetch(authorizeUrl, { redirect: 'manual' });
-    return new URL(res.headers.get('location')!);
+    return new URL(required(res.headers.get('location')));
   }
 
   const paste = (edit?: (url: URL) => string): Act => async (authorizeUrl, proc) => {
     const url = await redirectOf(authorizeUrl);
-    proc.stdin.write((edit ? edit(url) : url.href) + '\n');
+    proc.stdin.write(`${edit ? edit(url) : url.href}\n`);
     await proc.stdin.end();
   };
   const hitCallback: Act = async (authorizeUrl) => { await fetch(authorizeUrl).catch(() => undefined); };
@@ -75,11 +76,11 @@ describe('mcp headless sign-in (--no-browser)', () => {
   async function vaultHas(cmd: string): Promise<boolean> {
     const list = await run(['mcp', 'list', '--json']);
     const profiles = await run(['profile', 'list']);
-    return JSON.parse(list.out).some((r: { cmd: string }) => r.cmd === cmd) || profiles.out.includes(cmd + ':');
+    return JSON.parse(list.out).some((r: { cmd: string }) => r.cmd === cmd) || profiles.out.includes(`${cmd}:`);
   }
 
   test('--no-browser prints the URL, never opens a browser, and a pasted redirect completes the sign-in', async () => {
-    const add = await run(['mcp', 'add', 'hs-paste', mock.base + '/oauth/mcp', '--no-browser'], paste());
+    const add = await run(['mcp', 'add', 'hs-paste', `${mock.base}/oauth/mcp`, '--no-browser'], paste());
     expect(add.code).toBe(0);
     expect(add.err).toContain('Open this URL in a browser on any machine');
     expect(add.err).toMatch(AUTHORIZE);
@@ -96,7 +97,7 @@ describe('mcp headless sign-in (--no-browser)', () => {
   }, 60_000);
 
   test('--no-browser still takes the direct callback when the browser can reach this host', async () => {
-    const add = await run(['mcp', 'add', 'hs-callback', mock.base + '/oauth/mcp', '--no-browser'], hitCallback);
+    const add = await run(['mcp', 'add', 'hs-callback', `${mock.base}/oauth/mcp`, '--no-browser'], hitCallback);
     expect(add.code).toBe(0);
     expect(add.err).toContain('Open this URL in a browser on any machine');
     expect(existsSync(marker)).toBe(false);
@@ -104,7 +105,7 @@ describe('mcp headless sign-in (--no-browser)', () => {
   }, 60_000);
 
   test('control: without --no-browser the opener is called', async () => {
-    const add = await run(['mcp', 'add', 'hs-control', mock.base + '/oauth/mcp'], hitCallback);
+    const add = await run(['mcp', 'add', 'hs-control', `${mock.base}/oauth/mcp`], hitCallback);
     expect(add.code).toBe(0);
     expect(existsSync(marker)).toBe(true);
     rmSync(marker);
@@ -134,14 +135,14 @@ describe('mcp headless sign-in (--no-browser)', () => {
   const failures: Array<[string, Act, string]> = [
     ['a mismatched state', paste((u) => { u.searchParams.set('state', 'forged'); return u.href; }), 'state'],
     ['a mismatched iss', paste((u) => { u.searchParams.set('iss', 'https://evil.example'); return u.href; }), 'iss'],
-    ['access_denied', paste((u) => { const e = new URL(u.origin + u.pathname); e.searchParams.set('error', 'access_denied'); e.searchParams.set('state', u.searchParams.get('state')!); return e.href; }), 'access_denied'],
+    ['access_denied', paste((u) => { const e = new URL(u.origin + u.pathname); e.searchParams.set('error', 'access_denied'); e.searchParams.set('state', required(u.searchParams.get('state'))); return e.href; }), 'access_denied'],
     ['a malformed pasted URL', paste(() => 'http://'), ''],
-    ['a bare pasted code', paste((u) => u.searchParams.get('code')!), 'full redirect URL'],
+    ['a bare pasted code', paste((u) => required(u.searchParams.get('code'))), 'full redirect URL'],
   ];
   for (const [label, act, needle] of failures) {
-    test('sign-in with ' + label + ' is AUTH_FAILED and saves nothing', async () => {
-      const cmd = 'hs-bad-' + label.replace(/[^a-z]+/g, '-').replace(/-$/, '');
-      const add = await run(['mcp', 'add', cmd.slice(0, 31), mock.base + '/oauth/mcp', '--no-browser'], act);
+    test(`sign-in with ${label} is AUTH_FAILED and saves nothing`, async () => {
+      const cmd = `hs-bad-${label.replace(/[^a-z]+/g, '-').replace(/-$/, '')}`;
+      const add = await run(['mcp', 'add', cmd.slice(0, 31), `${mock.base}/oauth/mcp`, '--no-browser'], act);
       expect(add.code).not.toBe(0);
       expect(add.out + add.err).toContain('AUTH_FAILED');
       if (needle) expect(add.out + add.err).toContain(needle);

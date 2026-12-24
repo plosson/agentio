@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import type { InputSpec, SetupContext, SetupResult } from '../../plugin-sdk';
 import { createClientGetter } from '../../utils/client-factory';
 import { addExamples } from '../../utils/command-tree';

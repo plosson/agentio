@@ -17,10 +17,11 @@ describe('gdrive share request body', () => {
     const client = new GDriveClient(CREDENTIALS);
     let body: Record<string, unknown> | undefined;
 
-    (client as any).drive.permissions.create = async (opts: { requestBody: Record<string, unknown> }) => {
+    const create = async (opts: { requestBody: Record<string, unknown> }) => {
       body = opts.requestBody;
       return { data: { id: 'perm-1', type: 'user', role: 'writer', emailAddress: 'a@b.com' } };
     };
+    Object.assign(client, { drive: { permissions: { create } } });
 
     await client.share('file-1', {
       type: 'user',
@@ -41,10 +42,11 @@ describe('gdrive share request body', () => {
     const client = new GDriveClient(CREDENTIALS);
     let body: Record<string, unknown> | undefined;
 
-    (client as any).drive.permissions.create = async (opts: { requestBody: Record<string, unknown> }) => {
+    const create = async (opts: { requestBody: Record<string, unknown> }) => {
       body = opts.requestBody;
       return { data: { id: 'perm-2', type: 'anyone', role: 'reader' } };
     };
+    Object.assign(client, { drive: { permissions: { create } } });
 
     await client.share('file-1', {
       type: 'anyone',

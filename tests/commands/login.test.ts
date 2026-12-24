@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * `agentio login --json` against a fake hub whose answers each test scripts,
@@ -68,7 +68,7 @@ const echoScopes = (body: Record<string, unknown>) => (body.scopes ? { scopes: b
 async function storeTokenFor(hubUrl: string): Promise<string> {
   const meta = Buffer.from(JSON.stringify({ v: 1, url: hubUrl, kid: 'oldkey01' })).toString('base64url');
   const token = `agio1.${meta}.${'s'.repeat(43)}`;
-  await writeFile(tokenPath(), token + '\n', { mode: 0o600 });
+  await writeFile(tokenPath(), `${token}\n`, { mode: 0o600 });
   return token;
 }
 

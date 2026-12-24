@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve, sep } from 'path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { CliError } from './errors';
 
 /**

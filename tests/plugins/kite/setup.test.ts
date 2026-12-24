@@ -1,7 +1,8 @@
+import { required } from '../../../src/utils/required';
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, readdirSync, statSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { withTempVault } from '../../helpers/vault';
 import { kiteProfileAdd, reauthenticateKite, type KiteSetupDeps } from '../../../src/plugins/kite/commands';
 import { fakeSetupContext } from '../../helpers/setup-context';
@@ -9,7 +10,6 @@ import { addProfileWithSetup } from '../../../src/plugins/profile-host';
 import { getCredentials } from '../../../src/auth/token-store';
 import { loadVault } from '../../../src/vault/vault';
 import { configDir } from '../../../src/vault/pointer';
-import { CliError } from '../../../src/utils/errors';
 import type { KiteCredentials } from '../../../src/plugins/kite/types';
 import { FakeKite, caught } from './fake-kite';
 
@@ -147,7 +147,7 @@ test('a failing /api/auth/me after approval saves no profile', async () => {
 test('a successful add lands in the temp vault only', async () => {
   fake.nextDeviceApproval = { afterPolls: 1, email: EMAIL };
   await addProfileWithSetup('kite', (o) => kiteProfileAdd(o as never, fakeSetupContext({}, opened), deps()), { url: fake.url } as never);
-  expect(configDir().startsWith(process.env.HOME!)).toBe(true);
+  expect(configDir().startsWith(required(process.env.HOME))).toBe(true);
   const saved = await getCredentials<KiteCredentials>('kite', EMAIL);
   expect(saved?.email).toBe(EMAIL);
   expect(saved?.baseUrl).toBe(fake.url);
@@ -172,7 +172,7 @@ describe('reauthenticate', () => {
       for (const d of fake.devices.values()) fake.deny(d.userCode);
     });
     // The host writes only what the hook returns, so a throw must leave the vault alone.
-    const e = await caught(reauthenticateKite({ ...existing!, baseUrl: fake.url }, 'existing', fakeSetupContext({}, opened), deps()));
+    const e = await caught(reauthenticateKite({ ...required(existing), baseUrl: fake.url }, 'existing', fakeSetupContext({}, opened), deps()));
     expect(e.code).toBe('AUTH_FAILED');
     expect(await getCredentials<KiteCredentials>('kite', 'existing')).toEqual(OLD);
   });

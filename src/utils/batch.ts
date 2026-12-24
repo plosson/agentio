@@ -37,7 +37,7 @@ export function sleep(ms: number): Promise<void> {
 
 function backoffDelay(attempt: number): number {
   // 500ms, 1s, 2s, 4s, 8s with ±25% jitter
-  const base = 500 * Math.pow(2, attempt);
+  const base = 500 * 2 ** attempt;
   const jitter = base * 0.25 * (Math.random() * 2 - 1);
   return Math.max(0, Math.round(base + jitter));
 }

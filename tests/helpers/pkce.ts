@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 /** What the AgentIO app makes for a passkey handoff: a random verifier and its SHA-256, both base64url. */
 export function pkce(): { verifier: string; challenge: string } {

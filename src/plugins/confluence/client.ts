@@ -471,7 +471,7 @@ export class ConfluenceClient implements ServiceClient {
   // Wrap plain text in Confluence storage format. Each blank-line-separated
   // block becomes a <p>; single newlines become <br/>.
   private textToStorage(text: string): string {
-    const escape = (s: string): string =>
+    const escapeHtml = (s: string): string =>
       s
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -480,7 +480,7 @@ export class ConfluenceClient implements ServiceClient {
     return text
       .split(/\n\n+/)
       .map((block) => {
-        const escaped = escape(block).replace(/\n/g, '<br/>');
+        const escaped = escapeHtml(block).replace(/\n/g, '<br/>');
         return `<p>${escaped}</p>`;
       })
       .join('');

@@ -27,9 +27,7 @@ export type EmbeddedPdf = {
  * with no readable mimeCode at all is accepted, since omitting it is common.
  */
 export function extractEmbeddedPdf(xml: string): EmbeddedPdf | null {
-  EMBEDDED_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = EMBEDDED_RE.exec(xml)) !== null) {
+  for (const m of xml.matchAll(EMBEDDED_RE)) {
     const attrs = m[1] ?? '';
     const body = m[2] ?? '';
     const mime = readAttr(attrs, 'mimeCode');
@@ -41,8 +39,6 @@ export function extractEmbeddedPdf(xml: string): EmbeddedPdf | null {
       const bytes = Buffer.from(base64, 'base64');
       return { filename, bytes: new Uint8Array(bytes) };
     } catch {
-      // Skip this attachment rather than abandoning the ones after it.
-      continue;
     }
   }
   return null;

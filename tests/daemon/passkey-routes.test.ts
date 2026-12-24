@@ -1,8 +1,18 @@
-import { existsSync, writeFileSync } from 'fs';
-import { unlink } from 'fs/promises';
+type RegistrationOptions = Parameters<SoftAuthenticator['create']>[0] & {
+  extensions: { prf: { eval: { first: string } } };
+};
+type Verification = { options: Parameters<SoftAuthenticator['get']>[0] & {
+  extensions: { prf: { eval: { first: string } } };
+  allowCredentials: { id: string }[];
+} };
+type Enrolled = { passkey: { id: string; name: string } };
+
+import { required } from '../../src/utils/required';
+import { existsSync, writeFileSync } from 'node:fs';
+import { unlink } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
-import { SoftAuthenticator } from '../helpers/authenticator';
+import { SoftAuthenticator, type WireResults } from '../helpers/authenticator';
 import { startStubPager, type StubPager } from '../helpers/stub-pager';
 import { createRequestHandler, type PeerSource } from '../../src/daemon/api';
 import { clearSessions } from '../../src/daemon/session';
@@ -116,7 +126,7 @@ describe('passkey unlock', () => {
     // An assertion prepared while the old vault's passkeys were current.
     const old = await assertion(auth, '192.0.2.80');
     // The old vault goes; a new one is created at the same path the way the CLI does it.
-    const path = (await readPointer())!;
+    const path = required((await readPointer()));
     await unlink(path);
     await bootstrapVault({ passphrase: 'second-vault-pass-789' }, { version: CURRENT_VAULT_VERSION, config: { profiles: {} }, credentials: {} });
     expect(existsSync(path)).toBe(true);
@@ -153,7 +163,7 @@ describe('passkey unlock', () => {
 
     const stale = await unlockWith(await assertion(auth, '192.0.2.1'), '192.0.2.1');
     expect(stale.status).toBe(401);
-    const body: any = await stale.json();
+    const body = await stale.json() as { code: string; error?: string };
     expect(JSON.stringify(body)).toContain('This passkey was set up before the passphrase changed.');
     expect(JSON.stringify(body)).toContain('Unlock with the passphrase once; the passkey refreshes the next time you use it.');
     expect(isVaultUnlocked()).toBe(false);
@@ -197,7 +207,7 @@ describe('passkey unlock', () => {
     for (let i = 0; i < 2; i++) expect((await unlockWith({ nonsense: true })).status).toBe(401);
     const sixth = await unlockWith({ nonsense: true });
     expect(sixth.status).toBe(429);
-    expect(((await sixth.json()) as any).code).toBe('RATE_LIMITED');
+    expect(((await sixth.json()) as { code: string }).code).toBe('RATE_LIMITED');
     // Options have their own limiter, so a locked-out address can still fetch them (the unlock itself is refused).
     expect((await post('/ui/api/passkeys/unlock/options', {})).status).toBe(200);
     // Another address is unaffected.
@@ -229,7 +239,7 @@ describe('passkey unlock', () => {
     for (let i = 0; i < 30; i++) expect((await post('/ui/api/passkeys/unlock/options', {})).status).toBe(200);
     const res = await post('/ui/api/passkeys/unlock/options', {});
     expect(res.status).toBe(429);
-    expect(((await res.json()) as any).code).toBe('RATE_LIMITED');
+    expect(((await res.json()) as { code: string }).code).toBe('RATE_LIMITED');
     expect((await post('/ui/api/passkeys/unlock/options', {}, '203.0.113.9')).status).toBe(200);
   });
 
@@ -265,7 +275,7 @@ describe('passkey handoff to the AgentIO app', () => {
     const res = await mint(await assertion(auth, ip), { challenge }, ip);
     expect(res.status).toBe(200);
     expect(res.headers.get('set-cookie')).toBeNull();
-    const body: any = await res.json();
+    const body = await res.json() as { code: string; error?: string };
     expect(Object.keys(body)).toEqual(['code']);
     return body.code;
   }
@@ -318,7 +328,7 @@ describe('passkey handoff to the AgentIO app', () => {
       const res = await redeem({ code: c, verifier: wrong }, `192.0.2.${92 + i}`);
       expect(res.status).toBe(401);
       expect(cookieOf(res)).toBe('');
-      const body: any = await res.json();
+      const body = await res.json() as { code: string; error?: string };
       expect(body).toMatchObject({ code: 'AUTH_FAILED', error: 'This sign-in code is not valid' });
       const after = await redeem({ code: c, verifier }, `192.0.2.${94 + i}`);
       expect(after.status).toBe(401);
@@ -332,7 +342,7 @@ describe('passkey handoff to the AgentIO app', () => {
     const code = await minted(auth, challenge);
     const bad = await redeem({ code, verifier: null }, '192.0.2.100');
     expect(bad.status).toBe(400);
-    expect(((await bad.json()) as any).code).toBe('INVALID_PARAMS');
+    expect(((await bad.json()) as { code: string }).code).toBe('INVALID_PARAMS');
     expect(cookieOf(bad)).toBe('');
     const after = await redeem({ code, verifier }, '192.0.2.101');
     expect(after.status).toBe(401);
@@ -365,7 +375,7 @@ describe('passkey handoff to the AgentIO app', () => {
     for (const body of [{}, { verifier }, { code: 1, verifier }, { code: null, verifier }, { code: ['x'], verifier: [verifier] }]) {
       const res = await redeem(body, `192.0.2.${110 + n++}`);
       expect(res.status).toBe(400);
-      expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+      expect(((await res.json()) as { code: string }).code).toBe('INVALID_PARAMS');
       expect(cookieOf(res)).toBe('');
     }
   });
@@ -377,7 +387,7 @@ describe('passkey handoff to the AgentIO app', () => {
     lockVault();
     const locked = await redeem({ code, verifier });
     expect(locked.status).toBe(503);
-    expect(((await locked.json()) as any).code).toBe('VAULT_LOCKED');
+    expect(((await locked.json()) as { code: string }).code).toBe('VAULT_LOCKED');
     expect(cookieOf(locked)).toBe('');
     expect((await post('/ui/api/unlock', { passphrase: PW }, '192.0.2.120')).status).toBe(200);
     expect((await redeem({ code, verifier }, '192.0.2.121')).status).toBe(401);
@@ -390,7 +400,7 @@ describe('passkey handoff to the AgentIO app', () => {
     for (let i = 0; i < 2; i++) expect((await redeem({ code: 'guess', verifier })).status).toBe(401);
     const sixth = await redeem({ code: 'guess', verifier });
     expect(sixth.status).toBe(429);
-    expect(((await sixth.json()) as any).code).toBe('RATE_LIMITED');
+    expect(((await sixth.json()) as { code: string }).code).toBe('RATE_LIMITED');
     expect((await post('/ui/api/passkeys/unlock', { response: { nonsense: true } })).status).toBe(429);
     // Another address is unaffected.
     expect((await redeem({ code: 'guess', verifier }, '203.0.113.9')).status).toBe(401);
@@ -401,7 +411,7 @@ describe('passkey handoff to the AgentIO app', () => {
     const good = pkce().challenge;
     const bad: unknown[] = [
       null, 'x', 42, true, [good], {}, { challenge: null }, { challenge: 42 }, { challenge: [good] },
-      { challenge: '' }, { challenge: good.slice(0, 42) }, { challenge: good + 'A' }, { challenge: `${good.slice(0, 42)}=` },
+      { challenge: '' }, { challenge: good.slice(0, 42) }, { challenge: `${good}A` }, { challenge: `${good.slice(0, 42)}=` },
       { challenge: `${good.slice(0, 42)}+` }, { challenge: `${good.slice(0, 42)}/` }, { challenge: ` ${good.slice(1)}` },
     ];
     const response = await assertion(auth);
@@ -432,7 +442,7 @@ describe('passkey handoff to the AgentIO app', () => {
       const res = await mint(response, { challenge }, `192.0.2.${174 + i}`);
       expect(res.status).toBe(401);
       // An error body's `code` is the error code, never a handoff code.
-      expect(((await res.json()) as any).code).toBe('AUTH_FAILED');
+      expect(((await res.json()) as { code: string }).code).toBe('AUTH_FAILED');
       expect(res.headers.get('set-cookie')).toBeNull();
     }
     expect(ceremonyCounts().handoffs).toBe(0);
@@ -479,7 +489,7 @@ describe('adversarial inputs', () => {
     for (const [i, body] of bodies.entries()) {
       const res = await post('/ui/api/passkeys/unlock', body, `192.0.2.${60 + i}`);
       expect(res.status).toBe(400);
-      expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+      expect(((await res.json()) as { code: string }).code).toBe('INVALID_PARAMS');
     }
     // The bare assertion (no wrapper) is not accepted either; its inner `response` is not a ceremony.
     const bare = await post('/ui/api/passkeys/unlock', await assertion(auth, '192.0.2.50'), '192.0.2.70');
@@ -494,7 +504,7 @@ describe('adversarial inputs', () => {
       for (const body of ['null', '42', '"x"', '[]', 'true']) {
         const res = await post(path, body, `192.0.2.${150 + n++}`);
         expect(res.status).toBe(400);
-        expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+        expect(((await res.json()) as { code: string }).code).toBe('INVALID_PARAMS');
       }
     }
     expect(isVaultUnlocked()).toBe(false);
@@ -536,7 +546,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const created = await auth.create(await options.json(), ORIGIN);
     const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created }, ip);
     expect(verify.status).toBe(200);
-    const assertion = await auth.get(((await verify.json()) as any).options, ORIGIN);
+    const assertion = await auth.get(((await verify.json()) as Verification).options, ORIGIN);
     return send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: assertion }, ip);
   }
 
@@ -545,7 +555,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const auth = new SoftAuthenticator();
     const done = await enrolOverHttp(cookie, auth);
     expect(done.status).toBe(200);
-    const { passkey } = (await done.json()) as any;
+    const { passkey } = (await done.json()) as Enrolled;
     expect(Object.keys(passkey).sort()).toEqual(['createdAt', 'id', 'lastUsedAt', 'name']);
     expect(passkey.name).toBe(NAME);
 
@@ -567,7 +577,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const cookie = await signIn();
     const auth = new SoftAuthenticator({ prfAtCreate: true });
     const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
-    const creation = (await options.json()) as any;
+    const creation = (await options.json()) as RegistrationOptions;
     const created = await auth.create(creation, ORIGIN);
     const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created });
     expect(verify.status).toBe(200);
@@ -583,7 +593,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const prf = auth.prfOutput(salt);
     expect(unwrapPassphrase(stored.wrapped, prf, salt)).toBe(PW);
     for (const secret of [PW, prf.toString('base64url'), stored.wrapped, stored.publicKey, stored.prfSalt]) expect(text).not.toContain(secret);
-    expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as any).passkeys).toEqual([body.passkey]);
+    expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as { passkeys: unknown[] }).passkeys).toEqual([body.passkey]);
 
     // Nothing is pending: no get challenge was ever issued, so register/finish has nothing it could complete.
     expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: 0 });
@@ -600,12 +610,12 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const cookie = await signIn();
     const auth = new SoftAuthenticator();
     const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
-    const creation = (await options.json()) as any;
+    const creation = (await options.json()) as RegistrationOptions;
     const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: await auth.create(creation, ORIGIN) });
-    const body = (await verify.json()) as any;
+    const body = (await verify.json()) as Verification;
     expect(Object.keys(body)).toEqual(['options']);
     expect(body.options.extensions.prf.eval.first).toBe(creation.extensions.prf.eval.first);
-    expect(body.options.allowCredentials.map((c: any) => c.id)).toEqual([auth.id]);
+    expect(body.options.allowCredentials.map((c) => c.id)).toEqual([auth.id]);
     expect(existsSync(passkeyStorePath())).toBe(false);
     expect(ceremonyCounts()).toMatchObject({ registrations: 0, pending: 1 });
     const done = await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: await auth.get(body.options, ORIGIN) });
@@ -620,8 +630,8 @@ describe('enrolling and managing passkeys over HTTP', () => {
       const ip = `192.0.2.${40 + i}`;
       const auth = new SoftAuthenticator({ prfAtCreate: true });
       const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW }, ip);
-      const created: any = await auth.create(await options.json(), ORIGIN);
-      created.clientExtensionResults.prf.results.first = first;
+      const created = await auth.create(await options.json(), ORIGIN);
+      (created.clientExtensionResults as unknown as WireResults).prf.results.first = first;
       const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created }, ip);
       expect([first, verify.status]).toEqual([first, 400]);
       expect(JSON.stringify(await verify.json())).toContain('PRF extension');
@@ -634,9 +644,9 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const cookie = await signIn();
     const auth = new SoftAuthenticator({ prfAtCreate: true });
     const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
-    const created: any = await auth.create(await options.json(), ORIGIN);
+    const created = await auth.create(await options.json(), ORIGIN);
     // Well-formed, but not what the authenticator gives for this salt at sign-in.
-    created.clientExtensionResults.prf.results.first = Buffer.alloc(32, 7).toString('base64url');
+    (created.clientExtensionResults as unknown as WireResults).prf.results.first = Buffer.alloc(32, 7).toString('base64url');
     expect((await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created })).status).toBe(200);
     lockVault();
     clearSessions();
@@ -692,7 +702,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
         // A wrong passphrase would be 401 and a right one 200: both must stop at the address.
         const res = await fromIp(base, i % 2 ? PW : 'nope');
         expect(res.status).toBe(400);
-        expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+        expect(((await res.json()) as { code: string }).code).toBe('INVALID_PARAMS');
       }
     }
     // Eighteen refusals later, the same address still has its full allowance of five (signIn used one).
@@ -707,7 +717,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     for (let i = 0; i < 4; i++) {
       const res = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: 'nope' });
       expect(res.status).toBe(401);
-      expect(((await res.json()) as any).code).toBe('AUTH_FAILED');
+      expect(((await res.json()) as { code: string }).code).toBe('AUTH_FAILED');
     }
     // signIn used one hit; the fifth passes the limiter and fails on the passphrase, the sixth is limited.
     expect((await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: 'nope' })).status).toBe(429);
@@ -721,16 +731,16 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const tryPassphrase = (passphrase: unknown) =>
       send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase }, `192.0.2.${20 + n++}`);
     // Strings that are not the passphrase: the vault refuses them.
-    for (const passphrase of [PW + ' ', ' ' + PW, PW.toUpperCase(), PW.slice(0, -1), PW + '\n', 'x']) {
+    for (const passphrase of [`${PW} `, ` ${PW}`, PW.toUpperCase(), PW.slice(0, -1), `${PW}\n`, 'x']) {
       const res = await tryPassphrase(passphrase);
       expect([passphrase, res.status]).toEqual([passphrase, 401]);
-      expect(((await res.json()) as any).code).toBe('AUTH_FAILED');
+      expect(((await res.json()) as { code: string }).code).toBe('AUTH_FAILED');
     }
     // Not a passphrase at all: a bad request, before the vault is asked.
     for (const passphrase of ['', 7, null, undefined, [PW], { PW }, true]) {
       const res = await tryPassphrase(passphrase);
       expect([passphrase, res.status]).toEqual([passphrase, 400]);
-      expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+      expect(((await res.json()) as { code: string }).code).toBe('INVALID_PARAMS');
     }
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
   });
@@ -743,7 +753,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     for (const name of ['', '   ', 'x'.repeat(65), 42, null, undefined, ['a']]) {
       const res = await tryName(name);
       expect(res.status).toBe(400);
-      expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+      expect(((await res.json()) as { code: string }).code).toBe('INVALID_PARAMS');
     }
     expect((await tryName('x'.repeat(64))).status).toBe(200);
     expect((await tryName('  padded  ')).status).toBe(200);
@@ -766,7 +776,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
     const created = await auth.create(await options.json(), ORIGIN);
     const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created });
-    const noPrf = await auth.get(((await verify.json()) as any).options, ORIGIN, { prf: false });
+    const noPrf = await auth.get(((await verify.json()) as Verification).options, ORIGIN, { prf: false });
     const res = await send(cookie, 'POST', '/ui/api/passkeys/register/finish', { response: noPrf });
     expect(res.status).toBe(400);
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
@@ -780,7 +790,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const options = await send(cookie, 'POST', '/ui/api/passkeys/register/options', { name: NAME, passphrase: PW });
     const created = await auth.create(await options.json(), ORIGIN);
     const verify = await send(cookie, 'POST', '/ui/api/passkeys/register/verify', { response: created });
-    const assertionResponse = await auth.get(((await verify.json()) as any).options, ORIGIN);
+    const assertionResponse = await auth.get(((await verify.json()) as Verification).options, ORIGIN);
     const stolen = await send(other, 'POST', '/ui/api/passkeys/register/finish', { response: assertionResponse });
     expect(stolen.status).toBe(401);
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
@@ -795,9 +805,9 @@ describe('enrolling and managing passkeys over HTTP', () => {
       for (const body of [{}, { response: 'x' }, { response: null }, { response: [1] }]) {
         const res = await send(cookie, 'POST', `/ui/api/passkeys/register/${path}`, body);
         expect(res.status).toBe(400);
-        expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+        expect(((await res.json()) as { code: string }).code).toBe('INVALID_PARAMS');
       }
-      expect((await send(cookie, 'POST', `/ui/api/passkeys/register/${path}`, 'not json' as any)).status).toBe(400);
+      expect((await send(cookie, 'POST', `/ui/api/passkeys/register/${path}`, 'not json')).status).toBe(400);
     }
   });
 
@@ -814,7 +824,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
       for (const body of ['null', '42', '"x"', '[]', 'false', 'not json']) {
         const res = await authed(cookie, path, { method, body, ip: `192.0.2.${170 + n++}` });
         expect(res.status).toBe(400);
-        expect(((await res.json()) as any).code).toBe('INVALID_PARAMS');
+        expect(((await res.json()) as { code: string }).code).toBe('INVALID_PARAMS');
       }
     }
     expect((await loadPasskeys()).passkeys).toHaveLength(0);
@@ -823,7 +833,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
   test('delete removes the passkey: it no longer unlocks; unknown id is 404', async () => {
     const cookie = await signIn();
     const auth = new SoftAuthenticator();
-    const { passkey } = (await (await enrolOverHttp(cookie, auth)).json()) as any;
+    const { passkey } = (await (await enrolOverHttp(cookie, auth)).json()) as Enrolled;
     const options = await post('/ui/api/passkeys/unlock/options', {}, '192.0.2.40');
     const stale = await auth.get(await options.json(), ORIGIN);
 
@@ -834,7 +844,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
     const del = await send(cookie, 'DELETE', `/ui/api/passkeys/${encodeURIComponent(passkey.id)}`);
     expect(del.status).toBe(204);
     expect((await send(cookie, 'DELETE', `/ui/api/passkeys/${passkey.id}`)).status).toBe(404);
-    expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as any).passkeys).toEqual([]);
+    expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as { passkeys: unknown[] }).passkeys).toEqual([]);
 
     lockVault();
     clearSessions();
@@ -846,7 +856,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
   test('a delete racing an unlock leaves the passkey deleted', async () => {
     const cookie = await signIn();
     const auth = new SoftAuthenticator();
-    const { passkey } = (await (await enrolOverHttp(cookie, auth)).json()) as any;
+    const { passkey } = (await (await enrolOverHttp(cookie, auth)).json()) as Enrolled;
     const response = await assertion(auth, '192.0.2.50');
     const [del] = await Promise.all([
       send(cookie, 'DELETE', `/ui/api/passkeys/${passkey.id}`),
@@ -884,7 +894,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
       expect(stored).toEqual({ profile: 'phone', url: `http://127.0.0.1:${pager.port}/p/${TOKEN}`, hubUrl: ORIGIN });
 
       expect((await send(cookie, 'PUT', '/ui/api/passkeys/notify', { profile: null })).status).toBe(204);
-      expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as any).notify).toBeNull();
+      expect(((await (await send(cookie, 'GET', '/ui/api/passkeys')).json()) as { notify: unknown }).notify).toBeNull();
     });
 
     test('a missing profile, another service\'s profile, or a bad body is refused and changes nothing', async () => {
@@ -893,7 +903,7 @@ describe('enrolling and managing passkeys over HTTP', () => {
       for (const profile of ['ghost', 'macmini', '']) {
         const res = await send(cookie, 'PUT', '/ui/api/passkeys/notify', { profile });
         expect(res.status).toBe(404);
-        expect(((await res.json()) as any).code).toBe('NOT_FOUND');
+        expect(((await res.json()) as { code: string }).code).toBe('NOT_FOUND');
       }
       for (const body of [{}, { profile: 3 }, { profile: ['phone'] }]) {
         expect((await send(cookie, 'PUT', '/ui/api/passkeys/notify', body)).status).toBe(400);

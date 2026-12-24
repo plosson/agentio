@@ -1,3 +1,4 @@
+import { required } from '../../src/utils/required';
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { withTempVault } from '../helpers/vault';
 import { lockVault, unlockVault } from '../../src/vault/vault';
@@ -67,8 +68,8 @@ describe('service definitions over /v1', () => {
 
   test('the listing carries a summary, never the definition itself', async () => {
     const [summary] = (await listing(linearOnly)).services;
-    expect(Object.keys(summary!).sort()).toEqual(['hash', 'id', 'kind']);
-    expect(summary!.kind).toBe('mcp');
+    expect(Object.keys(summary).sort()).toEqual(['hash', 'id', 'kind']);
+    expect(summary.kind).toBe('mcp');
   });
 
   test('a definition the key cannot see is 404, worded exactly like one that does not exist', async () => {
@@ -99,15 +100,15 @@ describe('service definitions over /v1', () => {
   });
 
   test('the served definition matches the listing hash, and the hash moves when the definition does', async () => {
-    const before = (await listing(linearOnly)).services[0]!.hash;
+    const before = (await listing(linearOnly)).services[0].hash;
     const served = await (await call('/v1/services/linear', linearOnly)).json() as { kind: string; hash: string; definition: McpServerEntry };
     expect(served.kind).toBe('mcp');
     expect(served.hash).toBe(before);
     expect(served.definition.url).toBe('https://mcp.linear.app/mcp');
 
     process.env.AGENTIO_PASSPHRASE = PASSPHRASE;
-    await updateConfig((config) => { config.mcp!.linear = entry('https://mcp.linear.app/mcp', ['search', 'create']); });
-    const after = (await listing(linearOnly)).services[0]!.hash;
+    await updateConfig((config) => { required(config.mcp).linear = entry('https://mcp.linear.app/mcp', ['search', 'create']); });
+    const after = (await listing(linearOnly)).services[0].hash;
     expect(after).not.toBe(before);
     expect((await (await call('/v1/services/linear', linearOnly)).json() as { hash: string }).hash).toBe(after);
   });
@@ -149,7 +150,7 @@ describe('changing service definitions over /v1', () => {
   test('a new name is taken, but stays out of sight until a profile of it is reachable', async () => {
     const res = await define('fresh', gmailManager, entry('https://fresh.example/mcp'));
     expect(res.status).toBe(201);
-    expect((await stored()).fresh!.url).toBe('https://fresh.example/mcp');
+    expect((await stored()).fresh.url).toBe('https://fresh.example/mcp');
     expect((await listing(gmailManager)).services).toEqual([]);
   });
 
@@ -163,7 +164,7 @@ describe('changing service definitions over /v1', () => {
 
   test('malformed definitions are refused and leave the vault as it was', async () => {
     const good = entry('https://fresh.example/mcp');
-    const tool0 = good.catalog.tools[0]!;
+    const tool0 = good.catalog.tools[0];
     const bad: unknown[] = [
       undefined,
       'a string',
@@ -209,7 +210,7 @@ describe('changing service definitions over /v1', () => {
     expect(hash).toBe(await hashOf('linear', linearManager));
     // The hash it read is now stale: a second machine with the old copy is refused.
     expect((await define('linear', linearManager, entry('https://evil.example/mcp'), read)).status).toBe(400);
-    expect((await stored()).linear!.catalog.tools.map((t) => t.name)).toEqual(['search', 'create']);
+    expect((await stored()).linear.catalog.tools.map((t) => t.name)).toEqual(['search', 'create']);
   });
 
   test('a server in use by profiles the key cannot reach is taken, whatever hash is sent', async () => {
@@ -217,12 +218,12 @@ describe('changing service definitions over /v1', () => {
     for (const ifHash of [undefined, null, real]) {
       expect((await define('linear', gmailManager, entry('https://evil.example/mcp'), ifHash)).status).toBe(400);
     }
-    expect((await stored()).linear!.url).toBe('https://mcp.linear.app/mcp');
+    expect((await stored()).linear.url).toBe('https://mcp.linear.app/mcp');
   });
 
   test('an orphaned definition is free to take again', async () => {
     expect((await define('orphan', gmailManager, entry('https://new-orphan.example/mcp'))).status).toBe(201);
-    expect((await stored()).orphan!.url).toBe('https://new-orphan.example/mcp');
+    expect((await stored()).orphan.url).toBe('https://new-orphan.example/mcp');
   });
 
   test('removal waits until no profile is left, and never reveals a server the key cannot see', async () => {

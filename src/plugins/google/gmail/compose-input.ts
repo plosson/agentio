@@ -1,4 +1,4 @@
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { CliError } from '../../../utils/errors';
 
 /** Practical upper bound — longer subjects almost always mean shell-quoting garbage. */

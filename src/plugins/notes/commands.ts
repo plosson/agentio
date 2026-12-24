@@ -1,6 +1,7 @@
-import { Command } from 'commander';
-import { readFile, stat } from 'fs/promises';
-import { extname } from 'path';
+import { required } from '../../utils/required';
+import type { Command } from 'commander';
+import { readFile, stat } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { createClientGetter } from '../../utils/client-factory';
 import { CliError, handleError } from '../../utils/errors';
 import { addExamples } from '../../utils/command-tree';
@@ -233,7 +234,7 @@ export function registerNotesCommands(program: Command): void {
       .option('--format <format>', 'Body format: markdown, html or text (default: markdown, or from the file extension)')
       .option('--folder <name>', 'Folder to create it in (default: Notes); it must exist')
       .action(run(async (options) => {
-        const name = optionalText(options.title, '--title')!;
+        const name = required(optionalText(options.title, '--title'));
         const folder = optionalText(options.folder, '--folder');
         const body = (await readBody(options)) ?? '';
         const client = await getWritableClient(options.profile, 'create a note');

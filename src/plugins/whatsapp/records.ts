@@ -77,9 +77,9 @@ export const isPhoneJid = (jid: string) => jid.endsWith('@s.whatsapp.net');
 
 /** A JID without its device part, with the legacy `c.us` server read as a phone one. */
 export function normalizeJid(jid: string | null | undefined): string | null {
-  if (!jid || !jid.includes('@')) return null;
+  if (!jid?.includes('@')) return null;
   const at = jid.indexOf('@');
-  const user = jid.slice(0, at).split(':')[0]!;
+  const user = jid.slice(0, at).split(':')[0];
   const server = jid.slice(at + 1);
   return `${user}@${server === 'c.us' ? 's.whatsapp.net' : server}`;
 }
@@ -91,10 +91,24 @@ export function phoneOf(jid: string | undefined): string | undefined {
 
 /** Messages that are not something a person wrote: receipts, reactions, key exchanges. */
 const NOT_A_MESSAGE = new Set(['protocolMessage', 'reactionMessage', 'senderKeyDistributionMessage', 'messageContextInfo', 'keepInChatMessage', 'pollUpdateMessage']);
-const WRAPPERS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension', 'documentWithCaptionMessage', 'editedMessage'];
+const WRAPPERS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension', 'documentWithCaptionMessage', 'editedMessage'] as const;
 
 /** The message inside the wrappers WhatsApp puts around disappearing, view-once, captioned and edited ones. */
-function unwrap(message: any): any {
+type MediaPayload = Record<string, unknown> & { caption?: string; fileName?: string };
+interface MessagePayload extends Partial<Record<typeof WRAPPERS[number], { message: MessagePayload }>> {
+  [key: string]: unknown;
+  conversation?: string;
+  extendedTextMessage?: { text?: string };
+  imageMessage?: MediaPayload;
+  videoMessage?: MediaPayload;
+  audioMessage?: MediaPayload;
+  documentMessage?: MediaPayload;
+  pollCreationMessage?: { name?: string };
+  pollCreationMessageV2?: { name?: string };
+  pollCreationMessageV3?: { name?: string };
+}
+
+function unwrap(message: MessagePayload): MessagePayload {
   for (const wrapper of WRAPPERS) {
     if (message[wrapper]?.message) return unwrap(message[wrapper].message);
   }
@@ -105,9 +119,9 @@ function unwrap(message: any): any {
  * The text of a message, with a placeholder such as `[image]` for media, or
  * null when it is not something a person wrote. Media itself is never kept.
  */
-export function messageText(raw: any): string | null {
+export function messageText(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object') return null;
-  const message = unwrap(raw);
+  const message = unwrap(raw as MessagePayload);
   if (typeof message.conversation === 'string' && message.conversation) return message.conversation;
   if (message.extendedTextMessage?.text) return message.extendedTextMessage.text;
   const captioned = (label: string, caption?: string | null) => (caption ? `[${label}] ${caption}` : `[${label}]`);
@@ -142,11 +156,11 @@ function base64(value: unknown): string | undefined {
  * none. Thumbnails, captions and quoted messages are left out: the store
  * keeps only the file's address, key and description.
  */
-export function messageMedia(raw: any): StoredMedia | null {
+export function messageMedia(raw: unknown): StoredMedia | null {
   if (!raw || typeof raw !== 'object') return null;
-  const message = unwrap(raw);
+  const message = unwrap(raw as MessagePayload);
   for (const [field, kind] of MEDIA_FIELDS) {
-    const media = message[field];
+    const media = message[field] as MediaPayload | undefined;
     if (!media) continue;
     const mediaKey = base64(media.mediaKey);
     if (typeof media.directPath !== 'string' || !media.directPath || !mediaKey) return null;
@@ -199,7 +213,7 @@ const DEFAULT_EXTENSIONS: Record<MediaKind, string> = { image: 'jpg', video: 'mp
 
 /** The file extension for a media file, from its MIME type, else from its kind. */
 export function mediaExtension(media: Pick<StoredMedia, 'kind' | 'mimetype'>): string {
-  const type = media.mimetype?.split(';')[0]!.trim().toLowerCase();
+  const type = media.mimetype?.split(';')[0]?.trim().toLowerCase();
   if (type && EXTENSIONS[type]) return EXTENSIONS[type];
   const subtype = type?.split('/')[1];
   return subtype && /^[a-z0-9]{1,8}$/.test(subtype) ? subtype : DEFAULT_EXTENSIONS[media.kind];
@@ -208,7 +222,7 @@ export function mediaExtension(media: Pick<StoredMedia, 'kind' | 'mimetype'>): s
 /** A name that is safe as one file on any disk: no separators, control or reserved characters, no leading dot. */
 export function safeFileName(name: string): string {
   const cleaned = name.normalize('NFC')
-    .replace(/[\/\\:*?"<>|\u0000-\u001f\u007f]/g, '_')
+    .replace(/[/\\:*?"<>|]|(?=\p{ASCII})\p{Cc}/gu, '_')
     .replace(/^[.\s]+|[.\s]+$/g, '')
     .slice(0, 200);
   return cleaned || 'file';
@@ -300,7 +314,7 @@ const describe = (row: ContactView) => `${row.name} (${row.phone ?? row.jid}, ${
 export function resolveName(records: NameRecord[], name: string): { jid: string; name: string } {
   const exact = contactRows(records).filter((row) => foldName(row.name) === foldName(name));
   const jids = [...new Set(exact.map((row) => row.jid))];
-  if (jids.length === 1) return { jid: jids[0]!, name: exact[0]!.name };
+  if (jids.length === 1) return { jid: jids[0], name: exact[0].name };
   if (jids.length > 1) {
     throw new CliError('INVALID_PARAMS', `"${name}" matches several chats: ${exact.map(describe).join('; ')}`,
       'Use the phone number or the JID of the one you mean');

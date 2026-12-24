@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { resolveMarkPaidTarget } from '../../../src/plugins/falco/commands';
 import type { Invoice, PeppolDocument } from '../../../src/plugins/falco/types';
@@ -98,7 +99,7 @@ describe('resolveMarkPaidTarget', () => {
       }
     })();
     expect(error).toBeInstanceOf(CliError);
-    expect(error!.code).toBe('NOT_FOUND');
+    expect(required(error).code).toBe('NOT_FOUND');
   });
 
   test('throws INVALID_PARAMS when several invoices match', () => {
@@ -111,8 +112,8 @@ describe('resolveMarkPaidTarget', () => {
       }
     })();
     expect(error).toBeInstanceOf(CliError);
-    expect(error!.code).toBe('INVALID_PARAMS');
-    expect(error!.message).toContain('2 invoices');
+    expect(required(error).code).toBe('INVALID_PARAMS');
+    expect(required(error).message).toContain('2 invoices');
   });
 
   test('throws INVALID_PARAMS when several Peppol documents match', () => {
@@ -125,7 +126,7 @@ describe('resolveMarkPaidTarget', () => {
       }
     })();
     expect(error).toBeInstanceOf(CliError);
-    expect(error!.code).toBe('INVALID_PARAMS');
-    expect(error!.message).toContain('2 Peppol documents');
+    expect(required(error).code).toBe('INVALID_PARAMS');
+    expect(required(error).message).toContain('2 Peppol documents');
   });
 });

@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto';
+import { randomBytes } from 'node:crypto';
 import { createPkcePair } from '../../auth/pkce';
 import { CliError, redact } from '../../utils/errors';
 import type { SetupContext } from '../../plugin-sdk';

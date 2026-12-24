@@ -81,7 +81,7 @@ export function profilePath(
   pathname: string,
   prefix: string,
 ): { service: ServiceName; name: string; action: string | null } | null {
-  if (!pathname.startsWith(prefix + '/')) return null;
+  if (!pathname.startsWith(`${prefix}/`)) return null;
   const parts = pathname.slice(prefix.length + 1).split('/');
   if (parts.length < 2 || parts.length > 3 || parts.some((p) => p === '')) return null;
   const service = decodeURIComponent(parts[0]);

@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
 import type { ServiceClient } from '../types/service';
-import type { AgentioPlugin, SetupContext, SetupResult } from '../plugin-sdk';
+import type { AgentioPlugin, ProfileSpec, RefreshSpec, SetupContext, SetupResult } from '../plugin-sdk';
 import type { PluginStore } from '../daemon/plugin-store';
 
 export interface ProfileAddOptions {
@@ -47,7 +47,8 @@ export interface CredentialLifecycle<TCredentials extends object> {
 }
 
 /** Type-erased lifecycle shape used by host-side credential dispatch. */
-export type RegisteredCredentialLifecycle = CredentialLifecycle<any>;
+type RegisteredRefresh<T> = Omit<T, 'secretFields'> & { readonly secretFields: readonly string[] };
+export type RegisteredCredentialLifecycle = RegisteredRefresh<CredentialLifecycle<object>>;
 
 /**
  * Where a session stands. `needs_pairing` and `replaced` are final: the
@@ -155,13 +156,19 @@ export interface ServicePlugin<
 }
 
 /** Type-erased shape used only after a plugin has crossed into the host registry. */
-export type RegisteredServicePlugin = ServicePlugin<any, any> | AgentioPlugin<any>;
+type RegisteredLegacyPlugin = Omit<ServicePlugin<object>, 'credentialLifecycle'> & {
+  readonly credentialLifecycle?: RegisteredCredentialLifecycle;
+};
+export type RegisteredDeclarativePlugin = Omit<AgentioPlugin<object>, 'profile'> & {
+  readonly profile?: Omit<ProfileSpec<object>, 'refresh'> & { refresh?: RegisteredRefresh<RefreshSpec<object>> };
+};
+export type RegisteredServicePlugin = RegisteredLegacyPlugin | RegisteredDeclarativePlugin;
 
-export function isDeclarativePlugin(plugin: unknown): plugin is AgentioPlugin<any> {
+export function isDeclarativePlugin(plugin: unknown): plugin is RegisteredDeclarativePlugin {
   return typeof plugin === 'object' && plugin !== null && 'commands' in plugin;
 }
 
-export function isLegacyServicePlugin(plugin: RegisteredServicePlugin): plugin is ServicePlugin<any, any> {
+export function isLegacyServicePlugin(plugin: RegisteredServicePlugin): plugin is RegisteredLegacyPlugin {
   return 'registerCommands' in plugin;
 }
 
@@ -170,5 +177,5 @@ export function defineServicePlugin<
   TCredentials extends object = Record<string, unknown>,
   TRefreshCredentials extends object = TCredentials,
 >() {
-  return <const T extends ServicePlugin<TCredentials, TRefreshCredentials>>(plugin: T): T => plugin;
+  return <const T extends ServicePlugin<TCredentials, TRefreshCredentials>>(plugin: T): T & ServicePlugin<TCredentials, TRefreshCredentials> => plugin;
 }

@@ -1,7 +1,7 @@
-import { hostname } from 'os';
+import { hostname } from 'node:os';
 import { CliError } from '../../utils/errors';
 import { sleep as realSleep } from '../../utils/batch';
-import { KiteClient } from './client';
+import { KiteClient, type RawResponse } from './client';
 
 /**
  * Kite's browser sign-in: ask for a code, show it, poll until the person
@@ -87,7 +87,7 @@ export async function kiteDeviceLogin(options: KiteDeviceLoginOptions): Promise<
     await sleep(interval);
     if (now() > deadline) throw expired();
 
-    let res;
+    let res: RawResponse;
     try {
       res = await client.raw('POST', '/api/auth/device/token', { auth: false, body: { deviceCode: start.deviceCode } });
     } catch (error) {

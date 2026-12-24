@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { JiraClient, SEARCH_PAGE_MAX } from '../../../src/plugins/jira/client';
 import type { JiraCredentials } from '../../../src/plugins/jira/types';
@@ -111,7 +112,7 @@ describe('issue fields', () => {
     fake.answer({ status: 200, body: page(2, 1) });
     fake.log.length = 0;
     const result = await client().searchIssues({ maxResults: 1, fields: ['customfield_10016'] });
-    const fields = params(0).get('fields')!.split(',');
+    const fields = required(params(0).get('fields')).split(',');
     expect(fields).toEqual(expect.arrayContaining(['created', 'resolutiondate', 'resolution', 'parent', 'labels', 'components', 'fixVersions', 'customfield_10016']));
     expect(result.issues[0]).toMatchObject({
       key: 'PROJ-2',
@@ -154,7 +155,7 @@ describe('issue fields', () => {
     expect(issue.extraFields).toEqual({ customfield_1: 5 });
     expect(issue.comments).toEqual([{ id: 'c1', author: 'Zoe', authorAccountId: 'acc-9', body: '', created: 'x', updated: 'x' }]);
     expect(issue.changelog).toHaveLength(102);
-    expect(issue.changelog![0]).toEqual({
+    expect(required(issue.changelog)[0]).toEqual({
       id: '1',
       created: '2026-07-01T09:00:00.000+0000',
       author: { accountId: 'acc-1', displayName: 'Alice' },

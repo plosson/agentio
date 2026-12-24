@@ -1,6 +1,6 @@
-import { access, lstat, readFile, stat, writeFile } from 'fs/promises';
-import { constants } from 'fs';
-import { basename, dirname, extname, resolve } from 'path';
+import { access, lstat, readFile, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { basename, dirname, extname, resolve } from 'node:path';
 import { CliError } from '../../utils/errors';
 import type { PicsiImage } from './types';
 

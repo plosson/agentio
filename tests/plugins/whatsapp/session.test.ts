@@ -1,3 +1,4 @@
+import { required } from '../../../src/utils/required';
 import { describe, expect, test } from 'bun:test';
 import { WhatsAppSession } from '../../../src/plugins/whatsapp/session';
 import { CREDS_KEY, MAX_MESSAGES_PER_CHAT } from '../../../src/plugins/whatsapp/records';
@@ -73,7 +74,7 @@ describe('connection', () => {
     socket.auth.creds.signedPreKey = { keyId: 7 };
     socket.emit('creds.update', { signedPreKey: { keyId: 7 } });
     await tick();
-    expect((await host.store.get<any>(CREDS_KEY)).signedPreKey).toEqual({ keyId: 7 });
+    expect((await host.store.get<Record<string, unknown>>(CREDS_KEY))?.signedPreKey).toEqual({ keyId: 7 });
   });
 
   test('Signal keys are stored, read back, and deleted when Baileys clears them', async () => {
@@ -136,7 +137,7 @@ describe('connection', () => {
     api.last.open();
     api.last.close(500);
     // A connection that opened resets the delay.
-    expect(host.logs.filter((l) => l.outcome === 'reconnecting').at(-1)!.delay_ms).toBe(1);
+    expect(required(host.logs.filter((l) => l.outcome === 'reconnecting').at(-1)).delay_ms).toBe(1);
   });
 
   test('a restart WhatsApp asks for reconnects at once', async () => {
@@ -207,7 +208,7 @@ describe('connection', () => {
     const other = await connected();
     other.api.last.close(500);
     await other.session.stop({ logout: true });
-    expect(other.api.sockets[0]!.loggedOut).toBe(false);
+    expect(other.api.sockets[0].loggedOut).toBe(false);
   });
 });
 
@@ -253,8 +254,8 @@ describe('what arrives from WhatsApp', () => {
     await tick(20);
     const read = await call<ReadResult>(session, 'read', { chat: ALICE, last: 500, receipts: false });
     expect(read.messages).toHaveLength(MAX_MESSAGES_PER_CHAT);
-    expect(read.messages[0]!.text).toBe('n5');
-    expect(read.messages.at(-1)!.text).toBe(`n${MAX_MESSAGES_PER_CHAT + 4}`);
+    expect(read.messages[0].text).toBe('n5');
+    expect(required(read.messages.at(-1)).text).toBe(`n${MAX_MESSAGES_PER_CHAT + 4}`);
   });
 
   test('history sync fills the chat index, names and messages, without counting them as new', async () => {
@@ -566,7 +567,7 @@ describe('media', () => {
     await store.set('msgs:120363000@g.us', [{ id: 'old', chat: GROUP, participant: BOB, fromMe: false, sender: BOB, text: '[image]', at: 5 }]);
     await store.set('chat:120363000@g.us', { id: GROUP, unread: 0, lastMessage: '[image]', lastMessageAt: 5 });
     const { api, socket, session } = await connected(store);
-    expect((await call<ReadResult>(session, 'read', { chat: GROUP, receipts: false })).messages[0]!.media).toEqual({ type: 'image' });
+    expect((await call<ReadResult>(session, 'read', { chat: GROUP, receipts: false })).messages[0].media).toEqual({ type: 'image' });
     socket.phoneHas.set('old', imageAt(GROUP, 'old', 5, { participant: BOB }));
     api.files.set('/v/old', PHOTO);
 

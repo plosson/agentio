@@ -1,8 +1,7 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { CliError, handleError } from '../utils/errors';
 import { vaultExists } from '../vault/vault';
 import { loadConfig } from '../config/config-manager';
-import type { Config } from '../types/config';
 import { readPointer } from '../vault/pointer';
 import { getDaemonHealth } from '../daemon/client';
 import { addExamples } from '../utils/command-tree';
